@@ -1,89 +1,110 @@
 import {
-  AxesHelper,
-  Mesh,
-  MeshBasicMaterial,
-  MOUSE,
-  OrthographicCamera,
-  PerspectiveCamera,
-  Scene,
-  SphereGeometry,
-  Vector3,
-  WebGLRenderer,
+  AxesHelper, Mesh, MeshBasicMaterial, MOUSE, Object3D, OrthographicCamera, PerspectiveCamera,
+  Raycaster, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import type { LineBasicMaterial } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { chooseWorkplane } from '../tools/plane-snap';
-import type { Workplane } from '../tools/plane-snap';
-import { createWorkplaneGrid } from './workplane';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import type { ConstructionGraph, Id, Vec3 } from '../core/model.ts';
+import { chooseWorkplane, workplaneAxis } from '../tools/plane-snap.ts';
+import type { ScreenPoint, Workplane } from '../tools/plane-snap.ts';
+import { createWorkplaneGrid } from './workplane.ts';
+import { createWire } from './wire.ts';
+import type { FrameworkPaint } from './wire.ts';
 
 const viewPositions = {
-  perspective: [9, 7, 11],
-  front: [0, 0, 12],
-  right: [12, 0, 0],
-  top: [0, 12, 0],
+  perspective: [5, 3.6, 6],
+  front: [0, 0, 8],
+  right: [8, 0, 0],
+  top: [0, 8, 0],
 } as const;
 
 export type View = keyof typeof viewPositions;
 export type PlaneMode = Workplane | 'auto';
 
-export function createViewport(container: HTMLElement, onPlaneChange: (plane: Workplane) => void) {
+interface ViewportEvents {
+  draw: () => void;
+  move: (id: Id, position: Vec3) => void;
+  endMove: (id: Id, position: Vec3 | null) => void;
+}
+
+export function createViewport(container: HTMLElement) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('webgl2', { antialias: true, alpha: true });
   if (!context) return;
 
   const renderer = new WebGLRenderer({ canvas, context });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   container.prepend(canvas);
-
   const scene = new Scene();
   const workplane = createWorkplaneGrid();
-  const axes = new AxesHelper(3);
+  const wire = createWire();
+  const axes = new AxesHelper(2.5);
   axes.setColors(0xf98992, 0x99d9a0, 0x8ebffc);
-  const axesMaterial = axes.material as LineBasicMaterial;
-  axesMaterial.depthTest = false;
+  (axes.material as LineBasicMaterial).depthTest = false;
   axes.renderOrder = 1;
-  const origin = new Mesh(new SphereGeometry(0.075), new MeshBasicMaterial({ color: 0xf4f5f7 }));
-  scene.add(workplane.grid, axes, origin);
-
+  const origin = new Mesh(new SphereGeometry(0.026), new MeshBasicMaterial({ color: 0xf4f5f7 }));
   const perspective = new PerspectiveCamera(45, 1, 0.01, 2000);
-  const orthographic = new OrthographicCamera(-8, 8, 8, -8, 0.01, 2000);
+  const orthographic = new OrthographicCamera(-4, 4, 4, -4, 0.01, 2000);
   let camera: PerspectiveCamera | OrthographicCamera = perspective;
   let activeView: View = 'perspective';
-  let controls: OrbitControls | undefined;
-  let planeMode: PlaneMode = 'auto';
-  let activePlane: Workplane | undefined;
-  let cameraGesture = false;
-  const direction = new Vector3();
+  let orbit: OrbitControls;
+  const transform = new TransformControls(camera, canvas);
+  const handle = new Object3D();
+  transform.setSize(0.75);
+  scene.add(workplane.guides, axes, origin, wire.group, handle, transform.getHelper());
 
-  function draw() {
-    if (!cameraGesture) {
-      const plane = planeMode === 'auto' ? chooseWorkplane(camera.getWorldDirection(direction), activePlane) : planeMode;
-      if (plane !== activePlane) {
-        activePlane = plane;
-        workplane.setPlane(plane);
-        onPlaneChange(plane);
+  let planeMode: PlaneMode = 'auto';
+  let activePlane: Workplane = 'XY';
+  const offsets: Record<Workplane, number> = { XY: 0, XZ: 0, YZ: 0 };
+  let gridStep = 0.1;
+  let gridVisible = true;
+  let orbitGesture = false;
+  let pointerHeld = false;
+  let frameQueued = false;
+  let movingId: Id | null = null;
+  let canceled = false;
+  let events: ViewportEvents | undefined;
+  let paintedGrid = '';
+  const direction = new Vector3();
+  const raycaster = new Raycaster();
+
+  const locked = () => orbitGesture || pointerHeld || transform.dragging;
+
+  function requestDraw() {
+    if (frameQueued) return;
+    frameQueued = true;
+    requestAnimationFrame(() => {
+      frameQueued = false;
+      camera.updateMatrixWorld();
+      if (!locked()) activePlane = planeMode === 'auto' ? chooseWorkplane(camera.getWorldDirection(direction), activePlane) : planeMode;
+      const offset = offsets[activePlane];
+      const gridKey = `${activePlane}:${offset}:${gridStep}:${gridVisible}`;
+      if (gridKey !== paintedGrid) {
+        workplane.update(activePlane, offset, gridStep, gridVisible);
+        paintedGrid = gridKey;
       }
-    }
-    renderer.render(scene, camera);
+      events?.draw();
+      renderer.render(scene, camera);
+    });
   }
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = container;
     if (width === 0 || height === 0) return;
-
     const aspect = width / height;
     perspective.aspect = aspect;
     perspective.updateProjectionMatrix();
     orthographic.left = -orthographic.top * aspect;
     orthographic.right = orthographic.top * aspect;
     orthographic.updateProjectionMatrix();
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height, false);
-    draw();
+    requestDraw();
   }
 
   function setView(view: View) {
-    controls?.dispose();
-    cameraGesture = false;
+    orbit?.dispose();
+    orbitGesture = false;
     activeView = view;
     camera = view === 'perspective' ? perspective : orthographic;
     camera.up.set(0, view === 'top' ? 0 : 1, view === 'top' ? -1 : 0);
@@ -91,21 +112,43 @@ export function createViewport(container: HTMLElement, onPlaneChange: (plane: Wo
     camera.position.set(x, y, z);
     camera.zoom = 1;
     camera.updateProjectionMatrix();
-
-    controls = new OrbitControls(camera, canvas);
-    controls.enableRotate = view === 'perspective';
-    controls.mouseButtons = { LEFT: null, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.ROTATE };
-    controls.minDistance = 0.25;
-    controls.maxDistance = 100;
-    controls.minZoom = 0.1;
-    controls.maxZoom = 64;
-    controls.addEventListener('start', () => { cameraGesture = true; });
-    controls.addEventListener('change', draw);
-    controls.addEventListener('end', () => {
-      cameraGesture = false;
-      draw();
+    transform.camera = camera;
+    orbit = new OrbitControls(camera, canvas);
+    orbit.enableRotate = view === 'perspective';
+    orbit.mouseButtons = { LEFT: null, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.ROTATE };
+    orbit.minDistance = 0.04;
+    orbit.maxDistance = 500;
+    orbit.minZoom = 0.05;
+    orbit.maxZoom = 256;
+    orbit.addEventListener('start', () => { orbitGesture = true; });
+    orbit.addEventListener('change', requestDraw);
+    orbit.addEventListener('end', () => {
+      orbitGesture = false;
+      requestDraw();
     });
-    draw();
+    requestDraw();
+  }
+
+  function projectVector(point: Vector3): ScreenPoint | null {
+    const projected = point.project(camera);
+    if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y) || projected.z < -1 || projected.z > 1) return null;
+    return { x: (projected.x + 1) * canvas.clientWidth / 2, y: (1 - projected.y) * canvas.clientHeight / 2 };
+  }
+
+  transform.addEventListener('change', requestDraw);
+  transform.addEventListener('dragging-changed', () => { orbit.enabled = !transform.dragging; });
+  transform.addEventListener('objectChange', () => {
+    if (movingId && !canceled) events?.move(movingId, handle.position.toArray());
+  });
+  transform.addEventListener('mouseUp', () => {
+    if (movingId) events?.endMove(movingId, canceled ? null : handle.position.toArray());
+  });
+  function cancelMove() {
+    if (!transform.dragging) return;
+    canceled = true;
+    transform.reset();
+    transform.pointerUp(null);
+    canceled = false;
   }
 
   setView('perspective');
@@ -113,17 +156,76 @@ export function createViewport(container: HTMLElement, onPlaneChange: (plane: Wo
   new ResizeObserver(resize).observe(container);
 
   return {
+    canvas,
     setView,
+    cancelMove,
+    requestDraw,
+    get plane() { return activePlane; },
+    get offset() { return offsets[activePlane]; },
+    get locked() { return locked(); },
+    get transforming() { return transform.dragging; },
+    subscribe(callbacks: ViewportEvents) { events = callbacks; },
+    setHeld(held: boolean) {
+      pointerHeld = held;
+      requestDraw();
+    },
     setPlaneMode(mode: PlaneMode) {
       planeMode = mode;
-      draw();
+      requestDraw();
     },
-    setGridVisible(visible: boolean) {
-      workplane.grid.visible = visible;
-      draw();
+    setOffset(offset: number) {
+      if (locked()) return;
+      offsets[activePlane] = offset;
+      requestDraw();
     },
-    frameOrigin() {
-      setView(activeView);
+    setGrid(step: number, visible: boolean) {
+      gridStep = step;
+      gridVisible = visible;
+      requestDraw();
+    },
+    towardsCamera() {
+      const axis = workplaneAxis[activePlane];
+      const side = camera.position.getComponent(axis) - offsets[activePlane];
+      return Math.sign(side) || -Math.sign(camera.getWorldDirection(direction).getComponent(axis)) || 1;
+    },
+    pointer(event: PointerEvent): ScreenPoint {
+      const rect = canvas.getBoundingClientRect();
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    },
+    castRay(point: ScreenPoint) {
+      const cursor = new Vector2(2 * point.x / canvas.clientWidth - 1, 1 - 2 * point.y / canvas.clientHeight);
+      raycaster.setFromCamera(cursor, camera);
+      return { origin: raycaster.ray.origin.toArray(), direction: raycaster.ray.direction.toArray() };
+    },
+    project(position: Vec3) { return projectVector(new Vector3(...position)); },
+    projectSegment(start: Vec3, end: Vec3): [ScreenPoint, ScreenPoint] | null {
+      const a = new Vector3(...start);
+      const b = new Vector3(...end);
+      const near = camera.near * 1.001;
+      const far = camera.far * 0.999;
+      const da = -a.clone().applyMatrix4(camera.matrixWorldInverse).z;
+      const db = -b.clone().applyMatrix4(camera.matrixWorldInverse).z;
+      if ((da < near && db < near) || (da > far && db > far)) return null;
+      const first = projectVector(a.clone().lerp(b, da < near ? (near - da) / (db - da) : da > far ? (far - da) / (db - da) : 0));
+      const last = projectVector(b.clone().lerp(a, db < near ? (near - db) / (da - db) : db > far ? (far - db) / (da - db) : 0));
+      return first && last ? [first, last] : null;
+    },
+    paint(graph: ConstructionGraph, state: FrameworkPaint) { wire.update(graph, state); },
+    showMoveHandle(id: Id | null, position?: Vec3) {
+      movingId = id;
+      if (id && position) {
+        handle.position.set(...position);
+        transform.attach(handle);
+      } else transform.detach();
+      requestDraw();
+    },
+    frameOrigin() { setView(activeView); },
+    framePoint(point: Vec3) {
+      const target = new Vector3(...point);
+      camera.position.add(target.clone().sub(orbit.target));
+      orbit.target.copy(target);
+      orbit.update();
+      requestDraw();
     },
   };
 }

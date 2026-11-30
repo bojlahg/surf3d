@@ -7,47 +7,124 @@
     <link rel="stylesheet" href="/src/ui/workspace.css" />
   </head>
   <body>
-    <header class="toolbar">
-      <h1>Surfer3D</h1>
-      <div class="view-controls">
-        <label for="camera">View</label>
-        <select id="camera">
-          <option value="perspective">Perspective</option>
-          <option value="front">Front</option>
-          <option value="right">Right</option>
-          <option value="top">Top</option>
-        </select>
-        <label for="plane">Workplane</label>
-        <select id="plane">
-          <option value="auto">Auto</option>
-          <option value="XY">XY</option>
-          <option value="XZ">XZ</option>
-          <option value="YZ">YZ</option>
-        </select>
-        <label class="grid-control"><input type="checkbox" id="grid" checked /> Grid</label>
-        <button type="button" id="frame-origin" title="Home or F">Frame origin</button>
+    <header class="app-header">
+      <div class="toolbar">
+        <h1>Surfer3D</h1>
+        <div class="view-controls">
+          <label for="camera">View</label>
+          <select id="camera">
+            <option value="perspective">Perspective</option>
+            <option value="front">Front</option>
+            <option value="right">Right</option>
+            <option value="top">Top</option>
+          </select>
+          <label for="plane">Workplane</label>
+          <select id="plane">
+            <option value="auto">Auto</option>
+            <option value="XY">XY</option>
+            <option value="XZ">XZ</option>
+            <option value="YZ">YZ</option>
+          </select>
+          <button type="button" id="frame-origin" title="Home">Frame origin</button>
+          <label for="units">Units</label>
+          <select id="units" aria-label="Display units">
+            <option value="m">m</option><option value="cm">cm</option><option value="mm">mm</option>
+          </select>
+        </div>
+      </div>
+      <div class="tool-strip">
+        <nav class="tool-buttons" aria-label="Framework tools" id="tools">
+          <button type="button" data-tool="select" aria-pressed="true">Select</button>
+          <button type="button" data-tool="vertex" aria-pressed="false">Vertex</button>
+          <button type="button" data-tool="line" aria-pressed="false">Line</button>
+          <button type="button" data-tool="move" aria-pressed="false" title="G">Move</button>
+          <button type="button" data-tool="connect" aria-pressed="false">Connect</button>
+        </nav>
+        <div class="history" aria-label="History">
+          <button type="button" id="undo" title="Ctrl+Z" disabled>Undo</button>
+          <button type="button" id="redo" title="Ctrl+Shift+Z" disabled>Redo</button>
+        </div>
+        <div class="workplane-controls" aria-label="Workplane settings">
+          <label for="plane-offset">Offset</label><input id="plane-offset" type="number" step="any" value="0" />
+          <button type="button" id="reset-offset" title="Reset active plane offset to zero">Reset</button>
+          <label for="grid-step">Step</label><input id="grid-step" type="number" step="any" min="0" value="0.1" />
+          <label><input type="checkbox" id="grid" checked /> Grid</label>
+          <label><input type="checkbox" id="vertex-snap" checked /> Vertex snap</label>
+          <label><input type="checkbox" id="grid-snap" checked /> Grid snap</label>
+        </div>
       </div>
     </header>
     <main class="workspace">
-      <details class="panel" open>
+      <details class="panel outline" open>
         <summary>Outline</summary>
-        <p>Empty scene</p>
+        <div class="panel-body">
+          <h2>Vertices <output id="vertex-count">0</output></h2>
+          <ul id="vertex-list" class="entity-list"></ul>
+          <h2>Edges <output id="edge-count">0</output></h2>
+          <ul id="edge-list" class="entity-list"></ul>
+          <p id="empty-scene">Empty scene</p>
+        </div>
       </details>
       <section id="viewport" class="viewport" aria-label="3D viewport" tabindex="0">
-        <output id="plane-status" aria-live="polite" class="plane-status"></output>
+        <output id="plane-status" class="plane-status" aria-label="Active workplane"></output>
+        <output id="origin-label" class="origin-label" hidden></output>
+        <output id="edge-dimension" class="edge-dimension" hidden></output>
         <div id="viewport-error" class="viewport-error" role="alert" hidden>
-          The 3D viewport needs a browser with WebGL2 and hardware acceleration enabled.
+          The 3D viewport requires WebGL2. Enable hardware acceleration and reload the page.
         </div>
         <div class="axis-legend" aria-label="World axes">
           <span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span>
         </div>
       </section>
-      <details class="panel" open>
+      <details class="panel inspector" id="inspector" open>
         <summary>Inspector</summary>
-        <p>No selection</p>
+        <div class="panel-body">
+          <p id="no-selection">No selection</p>
+          <section id="vertex-section" hidden>
+            <h2 id="vertex-title"></h2>
+            <form id="vertex-form">
+              <div class="xyz">
+                <label>X <input name="x" type="number" step="any" required /></label>
+                <label>Y <input name="y" type="number" step="any" required /></label>
+                <label>Z <input name="z" type="number" step="any" required /></label>
+              </div>
+              <button type="submit">Apply position</button>
+            </form>
+            <p>Incident edges <output id="vertex-degree"></output></p>
+            <form id="merge-form">
+              <label for="merge-target">Merge into</label>
+              <select id="merge-target" required></select>
+              <button type="submit">Merge</button>
+            </form>
+          </section>
+          <section id="edge-section" hidden>
+            <h2 id="edge-title"></h2>
+            <p id="edge-endpoints"></p>
+            <form id="edge-form">
+              <label for="edge-length">Length</label>
+              <input id="edge-length" type="number" step="any" required />
+              <button type="submit">Apply length</button>
+            </form>
+            <p>Adjacent surfaces <output>0/2</output></p>
+          </section>
+          <button id="delete-entity" type="button" title="Delete" hidden>Delete selection</button>
+          <form id="add-vertex-form" hidden>
+            <h2>Add vertex by coordinates</h2>
+            <div class="xyz">
+              <label>X <input name="x" type="number" step="any" required value="0" /></label>
+              <label>Y <input name="y" type="number" step="any" required value="0" /></label>
+              <label>Z <input name="z" type="number" step="any" required value="0" /></label>
+            </div>
+            <button type="submit">Add vertex</button>
+          </form>
+        </div>
       </details>
     </main>
-    <footer>Right-drag to orbit · Middle-drag to pan · Scroll to zoom</footer>
+    <footer>
+      <output id="tool-status" aria-live="polite"></output>
+      <output id="pointer-status" aria-live="off"></output>
+      <span class="camera-help">Right-drag to orbit · Middle-drag to pan</span>
+    </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
