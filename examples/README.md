@@ -27,4 +27,12 @@ Choose **Open** in Surfer3D and select a `.s3d` file. Click a viewport name to m
 | [Crown Turbine](14-crown-turbine.s3d) | Eight swept vanes, a stepped hub, and a closed shroud. The ten shells have assembly clearances. Use **Overlay** and select a vane patch to inspect its pitch and shared edges. |
 | [Aster Descent Module](15-aster-descent-module.s3d) | A crew capsule, docking collar, engine bell, and three landing assemblies. Orbit below to see the bell's inner wall and the separate footpads. |
 
+## Automotive studies
+
+| Project | What to look for |
+| --- | --- |
+| [Cinder GT](16-cinder-gt.s3d) | An original 4.48 m concept body with four cutout wheel arches, recessed side intakes, and four five-spoke wheels. Use Left to study the fender arcs and Top to see the narrow waist and wide rear haunches. The body shell is open underneath. |
+| [Vortex Brake Rotor](17-vortex-brake-rotor.s3d) | A single closed 348 mm rotor with a stepped hat, mounting openings, and slotted friction faces. Zoom in and orbit low in Perspective to see the swept channels between the two friction plates. |
+| [Delta Control Arm](18-delta-control-arm.s3d) | A single closed suspension link with three bored bosses, three curved ribs, and a central opening. Zoom in and use Overlay to trace how the ribs share seams with the boss walls. |
+
 All designs were created for this repository from original construction geometry. The files contain no third-party assets, so no third-party redistribution permission is required.
