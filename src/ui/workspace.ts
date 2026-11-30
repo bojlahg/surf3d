@@ -6,15 +6,17 @@ import type { Command } from '../project/document.ts';
 import {
   intersectWorkplane, onPlaneVertices, pickVertex, snapToGrid, wheelTicks, workplaneAxis,
 } from '../tools/plane-snap.ts';
-import type { ScreenPoint, Workplane } from '../tools/plane-snap.ts';
+import type { ScreenPoint } from '../tools/plane-snap.ts';
 import { pickEdge } from '../view/picking.ts';
-import type { createViewport, PlaneMode, View } from '../view/viewport.ts';
+import type { createViewport, PlaneMode } from '../view/viewport.ts';
+import { views } from '../view/views.ts';
+import type { View } from '../view/views.ts';
 
 type Tool = 'select' | 'vertex' | 'line' | 'bezier' | 'move' | 'connect';
 type Unit = 'm' | 'cm' | 'mm';
 type Viewport = NonNullable<ReturnType<typeof createViewport>>;
 interface Proposal { endpoint: Endpoint; position: Vec3; source: string }
-interface Pane { container: HTMLElement; viewport: Viewport; plane: Workplane | null; dimension: HTMLOutputElement }
+interface Pane { container: HTMLElement; viewport: Viewport; dimension: HTMLOutputElement }
 
 const unitScale: Record<Unit, number> = { m: 1, cm: 100, mm: 1000 };
 const numberFormat = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 8 });
@@ -102,7 +104,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const measure = (value: number) => `${format(value * unitScale[unit])} ${unit}`;
   const positionOf = (endpoint: Endpoint) => endpoint.kind === 'vertex' ? vertexPosition(model.graph, endpoint.id) : endpoint.position;
   const lengthOf = (id: Id) => curveLength(edgeCurve(model.graph, model.graph.edges.get(id)!));
-  const drawingPlane = () => pane === sketch ? view.plane : pane.plane;
+  const drawingPlane = () => pane === sketch ? view.plane : views[view.kind].plane;
   const depth = () => pane === sketch ? view.offset : 0;
 
   function requestDraw() {
@@ -297,8 +299,10 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       flyButton.disabled = camera.kind !== 'perspective';
       flyButton.textContent = camera.flying ? 'Exit Fly' : 'Fly';
       flyButton.setAttribute('aria-pressed', String(camera.flying));
-      get('camera-help').textContent = camera.flying ? `${camera.flyDragLook ? 'Drag to look · ' : ''}WASD to fly · Q / E to descend / ascend · Esc to exit` :
-        camera.kind === 'perspective' ? 'Right-drag to orbit · Middle-drag to pan' : 'Middle-drag to pan · Scroll to zoom';
+      const movementHint = 'WASD to move · Q / E to descend / ascend';
+      get('camera-help').textContent = camera.flying ? `${camera.flyDragLook ? 'Drag to look · ' : ''}${movementHint} · Esc to exit` :
+        camera.kind === 'perspective' ? `${movementHint} · Right-drag to orbit` :
+        camera.kind === 'ortho' ? 'Right-drag to orbit · Middle-drag to pan' : 'Middle-drag to pan · Scroll to zoom';
       if (target === sketch) {
         const offset = camera.offset * unitScale[unit];
         const axis = 'XYZ'[workplaneAxis[camera.plane]];
@@ -390,7 +394,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     }
     const proposal = drawingProposal(point);
     if (!proposal) {
-      notify(drawingPlane() ? 'The pointer ray cannot reach the drawing plane.' : 'Choose Top, Left, or Front to place points.', true);
+      notify(drawingPlane() ? 'The pointer ray cannot reach the drawing plane.' : 'Choose an axis-aligned view to place points.', true);
       return;
     }
     if (tool === 'line' || tool === 'bezier') queueLine(proposal.endpoint);
@@ -418,6 +422,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   function activatePane(next: Pane) {
     if (pane !== next) {
+      view.setNavigationActive(false);
       view.stopFly();
       view.cancelMove();
       view.setHeld(false);
@@ -427,6 +432,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       if (next !== sketch) standardPane = next;
       refreshGizmo();
     }
+    view.setNavigationActive(true);
     for (const candidate of panes) candidate.container.dataset.active = String(candidate === pane);
     requestDraw();
   }
@@ -444,10 +450,38 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     standardLayout.classList.toggle('maximized', Boolean(maximized));
     for (const candidate of standard) {
       candidate.container.hidden = Boolean(maximized && candidate !== maximized);
-      const button = candidate.container.querySelector<HTMLButtonElement>('.pane-expand')!;
-      button.textContent = maximized === candidate ? 'Restore' : 'Maximize';
-      button.setAttribute('aria-label', `${button.textContent} ${candidate.container.querySelector('.pane-name')!.textContent}`);
+      updatePaneTitle(candidate);
     }
+    activatePane(target);
+  }
+
+  function updatePaneTitle(target: Pane) {
+    const kind = target.viewport.kind;
+    const definition = views[kind];
+    const button = target.container.querySelector<HTMLButtonElement>('.pane-name')!;
+    target.container.dataset.view = kind;
+    target.container.setAttribute('aria-label', `${definition.label} viewport`);
+    button.textContent = definition.label;
+    const alternate = `Right-click for ${views[definition.opposite].label}`;
+    if (target === sketch) {
+      button.title = alternate;
+    } else {
+      const expanded = maximized === target;
+      const action = expanded ? 'Restore' : 'Maximize';
+      button.setAttribute('aria-pressed', String(expanded));
+      button.setAttribute('aria-label', `${action} ${definition.label} viewport`);
+      button.title = `${action} ${definition.label} · ${alternate}`;
+    }
+  }
+
+  function setPaneView(target: Pane, kind: View) {
+    const camera = target.viewport;
+    camera.cancelMove();
+    camera.setView(kind, true);
+    if (target === sketch) cameraSelect.value = kind;
+    else camera.setPlaneMode(views[kind].plane ?? 'XZ');
+    pointer = down = null;
+    updatePaneTitle(target);
     activatePane(target);
   }
 
@@ -467,16 +501,28 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       },
     });
     targetPane.container.addEventListener('focusin', () => activatePane(targetPane));
-    const expand = targetPane.container.querySelector<HTMLButtonElement>('.pane-expand');
-    if (expand) {
-      expand.setAttribute('aria-label', `Maximize ${targetPane.container.querySelector('.pane-name')!.textContent}`);
-      expand.addEventListener('click', () => toggleMaximize(targetPane));
-    }
+    const title = targetPane.container.querySelector<HTMLButtonElement>('.pane-name')!;
+    title.addEventListener('click', () => {
+      if (targetPane === sketch) activatePane(targetPane);
+      else toggleMaximize(targetPane);
+    });
+    title.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      setPaneView(targetPane, views[camera.kind].opposite);
+      title.focus({ preventScroll: true });
+    });
+    updatePaneTitle(targetPane);
   }
 
   for (const button of toolButtons) button.addEventListener('click', () => switchTool(button.dataset.tool as Tool));
-  workspaceMode.addEventListener('change', setWorkspace);
-  cameraSelect.addEventListener('change', () => sketch.viewport.setView(cameraSelect.value as View));
+  workspaceMode.addEventListener('change', () => {
+    setWorkspace();
+    pane.container.focus({ preventScroll: true });
+  });
+  cameraSelect.addEventListener('change', () => {
+    setPaneView(sketch, cameraSelect.value as View);
+    sketch.container.focus({ preventScroll: true });
+  });
   planeSelect.addEventListener('change', () => sketch.viewport.setPlaneMode(planeSelect.value as PlaneMode));
   flyButton.addEventListener('click', () => view.toggleFly());
   unitSelect.addEventListener('change', () => {
@@ -638,6 +684,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   });
 
   sketch.viewport.setView(cameraSelect.value as View);
+  updatePaneTitle(sketch);
   sketch.viewport.setPlaneMode(planeSelect.value as PlaneMode);
   for (const candidate of panes) candidate.viewport.setGrid(gridStep, showGrid.checked);
   setWorkspace();

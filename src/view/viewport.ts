@@ -12,15 +12,8 @@ import { createWorkplaneGrid } from './workplane.ts';
 import { createWire } from './wire.ts';
 import type { FrameworkPaint } from './wire.ts';
 import { createFly } from './fly.ts';
-
-const viewPositions = {
-  perspective: [5, 3.6, 6],
-  front: [0, 0, 8],
-  left: [-8, 0, 0],
-  top: [0, 8, 0],
-} as const;
-
-export type View = keyof typeof viewPositions;
+import { views } from './views.ts';
+import type { View } from './views.ts';
 export type PlaneMode = Workplane | 'auto';
 
 interface ViewportEvents {
@@ -70,6 +63,7 @@ export function createViewport(container: HTMLElement) {
   const raycaster = new Raycaster();
   let orbitRadius = 8;
   let flightOrbit: OrbitControls | undefined;
+  let navigationActive = false;
   const fly = createFly(perspective, canvas, requestDraw, active => {
     if (active) {
       flightOrbit = orbit;
@@ -82,7 +76,7 @@ export function createViewport(container: HTMLElement) {
       orbit.enabled = !transform.dragging;
       transform.enabled = true;
     }
-  });
+  }, () => navigationActive && activeView === 'perspective' && !transform.dragging && (!pointerHeld || orbitGesture));
 
   const locked = () => orbitGesture || pointerHeld || transform.dragging;
 
@@ -92,7 +86,7 @@ export function createViewport(container: HTMLElement) {
     requestAnimationFrame(now => {
       frameQueued = false;
       if (container.clientWidth === 0 || container.clientHeight === 0) return;
-      const movingCamera = fly.advance(now);
+      const movingCamera = fly.advance(now, orbit.target);
       camera.updateMatrixWorld();
       if (!locked()) activePlane = planeMode === 'auto' ? chooseWorkplane(camera.getWorldDirection(direction), activePlane) : planeMode;
       const offset = offsets[activePlane];
@@ -121,25 +115,42 @@ export function createViewport(container: HTMLElement) {
     requestDraw();
   }
 
-  function setView(view: View) {
+  function setView(view: View, preserveFraming = false) {
     fly.stop();
+    const definition = views[view];
+    const target = new Vector3();
+    const eye = new Vector3(...definition.position);
+    const fovScale = Math.tan(perspective.fov * Math.PI / 360);
+    let zoom = 1;
+    if (preserveFraming && orbit) {
+      target.copy(orbit.target);
+      const distance = camera.position.distanceTo(target);
+      const halfHeight = (camera === perspective ? distance * fovScale : orthographic.top) / camera.zoom;
+      if (!views[activeView].plane && !definition.plane) eye.copy(camera.position);
+      else eye.setLength(distance).add(target);
+      // Match the visible height at the orbit target when changing projection.
+      zoom = (view === 'perspective' ? distance * fovScale : orthographic.top) / halfHeight;
+    }
     orbit?.dispose();
     orbitGesture = false;
+    pointerHeld = false;
     activeView = view;
     camera = view === 'perspective' ? perspective : orthographic;
-    camera.up.set(0, view === 'top' ? 0 : 1, view === 'top' ? -1 : 0);
-    const [x, y, z] = viewPositions[view];
-    camera.position.set(x, y, z);
-    camera.zoom = 1;
+    camera.up.set(...definition.up);
+    camera.position.copy(eye);
+    camera.zoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
     camera.updateProjectionMatrix();
     transform.camera = camera;
     orbit = new OrbitControls(camera, canvas);
-    orbit.enableRotate = view === 'perspective';
+    orbit.enableRotate = definition.plane === null;
     orbit.mouseButtons = { LEFT: null, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.ROTATE };
     orbit.minDistance = 0.04;
     orbit.maxDistance = 500;
     orbit.minZoom = 0.05;
     orbit.maxZoom = 256;
+    orbit.target.copy(target);
+    camera.position.copy(eye);
+    orbit.update();
     orbit.addEventListener('start', () => { orbitGesture = true; });
     orbit.addEventListener('change', requestDraw);
     orbit.addEventListener('end', () => {
@@ -180,6 +191,7 @@ export function createViewport(container: HTMLElement) {
     setView,
     cancelMove,
     requestDraw,
+    setNavigationActive(active: boolean) { navigationActive = active; },
     get kind() { return activeView; },
     get flying() { return fly.active; },
     get flyDragLook() { return fly.dragLook; },

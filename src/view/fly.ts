@@ -1,4 +1,5 @@
-import type { PerspectiveCamera } from 'three';
+import { Euler } from 'three';
+import type { PerspectiveCamera, Vector3 } from 'three';
 
 const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE']);
 const speed = 3;
@@ -10,12 +11,14 @@ export function createFly(
   canvas: HTMLCanvasElement,
   draw: () => void,
   onChange: (active: boolean) => void,
+  canMove: () => boolean,
 ) {
   const keys = new Set<string>();
   let state: 'idle' | 'request' | 'locked' | 'drag' = 'idle';
   let lastFrame: number | undefined;
   let pointerId: number | undefined;
   const active = () => state === 'locked' || state === 'drag';
+  const orientation = new Euler();
 
   function clear() {
     keys.clear();
@@ -56,12 +59,15 @@ export function createFly(
   document.addEventListener('pointerlockerror', useDragLook);
   window.addEventListener('blur', clear);
   document.addEventListener('visibilitychange', clear);
+  function isEditing(event: Event) {
+    return event.target instanceof Element && !!event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+  }
+  document.addEventListener('focusin', event => { if (isEditing(event)) clear(); });
   document.addEventListener('keydown', event => {
-    if (!active()) return;
     if (event.key === 'Escape') {
-      event.stopImmediatePropagation();
+      if (active()) event.stopImmediatePropagation();
       stop();
-    } else if (movementKeys.has(event.code)) {
+    } else if (canMove() && !isEditing(event) && !event.altKey && !event.ctrlKey && !event.metaKey && movementKeys.has(event.code)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       keys.add(event.code);
@@ -104,8 +110,12 @@ export function createFly(
         void Promise.resolve(canvas.requestPointerLock()).catch(useDragLook);
       } catch { useDragLook(); }
     },
-    advance(now: number) {
-      if (!active() || keys.size === 0) return false;
+    advance(now: number, orbitTarget: Vector3) {
+      if (keys.size === 0) return false;
+      if (!canMove()) {
+        clear();
+        return false;
+      }
       const seconds = lastFrame === undefined ? 0 : Math.min((now - lastFrame) / 1000, 0.05);
       lastFrame = now;
       const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
@@ -113,11 +123,19 @@ export function createFly(
       const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
       const length = Math.hypot(strafe, rise, forward);
       if (length > 0) {
-        const yaw = camera.rotation.y;
+        const yaw = orientation.setFromQuaternion(camera.quaternion, 'YXZ').y;
         const step = speed * seconds / length;
-        camera.position.x += (strafe * Math.cos(yaw) - forward * Math.sin(yaw)) * step;
-        camera.position.y += rise * step;
-        camera.position.z -= (strafe * Math.sin(yaw) + forward * Math.cos(yaw)) * step;
+        const x = (strafe * Math.cos(yaw) - forward * Math.sin(yaw)) * step;
+        const y = rise * step;
+        const z = -(strafe * Math.sin(yaw) + forward * Math.cos(yaw)) * step;
+        camera.position.x += x;
+        camera.position.y += y;
+        camera.position.z += z;
+        if (!active()) {
+          orbitTarget.x += x;
+          orbitTarget.y += y;
+          orbitTarget.z += z;
+        }
       }
       return true;
     },

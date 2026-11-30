@@ -98,7 +98,7 @@ Adopt the useful technical decisions already implemented in `ed3d` in a new repo
 | 3D | Three.js + WebGL2 |
 | UI | Plain HTML/CSS/TypeScript; no mandatory large UI framework |
 | Layout | Dark workspace with a default four-view layout and an optional single-view Workplane Sketch layout. The entity list is on the left and the Inspector is on the right |
-| Camera | Right-drag to orbit, middle-drag to pan, and `F` to frame the selection. Perspective can switch to Fly in both workspaces. The wheel zooms in the standard workspace and moves the active plane during Workplane Sketch drawing. `Ctrl+Wheel` zooms while sketching |
+| Camera | Right-drag to orbit, middle-drag to pan, and `F` to frame the selection. Perspective offers keyboard movement and Fly mouse look in both workspaces. The wheel zooms in the standard workspace and moves the active plane during Workplane Sketch drawing. `Ctrl+Wheel` zooms while sketching |
 | History | Undo/Redo commands with sequential document revisions |
 | Files | Local browser file reading/saving |
 | Windows builds | `build-debug.cmd`, `build-release.cmd`, `run.cmd [debug\|release]` |
@@ -133,8 +133,9 @@ Base npm commands: `npm run dev`, `npm run typecheck`, `npm run test`, `npm run 
 ```
 
 - Left panel: edge and surface list with stable IDs, default names (`Edge 12`, `Surface 3`), visibility, and selection.
-- **Standard workspace:** Show all four synchronized views of the same model. Top looks from `+Y` onto `XZ`, Left looks from `−X` onto `YZ`, and Front looks from `+Z` onto `XY`. These three views are orthographic. Users can activate a pane, maximize it, and return to the four-view layout. Use the fixed view-aligned planes for drawing in the orthographic panes. The wheel zooms the active view, including while a drawing tool is selected.
+- **Standard workspace:** Show all four synchronized views of the same model. Top looks from `+Y` onto `XZ`, Left looks from `−X` onto `YZ`, and Front looks from `+Z` onto `XY`. These three views are orthographic. Left-click a view name to maximize that pane or restore the four-view layout. Use the fixed view-aligned planes for drawing in the axis-aligned views. The wheel zooms the active view, including while a drawing tool is selected.
 - **Workplane Sketch:** Provide an explicit workspace switch that opens a single viewport with the camera selector, workplane controls, and depth status. Use the placement and snapping rules in §5.4. Both workspaces share the model and its edit history.
+- Right-click a view name in either workspace to switch between Top and Bottom, Left and Right, Front and Back, or Perspective and Ortho. Keep the orbit target and match the framing at that target. Ortho uses an orthographic projection of the same orbit view as Perspective.
 - Show the construction framework clearly in every view, including before any surfaces exist.
 - Right panel: **properties of the current selection only**, without a complicated multi-tab Inspector.
 - Side panels can be resized and collapsed; UI preferences are stored locally.
@@ -179,16 +180,16 @@ While preparing a surface, its contour is highlighted. The preview must not repl
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo |
 | `F` | Frame selection |
 | `N` | Show/hide Inspector |
-| `W/A/S/D` in Fly | Move forward, left, backward, or right relative to the camera heading |
-| `Q/E` in Fly | Move down/up along world Y |
+| `W/A/S/D` in the active Perspective view | Move forward, left, backward, or right relative to the camera heading |
+| `Q/E` in the active Perspective view | Move down/up along world Y |
 
 Shortcuts are fixed and documented in the MVP; no shortcut-remapping editor is needed.
 
 ### 4.5 Perspective fly navigation
 
-Offer a `Fly` control for the active Perspective viewport in either workspace. Use mouse look while Fly is active and release mouse capture on `Esc` or when switching views or workspaces. Outside Fly, use the regular orbit, pan, and editing controls.
+The active Perspective viewport in either workspace accepts flight movement keys immediately. Offer a `Fly` control for mouse look. Release mouse capture on `Esc` or when switching views or workspaces. Outside Fly, the regular orbit, pan, and editing controls are available alongside keyboard movement.
 
-`W/S` move forward and backward along the camera's horizontal heading. `A/D` strafe left and right. `Q` descends along world Y and `E` ascends along world Y, regardless of camera pitch. Fly uses one movement speed in the MVP. Handle movement keys only while the Perspective viewport owns Fly input. Clear held keys on focus loss so the camera stops moving.
+`W/S` move forward and backward along the camera's horizontal heading. `A/D` strafe left and right. `Q` descends along world Y and `E` ascends along world Y, regardless of camera pitch. Use one movement speed in the MVP. Give text and number inputs priority over movement keys. Clear held keys on focus loss so the camera stops moving.
 
 ---
 
@@ -253,7 +254,7 @@ Workplane Sketch is an optional workspace for drawing vertices, segments, and sp
 - `d` is a **signed offset along the plane's world-axis normal, measured in meters**. Initially it is `0` for each plane. Switching planes preserves each plane's own offset during the current session.
 - The default plane selection within Workplane Sketch is `Auto`. In Perspective, choose the plane most parallel to the screen by maximizing `abs(dot(viewDirection, planeNormal))`. Looking along Y chooses `XZ`, along Z chooses `XY`, and along X chooses `YZ`. Use the absolute direction score for either side of an axis.
 - Avoid flickering near diagonal camera angles using hysteresis: change planes only when a candidate's score exceeds the current plane's score by at least `0.10` (lock this value down in tests). On an initial tie, use a deterministic priority order.
-- In `Top`, `Left`, and `Front`, `Auto` follows the orthographic view. Use `Auto | XY | XZ | YZ` to choose between automatic selection and a fixed plane.
+- In the six axis-aligned views, `Auto` follows the current view's plane. Use `Auto | XY | XZ | YZ` to choose between automatic selection and a fixed plane.
 - Rotating the camera changes the plane **only for future input**. Existing vertices and edges are never projected or moved automatically.
 
 #### 5.4.2 Moving the plane with the mouse wheel
@@ -663,9 +664,9 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 
 ### A1. Standard views and Perspective fly navigation
 
-1. Open the app and verify that Top, Left, Front, and Perspective appear together. Create a vertex in an orthographic pane and verify that all four views display it. Maximize Perspective and return to the four-view layout.
+1. Open the app and verify that Top, Left, Front, and Perspective appear together. Create a vertex in an orthographic pane and verify that all four views display it. Click the Perspective name to maximize it and click again to restore. Right-click view names and verify all four pairs, including returning from Ortho to Perspective.
 2. In a Standard orthographic pane, select `Line` and scroll. Verify that the view zooms and placement stays on the same drawing plane. Switch to Workplane Sketch and verify that scrolling with `Line` selected moves its active plane. Switch back and confirm that the vertex retains its coordinates and ID.
-3. Enable `Fly` in Standard Perspective and verify mouse look and `W/A/S/D` movement relative to camera heading. Tilt the camera, then verify that `Q` and `E` move only along world Y. Repeat in Workplane Sketch Perspective.
+3. Activate Standard Perspective and verify `W/A/S/D` movement relative to camera heading before clicking `Fly`. Tilt the camera, then verify that `Q` and `E` move only along world Y. Enable `Fly` and verify mouse look. Repeat in Workplane Sketch Perspective.
 4. Press `Esc`, switch views, or move focus away while flying. Verify that held keys stop moving the camera and that the Fly controls are available when Perspective is active. Verify that camera navigation preserves model geometry and edit history.
 
 ### A. Precise box framework

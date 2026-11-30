@@ -130,10 +130,8 @@ button:disabled { opacity: 0.48; }
 .standard-views .viewport { border: 0; }
 .viewport[data-active='true'] { outline: 1px solid #6baa9f; outline-offset: -1px; }
 .pane-bar { position: absolute; z-index: 1; inset: 0.55rem 0.6rem auto; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
-.pane-name, .pane-expand { padding: 0.2rem 0.4rem; border-radius: 4px; background: #181f27; font-size: 0.78rem; }
-.pane-name { color: var(--muted); }
+.pane-name { padding: 0.2rem 0.4rem; border-radius: 4px; background: #181f27; font-size: 0.78rem; color: var(--muted); pointer-events: auto; cursor: pointer; }
 .viewport[data-active='true'] .pane-name { color: var(--accent); }
-.pane-expand { pointer-events: auto; }
 #handle-form { margin-top: 0.65rem; }
 
 .viewport:focus-visible { outline-offset: -3px; }

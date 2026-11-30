@@ -20,9 +20,13 @@
           <label for="camera">View</label>
           <select id="camera">
             <option value="perspective">Perspective</option>
+            <option value="ortho">Ortho</option>
             <option value="front">Front</option>
+            <option value="back">Back</option>
             <option value="left">Left</option>
+            <option value="right">Right</option>
             <option value="top">Top</option>
+            <option value="bottom">Bottom</option>
           </select>
           <label for="plane">Workplane</label>
           <select id="plane">
@@ -80,11 +84,12 @@
       <div id="standard-views" class="standard-views" aria-label="Standard viewports"></div>
       <template id="standard-pane">
         <section class="viewport" tabindex="0">
-          <header class="pane-bar"><span class="pane-name"></span><button type="button" class="pane-expand">Maximize</button></header>
+          <header class="pane-bar"><button type="button" class="pane-name"></button></header>
           <output class="edge-dimension" hidden></output>
         </section>
       </template>
       <section id="viewport" class="viewport sketch-view" aria-label="Workplane Sketch viewport" tabindex="0" hidden>
+        <header class="pane-bar"><button type="button" class="pane-name"></button></header>
         <output id="plane-status" class="plane-status" aria-label="Active workplane"></output>
         <output id="origin-label" class="origin-label" hidden></output>
         <output id="edge-dimension" class="edge-dimension" hidden></output>
