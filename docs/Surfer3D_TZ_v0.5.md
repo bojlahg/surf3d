@@ -301,10 +301,10 @@ Workplane Sketch is an optional workspace for drawing vertices, segments, and sp
 
 ### 6.1 Selecting a contour
 
-The reliable MVP workflow is **explicitly selecting an ordered sequence of edges** in Edge mode:
+The MVP workflow starts with **explicitly selecting the boundary edges** in Edge mode:
 
-1. Select one edge, then continue selecting adjacent edges (`Shift+click` or sequential `Select Loop`).
-2. Check that the chosen edges form **one simple closed cycle**.
+1. Select one edge, then add the other boundary edges with `Shift+click` in any order.
+2. Assemble a directed boundary from the selected edges through shared Vertex IDs. Check that they form **one simple closed cycle**. The cycle and its default winding are independent of the selection order.
 3. If valid, highlight the cycle and enable `Create Surface`.
 4. Clicking it opens a new-patch preview with properties in the Inspector.
 5. `Apply` creates the surface; `Cancel` changes nothing.
@@ -674,7 +674,7 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 1. Create 8 vertices with specified coordinates and connect them with 12 straight edges.
 2. Make a box measuring `2.0 × 1.0 × 0.5 m`.
 3. Inspect the framework in Top, Left, Front, and Perspective, then switch workspaces. Verify that dimensions and shared vertex IDs remain correct.
-4. Create six `Flat` surfaces, each from a four-edge contour.
+4. Create six `Flat` surfaces, each from a four-edge contour. For at least one face, select a pair of opposite edges first and verify that the editor assembles the contour.
 5. Obtain a visually closed, topologically coherent shell. Select `Grid` and inspect the generated mesh.
 6. Change dimensions by moving selected construction vertices: all dependent surfaces update without gaps.
 
@@ -745,7 +745,7 @@ Vite/TypeScript/Three.js, an empty viewport, camera primitives, the world origin
 Make the standard four-view workspace the default. Add the Workplane Sketch switch and Perspective Fly controls in both workspaces. Implement vertices, straight and Bézier edges, gizmos, numeric XYZ input, and picking. In Workplane Sketch, support wheel-driven plane offsets in grid increments, plane and offset status, zero lines, and snapping to vertices on the active plane. **Deliverable:** construct a dimensionally accurate wireframe box and a curved closed contour, verify both drawing workflows, and pass the Fly navigation checks in §13 A1.
 
 **E02 — Closed contours and surfaces**  
-Ordered edge selection, graph validation, `Create Surface`, `Flat/Guided`, four-sided Coons/Grid, automatic creation/display of per-Surface handles, preview, and manual editing of guide directions. **Deliverable:** the cube acquires planar surfaces that follow the framework; when switched to `Guided`, handles of a specific patch alter its shape without moving its boundary.
+Boundary assembly from edges selected in any order, graph validation, `Create Surface`, `Flat/Guided`, four-sided Coons/Grid, automatic creation/display of per-Surface handles, preview, and manual editing of guide directions. **Deliverable:** the cube acquires planar surfaces that follow the framework; when switched to `Guided`, handles of a specific patch alter its shape without moving its boundary.
 
 **E03 — Three-, five-, and six-sided patches**  
 `Radial` and constrained `Minimal`, shared boundary subdivisions, convex/concave and Bulge, **two independent guide sets on shared edges**, T-junction/degenerate-geometry validation. **Deliverable:** different contour types close with quads, and their topology rules can be switched.

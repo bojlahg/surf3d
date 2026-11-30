@@ -38,7 +38,7 @@ To verify the checkpoint, build a box with dimensions `2 × 1 × 0.5 m` from eig
 
 ## Four-sided surfaces
 
-Select the first boundary edge and Shift-click the next three in contour order. You can select edges in the viewport or in the Outline. Choose **Create Surface** to preview the four-quad Grid, pick **Flat** or **Guided**, and click **Apply**. Repeat for all six sides of a box to close the shell. Every edge then shows two adjacent surfaces in the Inspector.
+Select one boundary edge and Shift-click the other three in any order. You can select edges in the viewport or in the Outline. The editor assembles the contour through shared vertices. Choose **Create Surface** to preview the four-quad Grid, pick **Flat** or **Guided**, and click **Apply**. Repeat for all six sides of a box to close the shell. Every edge then shows two adjacent surfaces in the Inspector.
 
 Select a surface or one of its boundary edges to show its direction handles. Select a handle in the viewport or choose its boundary edge and position in the Inspector. Use the gizmo or enter an offset, add a midpoint guide, or reset the edge's guides to Auto. Apply **Guided** to the surface to use directions that leave its plane. A shared edge keeps the same shape on both patches while each patch uses its own directions.
 

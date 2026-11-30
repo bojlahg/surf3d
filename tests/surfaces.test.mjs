@@ -21,10 +21,29 @@ function fixture(points) {
   return { document, vertices, edge, cycle, create };
 }
 
+test('preview and apply infer the same directed boundary from edges selected in any order', () => {
+  const f = fixture([[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]]);
+  const a = f.edge(0, 1), b = f.edge(2, 1), c = f.edge(2, 3), d = f.edge(0, 3);
+  const expected = [
+    { edgeId: a, reversed: false }, { edgeId: b, reversed: true },
+    { edgeId: c, reversed: false }, { edgeId: d, reversed: true },
+  ];
+  for (const edges of [[a, b, c, d], [a, c, b, d], [c, a, d, b], [d, c, b, a]]) {
+    const preview = f.document.preview({ type: 'create-surface', edges, shape: 'flat', normalFlipped: false });
+    assert.deepEqual(preview.graph.surfaces.get(preview.selection.id).boundary, expected);
+  }
+  assert.equal(f.document.graph.surfaces.size, 0);
+  const id = f.create([c, a, d, b]);
+  assert.deepEqual(f.document.graph.surfaces.get(id).boundary, expected);
+});
+
 test('six four-edge faces close a box with matching shared samples and winding', () => {
   const f = fixture(Array.from({ length: 8 }, (_, i) => [i & 1 ? 2 : 0, i & 2 ? 1 : 0, i & 4 ? 0.5 : 0]));
   const cycles = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
-  for (const contour of cycles) f.create(f.cycle(contour));
+  for (const contour of cycles) {
+    const [a, b, c, d] = f.cycle(contour);
+    f.create([c, a, d, b]);
+  }
   const graph = f.document.graph;
   assert.equal(graph.surfaces.size, 6);
   assert.equal(graph.edges.size, 12);
@@ -85,9 +104,12 @@ test('a guided edit moves only the owning interior and its shared curved boundar
 test('invalid contours, duplicate boundaries, and third occupants never alter a document', () => {
   const f = fixture([[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0], [0, -2, 0], [2, -2, 0], [2, 0, 2], [0, 0, 2]]);
   const first = f.cycle([0, 1, 2, 3]);
+  const branch = f.edge(0, 4);
+  const disconnected = f.edge(6, 7);
   const before = f.document.graph;
   assert.throws(() => f.create(first.slice(0, 3)), /four/);
-  assert.throws(() => f.create([first[0], first[2], first[1], first[3]]), /do not close/);
+  assert.throws(() => f.create([first[0], branch, first[1], first[3]]), /one closed contour/);
+  assert.throws(() => f.create([first[0], disconnected, first[1], first[2]]), /one closed contour/);
   assert.equal(f.document.graph, before);
   const a = f.create(first);
   assert.throws(() => f.create([...first].reverse()), /already has a surface/);

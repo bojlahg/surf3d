@@ -54,7 +54,7 @@ function reverseBoundary(boundary: readonly DirectedEdge[]): DirectedEdge[] {
 }
 
 export function orderBoundary(graph: ConstructionGraph, edgeIds: readonly Id[]): DirectedEdge[] {
-  if (edgeIds.length !== 4) throw new Error(`Select four consecutive edges for Grid (${edgeIds.length}/4 selected).`);
+  if (edgeIds.length !== 4) throw new Error(`Select four boundary edges for Grid (${edgeIds.length}/4 selected).`);
   if (new Set(edgeIds).size !== edgeIds.length) throw new Error('Each boundary edge can be used only once.');
   const adjacency = surfaceAdjacency(graph);
   for (const id of edgeIds) {
@@ -65,29 +65,34 @@ export function orderBoundary(graph: ConstructionGraph, edgeIds: readonly Id[]):
     throw new Error('This contour already has a surface.');
   }
 
-  for (const reversed of [false, true]) {
-    const initial = { edgeId: edgeIds[0], reversed };
-    const [start, second] = edgeEnds(graph, initial);
-    const boundary = [initial];
-    let last = second;
-    for (const edgeId of edgeIds.slice(1)) {
-      const [a, b] = edgeEnds(graph, { edgeId, reversed: false });
-      if (a !== last && b !== last) break;
-      boundary.push({ edgeId, reversed: b === last });
-      last = a === last ? b : a;
-    }
-    if (boundary.length !== 4 || last !== start) continue;
-    validateCycle(graph, boundary);
-    const winding = boundary.reduce((score, entry) => {
-      const neighbor = adjacency.get(entry.edgeId)?.[0];
-      if (!neighbor) return score;
-      const previous = neighbor.boundary.find(item => item.edgeId === entry.edgeId)!;
-      const direction = previous.reversed !== neighbor.normalFlipped;
-      return score + (entry.reversed === direction ? -1 : 1);
-    }, 0);
-    return winding < 0 ? reverseBoundary(boundary) : boundary;
+  // Start with a stable edge and its stored direction so clicks cannot change the default winding.
+  const [first, ...remaining] = [...edgeIds].sort().map(edgeId => ({
+    edgeId,
+    ends: edgeEnds(graph, { edgeId, reversed: false }),
+  }));
+  const boundary: DirectedEdge[] = [{ edgeId: first.edgeId, reversed: false }];
+  const [start, second] = first.ends;
+  let last = second;
+  while (remaining.length) {
+    const next = remaining.findIndex(edge => edge.ends.includes(last));
+    if (next === -1) break;
+    const [{ edgeId, ends: [a, b] }] = remaining.splice(next, 1);
+    const reversed = b === last;
+    boundary.push({ edgeId, reversed });
+    last = reversed ? a : b;
   }
-  throw new Error('The selected edges do not close in order. Join their endpoints using shared vertices.');
+  if (remaining.length || last !== start) {
+    throw new Error('The selected edges must form one closed contour. Join their endpoints using shared vertices.');
+  }
+  validateCycle(graph, boundary);
+  const winding = boundary.reduce((score, entry) => {
+    const neighbor = adjacency.get(entry.edgeId)?.[0];
+    if (!neighbor) return score;
+    const previous = neighbor.boundary.find(item => item.edgeId === entry.edgeId)!;
+    const direction = previous.reversed !== neighbor.normalFlipped;
+    return score + (entry.reversed === direction ? -1 : 1);
+  }, 0);
+  return winding < 0 ? reverseBoundary(boundary) : boundary;
 }
 
 function validateCycle(graph: ConstructionGraph, boundary: readonly DirectedEdge[]) {
