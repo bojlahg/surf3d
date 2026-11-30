@@ -66,6 +66,7 @@
           <button type="button" data-tool="vertex" aria-pressed="false">Vertex</button>
           <button type="button" data-tool="line" aria-pressed="false">Line</button>
           <button type="button" data-tool="bezier" aria-pressed="false">Bézier</button>
+          <button type="button" data-tool="primitive" aria-pressed="false">Primitive</button>
           <button type="button" data-tool="move" aria-pressed="false" title="G">Move</button>
           <button type="button" data-tool="connect" aria-pressed="false">Connect</button>
           <button type="button" id="create-surface" disabled>Create Surface</button>
@@ -238,6 +239,36 @@
               <label>Z <input name="z" type="number" step="any" required value="0" /></label>
             </div>
             <button type="submit">Add vertex</button>
+          </form>
+          <form id="primitive-form" hidden>
+            <h2>Primitive</h2>
+            <label for="primitive-shape">Shape</label>
+            <select id="primitive-shape" name="shape">
+              <option value="circle">Circle</option>
+              <option value="ellipse">Ellipse</option>
+              <option value="rectangle">Rectangle</option>
+              <option value="polygon">Regular polygon</option>
+              <option value="star">Star</option>
+            </select>
+            <output id="primitive-plane"></output>
+            <label data-primitive-shapes="circle polygon star">Radius <input name="radius" data-length type="number" min="0" step="any" value="0.5" required /></label>
+            <label data-primitive-shapes="ellipse rectangle" hidden>Width <input name="width" data-length type="number" min="0" step="any" value="1" required disabled /></label>
+            <label data-primitive-shapes="ellipse rectangle" hidden>Height <input name="height" data-length type="number" min="0" step="any" value="0.75" required disabled /></label>
+            <label data-primitive-shapes="circle ellipse">Segments <input name="segments" type="number" min="3" max="128" step="1" value="4" required /></label>
+            <label data-primitive-shapes="polygon" hidden>Sides <input name="sides" type="number" min="3" max="128" step="1" value="6" required disabled /></label>
+            <label data-primitive-shapes="star" hidden>Points <input name="points" type="number" min="3" max="64" step="1" value="5" required disabled /></label>
+            <label data-primitive-shapes="star" hidden>Inner radius (%) <input name="inner" type="number" min="0" max="100" step="any" value="50" required disabled /></label>
+            <label>Rotation (°) <input name="angle" type="number" step="any" value="0" required /></label>
+            <fieldset class="primitive-center">
+              <legend>Center coordinates</legend>
+              <div class="xyz">
+                <label>X <input name="x" data-length type="number" step="any" value="0" required /></label>
+                <label>Y <input name="y" data-length type="number" step="any" value="0" required /></label>
+                <label>Z <input name="z" data-length type="number" step="any" value="0" required /></label>
+              </div>
+            </fieldset>
+            <p id="primitive-error" class="error" role="status" hidden></p>
+            <button type="submit">Create at center</button>
           </form>
         </div>
       </details>

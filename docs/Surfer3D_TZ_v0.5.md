@@ -301,6 +301,12 @@ Workplane Sketch is an optional workspace for drawing vertices, segments, and sp
 
 ---
 
+### 5.6 Planar primitives
+
+- `Primitive` supports circles, ellipses, rectangles, regular polygons, and stars. Set dimensions and rotation in the current display units and degrees. Set 3–128 segments for a circle or ellipse, 3–128 sides for a polygon, or 3–64 points and an inner radius percentage for a star.
+- Preview the contour at the cursor in an axis-aligned Standard view or on the active Workplane Sketch plane. A pointer placement uses the active plane depth and the existing grid and vertex snap settings. An exact XYZ center can place the contour on a parallel plane at that coordinate.
+- Create a closed chain of shared construction vertices and ordinary edges as one Undo step. Circles and ellipses use tangent cubic Bézier segments. Angled edges are straight. The resulting geometry uses the existing project format and editing tools.
+
 ## 6. Creating a surface from a closed contour
 
 ### 6.1 Selecting a contour
@@ -562,7 +568,7 @@ The code above shows only the minimum counting logic. A separate validator must 
 
 ### Document operations
 
-- Commands: `AddVertex`, `MoveVertex`, `TranslateVertices`, `AddEdge`, `EditBezierHandle`, `SetSurfaceDirectionHandle`, `AddSurfaceMidGuide`, `ResetSurfaceDirectionToAuto`, `MergeVertices`, `DeleteEntity`, `CreateSurface`, `UpdateSurfaceSettings`. It must be impossible to call `SetSurfaceDirectionHandle` without an existing owning Surface.
+- Commands: `AddVertex`, `MoveVertex`, `TranslateVertices`, `AddEdge`, `AddPrimitive`, `EditBezierHandle`, `SetSurfaceDirectionHandle`, `AddSurfaceMidGuide`, `ResetSurfaceDirectionToAuto`, `MergeVertices`, `DeleteEntity`, `CreateSurface`, `UpdateSurfaceSettings`. It must be impossible to call `SetSurfaceDirectionHandle` without an existing owning Surface.
 - Workspace layout, active pane, camera and Fly controls, active axial plane, its three offsets `d`, grid step, and snap highlighting belong to workspace state. Updating them leaves the document and its Undo/Redo history intact.
 - Save `.s3d` as UTF-8 versioned JSON for local file storage.
 - `Open` validates references, types, values, and the `<= 2` invariant for all edges. It must not partially load a damaged document.

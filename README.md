@@ -36,6 +36,8 @@ Use **Vertex** to place a point or enter exact coordinates in the Inspector. **L
 
 Use **Bézier** to place two endpoints. Select a blue handle in the viewport or in the Inspector. Drag its axis gizmo or enter exact coordinates to change the curve. The Inspector reports an approximate length. The path keeps its shared endpoint IDs when you edit a handle.
 
+Use **Primitive** to create a circle, ellipse, rectangle, regular polygon, or star. Set the dimensions and rotation in the Inspector. Circles and ellipses take 3–128 Bézier segments, polygons take 3–128 sides, and stars take 3–64 points and an inner radius percentage. Click a center in an axis-aligned pane or in Workplane Sketch to place the preview on the active plane. For exact placement, enter the center coordinates and choose **Create at center**. Each contour is one Undo step. It stays editable as ordinary vertices and edges in the project. Contours with 3–6 edges are preselected for surface creation. Larger contours select their vertices for editing.
+
 To verify the checkpoint, build a box with dimensions `2 × 1 × 0.5 m` from eight vertices and twelve edges. Inspect the frame from Front, Right, and Top. Draw a line between two workplane depths, verify that moving the active plane changes vertex snap eligibility, and undo the line while keeping the current workplane offset.
 
 ## Surfaces

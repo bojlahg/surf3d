@@ -2,6 +2,8 @@ import { distance, edgePositions, validateGraph, vertexPosition } from '../core/
 import { buildSurface, defaultTopology, dependentSurfaces, orderBoundary, surfaceComponent, validateSurfaces } from '../core/surfaces.ts';
 import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, Refinement, Surface, SurfaceShape, SurfaceTopology, Vec3, Vertex } from '../core/model.ts';
 import { add } from '../core/vector.ts';
+import { primitiveContour } from '../core/primitives.ts';
+import type { PrimitivePlacement } from '../core/primitives.ts';
 
 type SurfaceSettings = {
   shape: SurfaceShape;
@@ -37,6 +39,7 @@ export type Command =
   | { type: 'move-vertex'; id: Id; position: Vec3 }
   | { type: 'translate-vertices'; ids: readonly Id[]; delta: Vec3 }
   | { type: 'add-edge'; start: Endpoint; end: Endpoint; controls?: readonly [Vec3, Vec3] }
+  | ({ type: 'add-primitive' } & PrimitivePlacement)
   | { type: 'edit-bezier-handle'; id: Id; handle: Handle; position: Vec3 }
   | { type: 'set-edge-length'; id: Id; length: number }
   | { type: 'merge-vertices'; sourceId: Id; targetId: Id }
@@ -75,6 +78,19 @@ function resolveEndpoint(draft: DraftGraph, endpoint: Endpoint): Id {
 function controlOffset(draft: DraftGraph, id: Id, position: Vec3): Vec3 {
   const base = vertexPosition(draft, id);
   return [position[0] - base[0], position[1] - base[1], position[2] - base[2]];
+}
+
+function addEdge(draft: DraftGraph, startVertexId: Id, endVertexId: Id, controls?: readonly [Vec3, Vec3]): Id {
+  const id = allocateId(draft, 'nextEdge', 'e');
+  const endpoints = { id, startVertexId, endVertexId };
+  const edge: Edge = controls ? {
+    ...endpoints,
+    curve: 'cubicBezier',
+    controlFromStart: controlOffset(draft, startVertexId, controls[0]),
+    controlFromEnd: controlOffset(draft, endVertexId, controls[1]),
+  } : { ...endpoints, curve: 'line' };
+  draft.edges.set(id, edge);
+  return id;
 }
 
 function setComponentRefinement(draft: DraftGraph, id: Id, requested?: Refinement) {
@@ -129,16 +145,13 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
     case 'add-edge': {
       const startVertexId = resolveEndpoint(draft, command.start);
       const endVertexId = resolveEndpoint(draft, command.end);
-      const id = allocateId(draft, 'nextEdge', 'e');
-      const endpoints = { id, startVertexId, endVertexId };
-      const edge: Edge = command.controls ? {
-        ...endpoints,
-        curve: 'cubicBezier',
-        controlFromStart: controlOffset(draft, startVertexId, command.controls[0]),
-        controlFromEnd: controlOffset(draft, endVertexId, command.controls[1]),
-      } : { ...endpoints, curve: 'line' };
-      draft.edges.set(id, edge);
-      return { kind: 'edge', id };
+      return { kind: 'edge', id: addEdge(draft, startVertexId, endVertexId, command.controls) };
+    }
+    case 'add-primitive': {
+      const sides = primitiveContour(command);
+      const vertices = sides.map(({ start }) => addVertex(draft, start));
+      const edges = sides.map(({ controls }, i) => addEdge(draft, vertices[i], vertices[(i + 1) % vertices.length], controls));
+      return { kind: 'edge', id: edges[0] };
     }
     case 'edit-bezier-handle': {
       const edge = draft.edges.get(command.id);

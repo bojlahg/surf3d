@@ -109,6 +109,9 @@ button:disabled { opacity: 0.48; }
 .panel .error { color: #ffaaaa; margin: 0; }
 .panel .surface-boundary { margin: 0 0 0.65rem; }
 #surface-guide-form { border-top: 1px solid var(--border); padding-top: 0.8rem; margin-top: 0.8rem; }
+#primitive-form { margin-top: 0.8rem; }
+#primitive-plane, .primitive-center legend { color: var(--muted); }
+.primitive-center { min-width: 0; padding: 0.4rem; border: 1px solid var(--border); border-radius: 4px; }
 .entity-list { display: grid; gap: 0.15rem; margin: 0 0 0.95rem; padding: 0; list-style: none; }
 .entity-list .with-visibility { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.15rem; }
 .entity-list button {

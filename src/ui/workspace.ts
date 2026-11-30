@@ -4,6 +4,7 @@ import { dependentSurfaces, surfaceAdjacency, vertexSurfaceInfo } from '../core/
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { centroid } from '../core/surface-topology.ts';
 import type { ConstructionGraph, Endpoint, EntityRef, Handle, Id, MoveTarget, Unit, Vec3, Vertex } from '../core/model.ts';
+import { primitiveContour } from '../core/primitives.ts';
 import { sub } from '../core/vector.ts';
 import { createDocument } from '../project/document.ts';
 import type { Command } from '../project/document.ts';
@@ -19,8 +20,9 @@ import type { View } from '../view/views.ts';
 import { createSurfaceEditor, shapeLabel } from './surfaces.ts';
 import { createProjectActions } from './project.ts';
 import { setupSidePanels } from './panels.ts';
+import { createPrimitiveEditor } from './primitives.ts';
 
-type Tool = 'select' | 'vertex' | 'line' | 'bezier' | 'move' | 'connect';
+type Tool = 'select' | 'vertex' | 'line' | 'bezier' | 'primitive' | 'move' | 'connect';
 type SelectionMode = 'replace' | 'add' | 'subtract';
 type Viewport = NonNullable<ReturnType<typeof createViewport>>;
 interface Proposal { endpoint: Endpoint; position: Vec3; source: string }
@@ -36,6 +38,7 @@ const defaultStatus: Record<Tool, string> = {
   vertex: 'Click to place a vertex or enter coordinates.',
   line: 'Pick the start of a line.',
   bezier: 'Pick the start of a Bézier edge.',
+  primitive: 'Set the dimensions, then click to place the center or enter coordinates in the Inspector.',
   move: 'Drag a move handle to translate the selected vertices.',
   connect: 'Pick two existing vertices to connect.',
 };
@@ -92,6 +95,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const vertexForm = get<HTMLFormElement>('vertex-form');
   const edgeForm = get<HTMLFormElement>('edge-form');
   const addForm = get<HTMLFormElement>('add-vertex-form');
+  const primitiveForm = get<HTMLFormElement>('primitive-form');
+  const primitives = createPrimitiveEditor(primitiveForm, requestDraw);
   const edgeLength = get<HTMLInputElement>('edge-length');
   const mergeForm = get<HTMLFormElement>('merge-form');
   const mergeTarget = get<HTMLSelectElement>('merge-target');
@@ -126,13 +131,14 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const hiddenSurfaces = new Set<Id>();
   let visibilityRevision = 0;
 
-  const drawing = () => tool === 'vertex' || tool === 'line' || tool === 'bezier';
+  const drawing = () => tool === 'vertex' || tool === 'line' || tool === 'bezier' || tool === 'primitive';
   const frameworkVisible = () => surfaceEditor.frameworkVisible || drawing() || tool === 'move' || tool === 'connect' || contour.length > 0;
   const measure = (value: number) => `${format(value * unitScale[unit])} ${unit}`;
   const positionOf = (endpoint: Endpoint) => endpoint.kind === 'vertex' ? vertexPosition(model.graph, endpoint.id) : endpoint.position;
   const lengthOf = (id: Id) => curveLength(edgeCurve(model.graph, model.graph.edges.get(id)!));
   const drawingPlane = () => pane === sketch ? view.plane : views[view.kind].plane;
   const depth = () => pane === sketch ? view.offset : 0;
+  const primitivePlane = () => drawingPlane() ?? view.plane;
   const surfaceEditor = createSurfaceEditor(model, apply, requestDraw, refreshGizmo, () => ({ name: unit, scale: unitScale[unit] }), hiddenSurfaces);
   const project = createProjectActions(model, () => unit, resetWorkspace, notify);
 
@@ -212,10 +218,11 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     get('vertex-section').hidden = !vertex;
     get('edge-section').hidden = !edge;
     const selectionSummary = get('no-selection');
-    selectionSummary.hidden = Boolean(selected) || tool === 'vertex';
+    selectionSummary.hidden = Boolean(selected) || tool === 'vertex' || tool === 'primitive';
     selectionSummary.textContent = selection.size ? `${selection.size} selected` : 'No selection';
     get('delete-entity').hidden = !selected;
     addForm.hidden = tool !== 'vertex';
+    primitiveForm.hidden = tool !== 'primitive';
     undoButton.disabled = !model.canUndo;
     redoButton.disabled = !model.canRedo;
     project.refresh();
@@ -307,15 +314,22 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   function apply(command: Command, message: string): boolean {
     try {
+      const before = model.graph;
       const next = model.dispatch(command);
-      if (command.type !== 'translate-vertices') storeSelection(new Map(next ? [[next.id, next]] : []));
+      if (command.type === 'add-primitive') {
+        const edges = [...model.graph.edges.keys()].filter(id => !before.edges.has(id));
+        const entities: EntityRef[] = edges.length <= 6 ? edges.map(id => ({ kind: 'edge', id })) :
+          [...model.graph.vertices.keys()].filter(id => !before.vertices.has(id)).map(id => ({ kind: 'vertex', id }));
+        storeSelection(new Map(entities.map(entity => [entity.id, entity])));
+      } else if (command.type !== 'translate-vertices') storeSelection(new Map(next ? [[next.id, next]] : []));
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), true);
       view.requestDraw();
       return false;
     }
     start = null;
-    refreshPanels();
+    if (command.type === 'add-primitive') switchTool('select');
+    else refreshPanels();
     notify(message);
     return true;
   }
@@ -327,16 +341,21 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     filter = nextFilter;
     start = null;
     wheelRemainder = 0;
+    if (tool === 'primitive') {
+      primitives.report();
+      storeSelection(new Map());
+      inspector.open = true;
+    }
     for (const button of toolButtons) button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
     refreshPanels();
     notify();
   }
 
-  function getSnapCandidates() {
+  function getSnapCandidates(plane = view.plane, offset = view.offset) {
     const graph = model.graph;
-    const key = `${view.plane}:${view.offset}:${gridStep}`;
+    const key = `${plane}:${offset}:${gridStep}`;
     if (snapCache?.graph !== graph || snapCache.key !== key) {
-      const vertices = onPlaneVertices(graph.vertices.values(), view.plane, view.offset, gridStep, geometryEpsilon(graph));
+      const vertices = onPlaneVertices(graph.vertices.values(), plane, offset, gridStep, geometryEpsilon(graph));
       snapCache = { graph, key, vertices, ids: new Set(vertices.map(vertex => vertex.id)) };
     }
     return snapCache;
@@ -353,9 +372,15 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     const ray = view.castRay(point);
     const hit = intersectWorkplane(ray.origin, ray.direction, plane, depth());
     if (!hit) return null;
-    const candidates = pane === sketch ? getSnapCandidates().vertices : model.graph.vertices.values();
+    const candidates = pane === sketch || tool === 'primitive' ? getSnapCandidates(plane, depth()).vertices : model.graph.vertices.values();
     const id = vertexSnap.checked ? pickVertex(candidates, point, view.project) : null;
-    if (id) return fromVertex(id);
+    if (id) {
+      const snapped = fromVertex(id);
+      if (tool !== 'primitive') return snapped;
+      const position: [number, number, number] = [...snapped.position];
+      position[workplaneAxis[plane]] = depth();
+      return { position, source: snapped.source, endpoint: { kind: 'point', position } };
+    }
     const position = gridSnap.checked ? snapToGrid(hit, plane, gridStep) : hit;
     if (!position.every(Number.isFinite)) return null;
     return { endpoint: { kind: 'point', position }, position, source: gridSnap.checked ? 'Grid' : 'Plane' };
@@ -440,11 +465,24 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     const hover = cursor && !drawing() && !moving && !down?.dragged ? pick(cursor) : null;
     const proposal = cursor && drawing() ? drawingProposal(cursor) : hover?.kind === 'vertex' && tool === 'connect' ? fromVertex(hover.id) : null;
     const pendingPosition = start && positionOf(start);
-    const snap = active && pane === sketch && drawing() ? getSnapCandidates() : null;
-    const draftPoints = [pendingPosition, proposal?.position ?? null].filter((point): point is Vec3 => point !== null);
+    const snapPlane = drawingPlane();
+    const snap = active && snapPlane && drawing() && (pane === sketch || tool === 'primitive') ? getSnapCandidates(snapPlane, depth()) : null;
+    let draftPoints = [pendingPosition, proposal?.position ?? null].filter((point): point is Vec3 => point !== null);
     let draftPath: readonly Vec3[] = draftPoints;
     if (tool === 'bezier' && pendingPosition && proposal) {
       draftPath = sampleCurve([pendingPosition, ...bezierControls(pendingPosition, proposal.position), proposal.position]);
+    }
+    if (active && tool === 'primitive') {
+      const plane = primitivePlane();
+      primitives.showPlane(plane, unit);
+      const placement = primitives.placement(plane, unitScale[unit], proposal?.position);
+      try {
+        const sides = primitiveContour(placement);
+        draftPoints = [placement.center, ...sides.map(side => side.start)];
+        draftPath = sides.flatMap(({ start, controls }, i) => controls ?
+          sampleCurve([start, ...controls, sides[(i + 1) % sides.length].start]).slice(0, -1) : [start]);
+        draftPath = [...draftPath, sides[0].start];
+      } catch { /* Incomplete dimensions are reported when the user places the primitive. */ }
     }
     if (active) {
       pointerStatus.value = proposal ? `${proposal.position.map(value => format(value * unitScale[unit])).join(', ')} ${unit} · ${proposal.source}${pendingPosition ? ` · ${measure(distance(pendingPosition, proposal.position))}` : ''}` : '';
@@ -501,6 +539,11 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     }
   }
 
+  function placePrimitive(center?: Vec3) {
+    const placement = primitives.placement(primitivePlane(), unitScale[unit], center);
+    if (!apply({ type: 'add-primitive', ...placement }, 'Primitive created.')) primitives.report(status.value);
+  }
+
   function pickHandle(point: ScreenPoint): Handle | null {
     if (!frameworkVisible() || selected?.kind !== 'edge' || hiddenEdges.has(selected.id)) return null;
     const candidates = (['start', 'end'] as const).flatMap(handle => {
@@ -553,7 +596,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       notify(drawingPlane() ? 'The pointer ray cannot reach the drawing plane.' : 'Choose an axis-aligned view to place points.', true);
       return;
     }
-    if (tool === 'line' || tool === 'bezier') queueLine(proposal.endpoint);
+    if (tool === 'primitive') placePrimitive(proposal.position);
+    else if (tool === 'line' || tool === 'bezier') queueLine(proposal.endpoint);
     else if (proposal.endpoint.kind === 'vertex') select(proposal.endpoint);
     else apply({ type: 'add-vertex', position: proposal.position }, 'Vertex added.');
   }
@@ -573,6 +617,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     for (const input of coordinateInputs(addForm)) {
       input.value = String(input.valueAsNumber / from * unitScale[unit]);
     }
+    primitives.rescale(from, unitScale[unit]);
   }
 
   function resetWorkspace(projectUnits: Unit) {
@@ -790,6 +835,10 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     event.preventDefault();
     apply({ type: 'add-vertex', position: readCoordinates(addForm) }, 'Vertex added.');
   });
+  primitiveForm.addEventListener('submit', event => {
+    event.preventDefault();
+    placePrimitive();
+  });
   vertexForm.addEventListener('submit', event => {
     event.preventDefault();
     if (selected?.kind === 'vertex') apply({ type: 'move-vertex', id: selected.id, position: readCoordinates(vertexForm) }, 'Vertex moved.');
@@ -907,6 +956,10 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     if (key === 'escape') {
       if (down?.canBox) {
         cancelPress();
+        return;
+      }
+      if (tool === 'primitive') {
+        switchTool('select');
         return;
       }
       if (surfaceEditor.cancelPreview()) return;
