@@ -180,6 +180,7 @@ While preparing a surface, its contour is highlighted. The preview must not repl
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo |
 | `F` | Frame selection |
 | `N` | Show/hide Inspector |
+| `Tab` in the active viewport | Switch between Standard and Workplane Sketch |
 | `W/A/S/D` in the active Perspective view | Move forward, left, backward, or right relative to the camera heading |
 | `Q/E` in the active Perspective view | Move down/up along world Y |
 
@@ -665,7 +666,7 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 ### A1. Standard views and Perspective fly navigation
 
 1. Open the app and verify that Top, Left, Front, and Perspective appear together. Create a vertex in an orthographic pane and verify that all four views display it. Click the Perspective name to maximize it and click again to restore. Right-click view names and verify all four pairs, including returning from Ortho to Perspective.
-2. In a Standard orthographic pane, select `Line` and scroll. Verify that the view zooms and placement stays on the same drawing plane. Switch to Workplane Sketch and verify that scrolling with `Line` selected moves its active plane. Switch back and confirm that the vertex retains its coordinates and ID.
+2. In a Standard orthographic pane, select `Line` and scroll. Verify that the view zooms and placement stays on the same drawing plane. Press `Tab` from the viewport to switch to Workplane Sketch and verify that scrolling with `Line` selected moves its active plane. Press `Tab` again to restore the Standard pane and confirm that the vertex retains its coordinates and ID. In an Inspector input, verify that `Tab` advances focus.
 3. Activate Standard Perspective and verify `W/A/S/D` movement relative to camera heading before clicking `Fly`. Tilt the camera, then verify that `Q` and `E` move only along world Y. Enable `Fly` and verify mouse look. Repeat in Workplane Sketch Perspective.
 4. Press `Esc`, switch views, or move focus away while flying. Verify that held keys stop moving the camera and that the Fly controls are available when Perspective is active. Verify that camera navigation preserves model geometry and edit history.
 

@@ -499,12 +499,13 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     requestDraw();
   }
 
-  function setWorkspace() {
+  function setWorkspace(focusPane = false) {
     const sketchMode = workspaceMode.value === 'sketch';
     standardLayout.hidden = sketchMode;
     sketch.container.hidden = !sketchMode;
     for (const control of document.querySelectorAll<HTMLElement>('[data-sketch-control]')) control.hidden = !sketchMode;
     activatePane(sketchMode ? sketch : standardPane);
+    if (focusPane) pane.container.focus({ preventScroll: true });
   }
 
   function toggleMaximize(target: Pane) {
@@ -576,10 +577,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   for (const button of toolButtons) button.addEventListener('click', () => switchTool(button.dataset.tool as Tool));
-  workspaceMode.addEventListener('change', () => {
-    setWorkspace();
-    pane.container.focus({ preventScroll: true });
-  });
+  workspaceMode.addEventListener('change', () => setWorkspace(true));
   cameraSelect.addEventListener('change', () => {
     setPaneView(sketch, cameraSelect.value as View);
     sketch.container.focus({ preventScroll: true });
@@ -667,7 +665,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   for (const target of panes) {
     const camera = target.viewport;
-    camera.canvas.addEventListener('pointerdown', () => activatePane(target), true);
+    camera.canvas.addEventListener('pointerdown', () => target.container.focus({ preventScroll: true }), true);
     camera.canvas.addEventListener('pointerdown', event => {
       if (camera.flying) return;
       pointer = camera.pointer(event);
@@ -715,6 +713,15 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   document.addEventListener('keydown', event => {
     const key = event.key.toLowerCase();
+    const viewportFocus = event.target === pane.container || event.target === document.body || (view.flying && event.target === flyButton);
+    if (key === 'tab' && viewportFocus && !event.defaultPrevented && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      if (!event.repeat) {
+        workspaceMode.value = workspaceMode.value === 'sketch' ? 'standard' : 'sketch';
+        setWorkspace(true);
+      }
+      return;
+    }
     if (view.flying) return;
     if (key === 'escape') {
       if (surfaceEditor.cancelPreview()) return;
