@@ -2,7 +2,7 @@ import { evaluateCurve, interpolate, sampleCurve } from './curves.ts';
 import type { CurvePoints } from './curves.ts';
 import { edgeCurve, geometryEpsilon } from './graph.ts';
 import type { ConstructionGraph, DirectedEdge, EntityRef, GuideT, Id, Quad, Refinement, Surface, SurfaceTopology, Vec3 } from './model.ts';
-import { buildPatchMesh, preserveBulgeBoundary } from './surface-mesh.ts';
+import { buildPatchMesh } from './surface-mesh.ts';
 import type { PatchSide } from './surface-mesh.ts';
 import { centroid, planeAxes } from './surface-topology.ts';
 import { intersectingSurfaces } from './surface-intersections.ts';
@@ -386,8 +386,7 @@ export function buildSurface(graph: ConstructionGraph, surface: Surface, sampleE
     if (magnitude(offset) > epsilon) represented.add(side);
     return offset;
   });
-  const displaced = patch.mesh(corrections, bulge);
-  const { vertices, quads } = bulge ? preserveBulgeBoundary(patch.mesh(corrections, 0), displaced) : displaced;
+  const { vertices, quads } = patch.mesh(corrections, bulge);
   if (profiles.some((profile, i) => profile.edited && !represented.has(i))) {
     throw new Error('A custom direction guide has no effect at this density. Increase Refinement or try a different topology.');
   }

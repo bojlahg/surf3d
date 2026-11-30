@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { evaluateCurve, interpolate } from '../src/core/curves.ts';
-import { cross, normalize, sub } from '../src/core/vector.ts';
 import { edgeCurve } from '../src/core/graph.ts';
 import { bulgeFalloff, distanceBulgeFalloff } from '../src/core/surface-mesh.ts';
 import { buildSurface, sharedEdgeSamples, surfaceAdjacency, vertexSurfaceInfo } from '../src/core/surfaces.ts';
 import { createDocument } from '../src/project/document.ts';
+import { parseProject } from '../src/project/file.ts';
 
 const vertex = id => ({ kind: 'vertex', id });
 const addVertex = (document, position) => document.dispatch({ type: 'add-vertex', position }).id;
@@ -229,7 +230,7 @@ test('Minimal keeps exact shared samples and a valid partition, with diagnostics
   assert.equal(f.document.graph, base);
   f.document.dispatch({ ...bulged, refinement: 1 });
   const refined = meshOf(f.document, id);
-  assert.ok(refined.quads.length > 16);
+  assert.equal(refined.quads.length, 16);
   assert.ok(refined.vertices.some(point => point[2] > 0.1));
   assertCompleteBoundary(refined);
 
@@ -244,7 +245,7 @@ test('Minimal keeps exact shared samples and a valid partition, with diagnostics
   assert.throws(() => heptagon.create(heptagon.edges), /3–6.*7 selected/);
 });
 
-test('bulge direction follows the shape and normal while boundaries and slopes stay fixed', () => {
+test('bulge follows the shape and normal with fixed quad layout, boundaries, and guides', () => {
   for (const [count, topology, bend] of [[4, 'grid', 0], [5, 'radial', 0], [5, 'minimal', 0.3]]) {
     const f = regularContour(count, bend);
     const id = f.create(f.edges, 'guided', { topology, refinement: 1 });
@@ -256,12 +257,13 @@ test('bulge direction follows the shape and normal while boundaries and slopes s
       const mesh = meshOf(f.document, id);
       assert.deepEqual(mesh.boundarySamples, guided.boundarySamples);
       assert.deepEqual(mesh.guides, guided.guides);
+      assert.equal(mesh.vertices.length, guided.vertices.length);
       assertCompleteBoundary(mesh);
       results.push(mesh);
     }
     const [convex, concave, flipped] = results;
-    assertRimPlanes(guided, convex);
-    assertRimPlanes(guided, concave);
+    assert.deepEqual(convex.quads, guided.quads);
+    assert.deepEqual(concave.quads, guided.quads);
     assert.ok(Math.max(...convex.vertices.map(point => point[2])) > 0.3);
     assert.ok(Math.min(...concave.vertices.map(point => point[2])) < -0.3);
     assert.deepEqual(concave.vertices, flipped.vertices);
@@ -271,6 +273,9 @@ test('bulge direction follows the shape and normal while boundaries and slopes s
     assert.throws(() => f.document.dispatch({ ...settings, shape: 'convex', bulge: Number.MAX_VALUE }), /coordinate range/);
     assert.equal(f.document.graph, before);
   }
+});
+
+test('continuous bulge displacement and its first derivative vanish at the rim', () => {
   assert.equal(bulgeFalloff(0), 0);
   assert.equal(bulgeFalloff(1), 0);
   assert.equal(bulgeFalloff(0.5), 1);
@@ -283,29 +288,7 @@ test('bulge direction follows the shape and normal while boundaries and slopes s
   assert.ok(distanceBulgeFalloff(h, reference) / h < 1e-6);
 });
 
-function assertRimPlanes(base, bulged) {
-  const key = (a, b) => [JSON.stringify(a), JSON.stringify(b)].sort().join(':');
-  const boundary = new Set([...base.boundarySamples.values()].flatMap(points => points.slice(1).map((point, i) => key(points[i], point))));
-  function rimNormals(mesh) {
-    const normals = new Map();
-    for (const face of mesh.quads) {
-      const [a, b, c, d] = face.map(index => mesh.vertices[index]);
-      for (const [i, start] of [a, b, c, d].entries()) {
-        const id = key(start, [a, b, c, d][(i + 1) % 4]);
-        if (boundary.has(id)) {
-          normals.set(id, normalize(cross(sub(i < 2 ? b : c, a), sub(i < 2 ? c : d, a))));
-        }
-      }
-    }
-    return normals;
-  }
-  const baseNormals = rimNormals(base), bulgedNormals = rimNormals(bulged);
-  assert.equal(baseNormals.size, boundary.size);
-  assert.equal(bulgedNormals.size, boundary.size);
-  for (const [id, normal] of baseNormals) assert.ok(Math.hypot(...sub(normal, bulgedNormals.get(id))) < 1e-9);
-}
-
-test('Bulge preserves the rim planes of a coarse Grid patch with an authored guide', () => {
+test('a coarse Grid patch keeps its authored guide and layout when bulged', () => {
   const f = fixture([[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]]);
   const edges = f.cycle([0, 1, 2, 3]);
   const id = f.create(edges, 'guided');
@@ -315,9 +298,26 @@ test('Bulge preserves the rim planes of a coarse Grid patch with an authored gui
   assert.ok(guided.vertices[4][2] > 0);
   f.document.dispatch({ type: 'update-surface', id, shape: 'convex', bulge: 0.5, normalFlipped: false });
   const bulged = meshOf(f.document, id);
-  assert.ok(bulged.vertices[4][2] > 0.5);
+  assert.ok(Math.abs(bulged.vertices[4][2] - guided.vertices[4][2] - 0.5) < 1e-9);
+  assert.deepEqual(bulged.guides, guided.guides);
+  assert.deepEqual(bulged.quads, guided.quads);
+  assert.deepEqual(bulged.boundarySamples, guided.boundarySamples);
   assertCompleteBoundary(bulged);
-  assertRimPlanes(guided, bulged);
+});
+
+test('Split Seed Pod keeps three regular quad sectors per half along its curved rim and seams', () => {
+  const source = readFileSync(new URL('../examples/10-split-seed-pod.s3d', import.meta.url), 'utf8');
+  const { graph } = parseProject(source);
+  assert.equal(graph.surfaces.size, 6);
+  const samples = sharedEdgeSamples(graph);
+  for (const surface of graph.surfaces.values()) {
+    const mesh = buildSurface(graph, surface, samples);
+    const guided = buildSurface(graph, { ...surface, shape: 'guided', bulge: 0 }, samples);
+    assert.equal(mesh.quads.length, 48);
+    assert.deepEqual(mesh.quads, guided.quads);
+    assert.deepEqual(mesh.boundarySamples, guided.boundarySamples);
+    assertCompleteBoundary(mesh);
+  }
 });
 
 test('preview and apply reject patch crossings and coplanar overlaps atomically', () => {
