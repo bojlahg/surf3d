@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { curveLength, evaluateCurve } from '../src/core/curves.ts';
-import { edgeCurve } from '../src/core/graph.ts';
+import { edgeCurve, sampledEdge } from '../src/core/graph.ts';
 import { createDocument } from '../src/project/document.ts';
-import { pickEdge } from '../src/view/picking.ts';
+import { indexEdges } from '../src/view/picking.ts';
 
 const point = position => ({ kind: 'point', position });
 const vertex = id => ({ kind: 'vertex', id });
@@ -46,10 +46,17 @@ test('curve picking uses the visible arc and invalid handle edits are atomic', (
   const curve = document.dispatch({ type: 'add-edge', start: point([0, 0, 0]), end: point([1, 0, 0]), controls: [[0, 1, 0], [1, 1, 0]] });
   const screen = ([x, y]) => ({ x: x * 100, y: y * 100 });
   const project = (a, b) => [screen(a), screen(b)];
-  assert.equal(pickEdge(document.graph, { x: 50, y: 75 }, project), curve.id);
-  assert.equal(pickEdge(document.graph, { x: 50, y: 0 }, project), null);
+  const pick = indexEdges(document.graph, 100, 100, screen, project);
+  assert.equal(pick({ x: 50, y: 75 }, new Set()), curve.id);
+  assert.equal(pick({ x: 50, y: 75 }, new Set([curve.id])), null);
+  assert.equal(pick({ x: 50, y: 0 }, new Set()), null);
   const before = document.graph;
   assert.throws(() => document.dispatch({ type: 'edit-bezier-handle', id: curve.id, handle: 'end', position: [Infinity, 0, 0] }), /finite/);
   assert.throws(() => document.dispatch({ type: 'set-edge-length', id: curve.id, length: 2 }), /straight/);
   assert.equal(document.graph, before);
+  const edge = before.edges.get(curve.id);
+  const samples = sampledEdge(before, edge);
+  assert.equal(sampledEdge(before, edge), samples);
+  document.dispatch({ type: 'move-vertex', id: edge.endVertexId, position: [2, 0, 0] });
+  assert.deepEqual(sampledEdge(document.graph, edge).at(-1), [2, 0, 0]);
 });

@@ -1,6 +1,6 @@
-import { evaluateCurve, interpolate, sampleCurve } from './curves.ts';
+import { evaluateCurve, interpolate } from './curves.ts';
 import type { CurvePoints } from './curves.ts';
-import { edgeCurve, geometryEpsilon } from './graph.ts';
+import { edgeCurve, geometryEpsilon, sampledEdge } from './graph.ts';
 import type { ConstructionGraph, DirectedEdge, EntityRef, GuideT, Id, Quad, Refinement, Surface, SurfaceTopology, Vec3 } from './model.ts';
 import { buildPatchMesh } from './surface-mesh.ts';
 import type { PatchSide } from './surface-mesh.ts';
@@ -201,7 +201,7 @@ export function sharedEdgeSamples(graph: ConstructionGraph) {
         }
         return points;
       };
-      result = { curve, points: subdivide(0), samples: sampleCurve(curve), at, subdivide };
+      result = { curve, points: subdivide(0), samples: sampledEdge(graph, graph.edges.get(id)!), at, subdivide };
       cache.set(id, result);
     }
     return result;
@@ -270,7 +270,7 @@ function validateCrossings(points: readonly Vec3[], normal: Vec3, epsilon: numbe
   }
 }
 
-export function buildSurface(graph: ConstructionGraph, surface: Surface, sampleEdge = sharedEdgeSamples(graph)): SurfaceMesh {
+export function buildSurface(graph: ConstructionGraph, surface: Surface, sampleEdge = sharedEdgeSamples(graph), epsilon = geometryEpsilon(graph)): SurfaceMesh {
   validateCycle(graph, surface.boundary);
   const { topology, refinement, shape } = surface;
   if (!['grid', 'radial', 'minimal'].includes(topology)) throw new Error('Choose Grid, Radial, or Minimal topology.');
@@ -279,7 +279,6 @@ export function buildSurface(graph: ConstructionGraph, surface: Surface, sampleE
   if (!['flat', 'guided', 'convex', 'concave'].includes(shape)) throw new Error('Choose a supported surface shape.');
   if (!Number.isFinite(surface.bulge) || surface.bulge < 0) throw new Error('Enter a finite, nonnegative bulge height.');
 
-  const epsilon = geometryEpsilon(graph);
   const boundarySamples = new Map<Id, readonly Vec3[]>();
   const sides = surface.boundary.map(entry => {
     const edge = sampleEdge(entry.edgeId);
@@ -441,16 +440,17 @@ export function generateSurfaceMeshes(graph: ConstructionGraph) {
   const signatures = new Set<string>();
   const meshes = new Map<Id, SurfaceMesh>();
   const sampleEdge = sharedEdgeSamples(graph);
+  const epsilon = geometryEpsilon(graph);
   for (const surface of graph.surfaces.values()) {
     const signature = JSON.stringify(surface.boundary.map(entry => entry.edgeId).sort());
     if (signatures.has(signature)) errors.push(`Surface ${surface.id}: This contour already has a surface.`);
     signatures.add(signature);
-    try { meshes.set(surface.id, buildSurface(graph, surface, sampleEdge)); }
+    try { meshes.set(surface.id, buildSurface(graph, surface, sampleEdge, epsilon)); }
     catch (error) {
       errors.push(`Surface ${surface.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  if (!errors.length) errors.push(...intersectingSurfaces(graph, meshes, geometryEpsilon(graph)));
+  if (!errors.length) errors.push(...intersectingSurfaces(graph, meshes, epsilon));
   if (!errors.length) for (const component of surfaceComponents(graph)) {
     // Shared seams must use the same origin before conversion to Float32.
     const origin = meshes.get(component[0].id)!.origin;
@@ -464,11 +464,15 @@ export function generateSurfaceMeshes(graph: ConstructionGraph) {
   return meshes;
 }
 
-export function validateSurfaces(graph: ConstructionGraph) {
+export function surfacePartitions(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>) {
   const partitions = new Map<Id, readonly Quad[] | null | undefined>();
-  for (const [id, mesh] of generateSurfaceMeshes(graph)) {
+  for (const [id, mesh] of meshes) {
     const surface = graph.surfaces.get(id)!;
     if (mesh.minimalPartition !== surface.minimalPartition) partitions.set(surface.id, mesh.minimalPartition);
   }
   return partitions;
+}
+
+export function validateSurfaces(graph: ConstructionGraph) {
+  return surfacePartitions(graph, generateSurfaceMeshes(graph));
 }

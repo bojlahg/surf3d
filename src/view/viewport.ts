@@ -1,5 +1,5 @@
 import {
-  Mesh, MeshBasicMaterial, MOUSE, Object3D, OrthographicCamera, PerspectiveCamera,
+  Matrix4, Mesh, MeshBasicMaterial, MOUSE, Object3D, OrthographicCamera, PerspectiveCamera,
   Raycaster, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -10,6 +10,7 @@ import type { ScreenPoint, Workplane } from '../tools/plane-snap.ts';
 import { createWorkplaneGrid } from './workplane.ts';
 import { createWire } from './wire.ts';
 import type { FrameworkPaint } from './wire.ts';
+import { indexEdges } from './picking.ts';
 import { createFly } from './fly.ts';
 import { createWorldAxes } from './axes.ts';
 import { createSurfaceView } from './generated-mesh.ts';
@@ -68,6 +69,9 @@ export function createViewport(container: HTMLElement) {
   let orbitRadius = 8;
   let flightOrbit: OrbitControls | undefined;
   let navigationActive = false;
+  let projectionKey = '';
+  let navigationFrame = false;
+  let edgePicker: { graph: ConstructionGraph; projection: string; pick: ReturnType<typeof indexEdges> } | undefined;
   const modelGesture = () => transform.dragging || (pointerHeld && !orbitGesture);
   const fly = createFly(perspective, canvas, requestDraw, active => {
     if (active) {
@@ -93,6 +97,9 @@ export function createViewport(container: HTMLElement) {
       if (container.clientWidth === 0 || container.clientHeight === 0) return;
       const movingCamera = fly.advance(now, orbit.target);
       camera.updateMatrixWorld();
+      const projection = projectionStamp();
+      navigationFrame = projection !== projectionKey;
+      projectionKey = projection;
       if (planeMode === 'auto') {
         if (!modelGesture()) activePlane = chooseWorkplane(camera.getWorldDirection(direction), activePlane);
       } else if (!locked()) {
@@ -175,6 +182,21 @@ export function createViewport(container: HTMLElement) {
     return { x: (projected.x + 1) * canvas.clientWidth / 2, y: (1 - projected.y) * canvas.clientHeight / 2 };
   }
 
+  function projectionStamp() {
+    return `${canvas.clientWidth}:${canvas.clientHeight}:${camera.matrixWorld.elements.join(',')}:${camera.projectionMatrix.elements.join(',')}`;
+  }
+
+  function projectSegment(start: Vec3, end: Vec3): [ScreenPoint, ScreenPoint] | null {
+    const a = new Vector3(...start), b = new Vector3(...end);
+    const near = camera.near * 1.001, far = camera.far * 0.999;
+    const da = -a.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    const db = -b.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    if ((da < near && db < near) || (da > far && db > far)) return null;
+    const first = projectVector(a.clone().lerp(b, da < near ? (near - da) / (db - da) : da > far ? (far - da) / (db - da) : 0));
+    const last = projectVector(b.clone().lerp(a, db < near ? (near - db) / (da - db) : db > far ? (far - db) / (da - db) : 0));
+    return first && last ? [first, last] : null;
+  }
+
   function aimRay(point: ScreenPoint) {
     const cursor = new Vector2(2 * point.x / canvas.clientWidth - 1, 1 - 2 * point.y / canvas.clientHeight);
     raycaster.setFromCamera(cursor, camera);
@@ -229,6 +251,7 @@ export function createViewport(container: HTMLElement) {
     get offset() { return offsets[activePlane]; },
     get locked() { return locked(); },
     get transforming() { return transform.dragging; },
+    get navigating() { return orbitGesture || navigationFrame; },
     subscribe(callbacks: ViewportEvents) { events = callbacks; },
     setHeld(held: boolean) {
       pointerHeld = held;
@@ -261,22 +284,30 @@ export function createViewport(container: HTMLElement) {
       aimRay(point);
       return { origin: raycaster.ray.origin.toArray(), direction: raycaster.ray.direction.toArray() };
     },
-    pickSurface(point: ScreenPoint, previewId: Id | null) {
+    pickSurface(point: ScreenPoint) {
       aimRay(point);
-      return surfaces.pick(raycaster, previewId);
+      return surfaces.pick(raycaster);
     },
     project(position: Vec3) { return projectVector(new Vector3(...position)); },
-    projectSegment(start: Vec3, end: Vec3): [ScreenPoint, ScreenPoint] | null {
-      const a = new Vector3(...start);
-      const b = new Vector3(...end);
-      const near = camera.near * 1.001;
-      const far = camera.far * 0.999;
-      const da = -a.clone().applyMatrix4(camera.matrixWorldInverse).z;
-      const db = -b.clone().applyMatrix4(camera.matrixWorldInverse).z;
-      if ((da < near && db < near) || (da > far && db > far)) return null;
-      const first = projectVector(a.clone().lerp(b, da < near ? (near - da) / (db - da) : da > far ? (far - da) / (db - da) : 0));
-      const last = projectVector(b.clone().lerp(a, db < near ? (near - db) / (da - db) : db > far ? (far - db) / (da - db) : 0));
-      return first && last ? [first, last] : null;
+    pickEdge(graph: ConstructionGraph, point: ScreenPoint, hidden: ReadonlySet<Id>) {
+      camera.updateMatrixWorld();
+      const projection = projectionStamp();
+      if (edgePicker?.graph !== graph || edgePicker.projection !== projection) {
+        const width = canvas.clientWidth, height = canvas.clientHeight;
+        const projectionView = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        const view = camera.matrixWorldInverse.elements;
+        const near = camera.near * 1.001, far = camera.far * 0.999;
+        const scratch = new Vector3();
+        const pick = indexEdges(graph, width, height, ([x, y, z]) => {
+          const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
+          if (depth < near || depth > far) return null;
+          const point = scratch.set(x, y, z).applyMatrix4(projectionView);
+          return Number.isFinite(point.x) && Number.isFinite(point.y)
+            ? { x: (point.x + 1) * width / 2, y: (1 - point.y) * height / 2 } : null;
+        }, projectSegment);
+        edgePicker = { graph, projection, pick };
+      }
+      return edgePicker.pick(point, hidden);
     },
     paint(graph: ConstructionGraph, state: FrameworkPaint) { wire.update(graph, state); },
     paintSurfaces(state: SurfacePaint, showFramework: boolean, selection: ReadonlyMap<Id, EntityRef>) {

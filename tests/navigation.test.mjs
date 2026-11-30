@@ -1,9 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { createFly } from '../src/view/fly.ts';
 import { insideRectangle, screenRectangle } from '../src/view/picking.ts';
 import { views } from '../src/view/views.ts';
+import { createSurfaceBatches } from '../src/view/surface-batches.ts';
+
+test('batched surfaces retain per-patch picking and respect hidden and preview patches', () => {
+  const view = createSurfaceBatches();
+  const origin = [1e8, 0, 0];
+  const surface = x => ({ origin, vertices: [[x, 0, 0], [x + 1, 0, 0], [x + 1, 1, 0], [x, 1, 0]], quads: [[0, 1, 2, 3]] });
+  const meshes = new Map([['a', surface(1e8)], ['b', surface(1e8 + 1)]]);
+  const selection = new Map();
+  const pick = x => {
+    view.group.updateMatrixWorld(true);
+    return view.pick(new Raycaster(new Vector3(x, 0.5, 2), new Vector3(0, 0, -1)));
+  };
+  view.update(meshes, new Set(), null, 'overlay', selection);
+  assert.equal(view.group.children.filter(child => child.isMesh).length, 1);
+  assert.equal(pick(1e8 + 0.5), 'a');
+  assert.equal(pick(1e8 + 1.5), 'b');
+  view.update(meshes, new Set(['a']), 'b', 'overlay', selection);
+  assert.equal(pick(1e8 + 0.5), null);
+  assert.equal(pick(1e8 + 1.5), null);
+});
 
 test('selection rectangles normalize reverse drags and clip at viewport borders', () => {
   const start = { x: 135, y: 70 }, end = { x: -10, y: 25 };

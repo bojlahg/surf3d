@@ -338,6 +338,25 @@ test('preview and apply reject patch crossings and coplanar overlaps atomically'
   assert.ok(f.document.preview({ ...bulge, bulge: 0.2 }).graph.surfaces.get(lower).bulge);
 });
 
+test('motion preview reuses unaffected tessellation and the commit still rejects an intersection', () => {
+  const f = fixture([
+    [0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0],
+    [0, 0, 1], [2, 0, 1], [2, 2, 1], [0, 2, 1],
+  ]);
+  const a = f.create(f.cycle([0, 1, 2, 3]));
+  const b = f.create(f.cycle([4, 5, 6, 7]));
+  const original = f.document.graph;
+  const meshes = f.document.surfaceMeshes();
+  const command = { type: 'translate-vertices', ids: f.vertices.slice(0, 4), delta: [0, 0, 1] };
+  const preview = f.document.previewMotion(command);
+  assert.equal(preview.meshes.get(b), meshes.get(b));
+  assert.equal(preview.meshes.get(a).origin, meshes.get(a).origin);
+  assert.ok(preview.meshes.get(a).vertices.every(point => point[2] === 1));
+  assert.equal(f.document.graph, original);
+  assert.throws(() => f.document.dispatch(command), /Surfaces s1 and s2 intersect/);
+  assert.equal(f.document.surfaceMeshes(), meshes);
+});
+
 test('Grid and Radial share exact refined Bézier segments and maintain independent guides', () => {
   const f = fixture([[0, 0, 0], [2, 0, 0], [1, 1.6, 0], [0, -2, 0], [2, -2, 0]]);
   const shared = f.edge(0, 1, [[0.5, 0.1, 0], [1.5, 0.1, 0]]);

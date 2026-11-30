@@ -1,0 +1,131 @@
+import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshLambertMaterial } from 'three';
+import type { Raycaster } from 'three';
+import type { EntityRef, Id, Vec3 } from '../core/model.ts';
+import type { SurfaceMesh } from '../core/surfaces.ts';
+import { sub } from '../core/vector.ts';
+
+type Entry = [Id, SurfaceMesh];
+const batchSize = 64;
+const normalColor = new Color(0x435869);
+const selectedColor = new Color(0x688caa);
+const previewColor = new Color(0x62d4bf);
+
+export function createSurfaceBatches() {
+  const group = new Group();
+  const opaque = new MeshLambertMaterial({ side: DoubleSide, vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const transparent = opaque.clone();
+  transparent.transparent = true;
+  transparent.opacity = 0.55;
+  transparent.depthWrite = false;
+  const lineMaterial = new LineBasicMaterial({ color: 0xc6d4e0, transparent: true, opacity: 0.65 });
+  let batches = new Map<Id, ReturnType<typeof build>>();
+
+  function build(origin: Vec3, entries: Entry[], preview: boolean) {
+    const vertices: number[] = [], faces: number[] = [], linePositions: number[] = [];
+    const owners: Id[] = [];
+    const ranges = new Map<Id, { first: number; end: number }>();
+    for (const [id, data] of entries) {
+      const first = vertices.length / 3;
+      const points = data.vertices.map(point => sub(point, origin));
+      for (const point of points) vertices.push(...point);
+      ranges.set(id, { first, end: vertices.length / 3 });
+      const drawn = new Set<number>();
+      for (const [a, b, c, d] of data.quads) {
+        faces.push(first + a, first + b, first + c, first + a, first + c, first + d);
+        owners.push(id, id);
+        const quad = [a, b, c, d];
+        for (let i = 0; i < 4; i++) {
+          const from = quad[i], to = quad[(i + 1) % 4];
+          const key = Math.min(from, to) * points.length + Math.max(from, to);
+          if (drawn.has(key)) continue;
+          drawn.add(key);
+          linePositions.push(...points[from], ...points[to]);
+        }
+      }
+    }
+    const geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(vertices, 3))
+      .setAttribute('color', new Float32BufferAttribute(new Float32Array(vertices.length), 3)).setIndex(faces);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    const mesh = new Mesh(geometry, preview ? transparent : opaque);
+    mesh.position.set(...origin);
+    mesh.renderOrder = preview ? 1 : 0;
+    const wire = new LineSegments(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(linePositions, 3)), lineMaterial);
+    wire.position.set(...origin);
+    wire.renderOrder = 2;
+    group.add(mesh, wire);
+
+    let activeSelection: ReadonlyMap<Id, EntityRef> | undefined;
+    return {
+      entries, preview, mesh, wire, owners,
+      select(selection: ReadonlyMap<Id, EntityRef>) {
+        if (activeSelection === selection) return;
+        const colors = geometry.getAttribute('color');
+        let changed = false;
+        for (const [id, { first, end }] of ranges) {
+          if (activeSelection && selection.has(id) === activeSelection.has(id)) continue;
+          const { r, g, b } = preview ? previewColor : selection.has(id) ? selectedColor : normalColor;
+          for (let i = first; i < end; i++) colors.setXYZ(i, r, g, b);
+          changed = true;
+        }
+        if (changed) colors.needsUpdate = true;
+        activeSelection = selection;
+      },
+      dispose() {
+        group.remove(mesh, wire);
+        geometry.dispose();
+        wire.geometry.dispose();
+      },
+    };
+  }
+
+  function update(meshes: ReadonlyMap<Id, SurfaceMesh>, hidden: ReadonlySet<Id>, previewId: Id | null,
+    mode: 'wire' | 'surface' | 'overlay', selection: ReadonlyMap<Id, EntityRef>) {
+    // Validated patches share a packing origin per connected component. Keep that precision when batching.
+    const components = new Map<Vec3, Entry[]>();
+    const next = new Map<Id, ReturnType<typeof build>>();
+    function add(origin: Vec3, entries: Entry[], preview: boolean) {
+      const id = entries[0][0];
+      let batch = batches.get(id);
+      if (batch?.preview !== preview || batch.entries.length !== entries.length ||
+          entries.some(([key, data], i) => key !== batch?.entries[i][0] || data !== batch.entries[i][1])) {
+        batch?.dispose();
+        batch = build(origin, entries, preview);
+      }
+      batch.select(selection);
+      batch.wire.visible = preview || mode === 'overlay';
+      next.set(id, batch);
+      batches.delete(id);
+    }
+    for (const entry of meshes) {
+      const [id, mesh] = entry;
+      if (id === previewId) add(mesh.origin, [entry], true);
+      else if (mode !== 'wire' && !hidden.has(id)) {
+        const component = components.get(mesh.origin);
+        if (component) component.push(entry);
+        else components.set(mesh.origin, [entry]);
+      }
+    }
+    for (const [origin, entries] of components) {
+      for (let i = 0; i < entries.length; i += batchSize) add(origin, entries.slice(i, i + batchSize), false);
+    }
+    for (const batch of batches.values()) batch.dispose();
+    batches = next;
+  }
+
+  function pick(ray: Raycaster): Id | null {
+    let best = Infinity;
+    let id: Id | null = null;
+    for (const batch of batches.values()) {
+      if (batch.preview) continue;
+      const [hit] = ray.intersectObject(batch.mesh, false);
+      if (hit?.faceIndex != null && hit.distance < best) {
+        best = hit.distance;
+        id = batch.owners[hit.faceIndex];
+      }
+    }
+    return id;
+  }
+
+  return { group, update, pick };
+}

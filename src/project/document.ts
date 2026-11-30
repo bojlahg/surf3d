@@ -1,5 +1,6 @@
-import { distance, edgePositions, validateGraph, vertexPosition } from '../core/graph.ts';
-import { buildSurface, defaultTopology, dependentSurfaces, orderBoundary, surfaceComponent, validateSurfaces } from '../core/surfaces.ts';
+import { distance, edgePositions, geometryEpsilon, validateGraph, vertexPosition } from '../core/graph.ts';
+import { buildSurface, defaultTopology, dependentSurfaces, generateSurfaceMeshes, orderBoundary, sharedEdgeSamples, surfaceComponent, surfacePartitions } from '../core/surfaces.ts';
+import type { SurfaceMesh } from '../core/surfaces.ts';
 import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, Refinement, Surface, SurfaceShape, SurfaceTopology, Vec3, Vertex } from '../core/model.ts';
 import { add } from '../core/vector.ts';
 import { primitiveContour } from '../core/primitives.ts';
@@ -48,6 +49,8 @@ export type Command =
   | { type: 'edit-guide'; id: Id; edgeId: Id; t: GuideT; offset: Vec3 }
   | { type: 'add-mid-guide' | 'reset-guide'; id: Id; edgeId: Id }
   | { type: 'delete'; entity: EntityRef; cascade?: boolean };
+
+export type MotionCommand = Extract<Command, { type: 'move-vertex' | 'translate-vertices' | 'edit-bezier-handle' | 'edit-guide' }>;
 
 interface DraftGraph {
   vertices: Map<Id, Vertex>;
@@ -243,15 +246,32 @@ export function createDocument() {
   let nextSurface = 1;
   const past: ConstructionGraph[] = [];
   const future: ConstructionGraph[] = [];
+  const meshCache = new WeakMap<ConstructionGraph, ReadonlyMap<Id, SurfaceMesh>>();
+
+  function surfaceMeshes(source: ConstructionGraph = graph): ReadonlyMap<Id, SurfaceMesh> {
+    let meshes = meshCache.get(source);
+    if (!meshes) {
+      meshes = generateSurfaceMeshes(source);
+      meshCache.set(source, meshes);
+    }
+    return meshes;
+  }
+
+  function makeDraft(): DraftGraph {
+    return { vertices: new Map(graph.vertices), edges: new Map(graph.edges), surfaces: new Map(graph.surfaces), nextVertex, nextEdge, nextSurface };
+  }
 
   function prepare(command: Command) {
-    const draft: DraftGraph = { vertices: new Map(graph.vertices), edges: new Map(graph.edges), surfaces: new Map(graph.surfaces), nextVertex, nextEdge, nextSurface };
+    const draft = makeDraft();
     const selection = edit(draft, command);
     validateGraph(draft);
-    for (const [id, minimalPartition] of validateSurfaces(draft)) {
+    const meshes = generateSurfaceMeshes(draft);
+    for (const [id, minimalPartition] of surfacePartitions(draft, meshes)) {
       draft.surfaces.set(id, { ...draft.surfaces.get(id)!, minimalPartition });
     }
-    return { draft, selection };
+    const snapshot = { vertices: draft.vertices, edges: draft.edges, surfaces: draft.surfaces };
+    meshCache.set(snapshot, meshes);
+    return { draft, selection, snapshot };
   }
 
   return {
@@ -259,14 +279,17 @@ export function createDocument() {
     get nextIds(): EntityCounters { return { vertex: nextVertex, edge: nextEdge, surface: nextSurface }; },
     get canUndo() { return past.length > 0; },
     get canRedo() { return future.length > 0; },
+    surfaceMeshes,
     replace(source: ConstructionGraph, counters?: EntityCounters) {
       const next = nextEntityCounters(source, counters);
       validateGraph(source);
       const surfaces = new Map(source.surfaces);
-      for (const [id, minimalPartition] of validateSurfaces(source)) {
+      const meshes = generateSurfaceMeshes(source);
+      for (const [id, minimalPartition] of surfacePartitions(source, meshes)) {
         surfaces.set(id, { ...surfaces.get(id)!, minimalPartition });
       }
       graph = { vertices: new Map(source.vertices), edges: new Map(source.edges), surfaces };
+      meshCache.set(graph, meshes);
       nextVertex = next.vertex;
       nextEdge = next.edge;
       nextSurface = next.surface;
@@ -274,15 +297,35 @@ export function createDocument() {
       future.length = 0;
     },
     preview(command: Command) {
-      const { draft, selection } = prepare(command);
-      return { graph: { vertices: draft.vertices, edges: draft.edges, surfaces: draft.surfaces }, selection };
+      const { snapshot, selection } = prepare(command);
+      return { graph: snapshot, selection };
+    },
+    previewMotion(command: MotionCommand) {
+      const draft = makeDraft();
+      edit(draft, command);
+      const dirtyEdges = new Set<Id>();
+      for (const [id, edge] of draft.edges) {
+        if (edge !== graph.edges.get(id) || draft.vertices.get(edge.startVertexId) !== graph.vertices.get(edge.startVertexId) ||
+            draft.vertices.get(edge.endVertexId) !== graph.vertices.get(edge.endVertexId)) dirtyEdges.add(id);
+      }
+      const original = surfaceMeshes();
+      const changed = new Map<Id, SurfaceMesh>();
+      const sample = sharedEdgeSamples(draft), epsilon = geometryEpsilon(draft);
+      for (const surface of draft.surfaces.values()) {
+        if (surface === graph.surfaces.get(surface.id) && !surface.boundary.some(side => dirtyEdges.has(side.edgeId))) continue;
+        // Retain the committed component's origin so adjacent preview buffers stay aligned.
+        changed.set(surface.id, { ...buildSurface(draft, surface, sample, epsilon), origin: original.get(surface.id)!.origin });
+      }
+      // Cross-surface validation runs when the actual command commits.
+      const meshes = changed.size ? new Map([...original, ...changed]) : original;
+      return { graph: draft, meshes };
     },
     dispatch(command: Command) {
-      const { draft, selection } = prepare(command);
+      const { draft, selection, snapshot } = prepare(command);
 
       past.push(graph);
       future.length = 0;
-      graph = { vertices: draft.vertices, edges: draft.edges, surfaces: draft.surfaces };
+      graph = snapshot;
       nextVertex = draft.nextVertex;
       nextEdge = draft.nextEdge;
       nextSurface = draft.nextSurface;

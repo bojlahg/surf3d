@@ -1,5 +1,5 @@
 import type { ConstructionGraph, Edge, Id, Vec3 } from './model.ts';
-import { curveLength } from './curves.ts';
+import { curveLength, sampleCurve } from './curves.ts';
 import type { CurvePoints } from './curves.ts';
 
 export function vertexPosition(graph: ConstructionGraph, id: Id): Vec3 {
@@ -19,6 +19,17 @@ export function edgeCurve(graph: ConstructionGraph, edge: Edge, positionOf = (id
   const a = edge.controlFromStart;
   const b = edge.controlFromEnd;
   return [start, [start[0] + a[0], start[1] + a[1], start[2] + a[2]], [end[0] + b[0], end[1] + b[1], end[2] + b[2]], end];
+}
+
+const edgeSamples = new WeakMap<Edge, { start: Vec3; end: Vec3; points: readonly Vec3[] }>();
+
+export function sampledEdge(graph: ConstructionGraph, edge: Edge): readonly Vec3[] {
+  const [start, end] = edgePositions(graph, edge);
+  const cached = edgeSamples.get(edge);
+  if (cached?.start === start && cached.end === end) return cached.points;
+  const points = sampleCurve(edgeCurve(graph, edge));
+  edgeSamples.set(edge, { start, end, points });
+  return points;
 }
 
 export function distance(start: Vec3, end: Vec3): number {

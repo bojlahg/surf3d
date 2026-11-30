@@ -1,10 +1,10 @@
-import { defaultTopology, generateSurfaceMeshes, surfaceAdjacency } from '../core/surfaces.ts';
-import type { SurfaceGuideView, SurfaceMesh } from '../core/surfaces.ts';
+import { defaultTopology, surfaceAdjacency } from '../core/surfaces.ts';
+import type { SurfaceGuideView } from '../core/surfaces.ts';
 import { edgeCurve } from '../core/graph.ts';
 import { evaluateCurve, interpolate } from '../core/curves.ts';
 import type { ConstructionGraph, EntityRef, GuideT, Id, MoveTarget, Refinement, SurfaceShape, SurfaceTopology, Vec3 } from '../core/model.ts';
 import { add, scale, sub } from '../core/vector.ts';
-import type { Command, createDocument } from '../project/document.ts';
+import type { Command, createDocument, MotionCommand } from '../project/document.ts';
 import type { DisplayMode, SurfacePaint } from '../view/generated-mesh.ts';
 
 type GuideTarget = Extract<MoveTarget, { kind: 'guide' }>;
@@ -47,7 +47,7 @@ export function createSurfaceEditor(
   const display = get<HTMLSelectElement>('display-mode');
   const showGuides = get<HTMLInputElement>('show-guides');
   const showRibbon = get<HTMLInputElement>('show-guide-preview');
-  const meshes = new WeakMap<ConstructionGraph, ReadonlyMap<Id, SurfaceMesh>>();
+  const meshMap = model.surfaceMeshes;
 
   let selected: EntityRef | null = null;
   let contour: readonly Id[] = [];
@@ -61,16 +61,7 @@ export function createSurfaceEditor(
   let preview: Preview | undefined;
   let draft: SurfaceCommand | null = null;
   let previousDrag: Drag | null = null;
-  let dragGraph: ConstructionGraph | undefined;
-
-  function meshMap(graph: ConstructionGraph) {
-    let existing = meshes.get(graph);
-    if (!existing) {
-      existing = generateSurfaceMeshes(graph);
-      meshes.set(graph, existing);
-    }
-    return existing;
-  }
+  let dragPreview: ReturnType<typeof model.previewMotion> | undefined;
 
   function surface() {
     return selected?.kind === 'surface' ? model.graph.surfaces.get(selected.id) : undefined;
@@ -250,7 +241,7 @@ export function createSurfaceEditor(
     redraw();
   }
 
-  function editCommand(target: MoveTarget, position: Vec3): Command | undefined {
+  function editCommand(target: MoveTarget, position: Vec3): MotionCommand | undefined {
     if (target.kind === 'vertex') return { type: 'move-vertex', id: target.id, position };
     if (target.kind === 'vertices') return { type: 'translate-vertices', ids: [...target.ids], delta: sub(position, target.pivot) };
     if (target.kind === 'handle') return { type: 'edit-bezier-handle', id: target.id, handle: target.handle, position };
@@ -279,15 +270,15 @@ export function createSurfaceEditor(
   function paint(moving: Drag | null): SurfacePaint {
     if (moving !== previousDrag) {
       previousDrag = moving;
-      dragGraph = undefined;
+      dragPreview = undefined;
       if (moving && model.graph.surfaces.size) {
         const command = editCommand(moving.target, moving.position);
-        try { if (command) dragGraph = model.preview(command).graph; }
-        catch { /* Keep the last valid document visible until the user releases the drag. */ }
+        try { if (command) dragPreview = model.previewMotion(command); }
+        catch { /* Keep the committed surfaces visible when a local patch cannot be built. */ }
       }
     }
-    const graph = dragGraph ?? preview?.graph ?? model.graph;
-    const collection = meshMap(graph);
+    const graph = dragPreview?.graph ?? preview?.graph ?? model.graph;
+    const collection = dragPreview?.meshes ?? meshMap(graph);
     const ids = selected?.kind === 'surface' ? [selected.id] : selected?.kind === 'edge' ?
       (surfaceAdjacency(model.graph).get(selected.id) ?? []).map(patch => patch.id) : [];
     const mode = display.value as DisplayMode;

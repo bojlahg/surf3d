@@ -3,8 +3,8 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { sampleCurve } from '../core/curves.ts';
-import { edgeCurve } from '../core/graph.ts';
-import type { ConstructionGraph, EntityRef, Handle, Id, MoveTarget, Vec3 } from '../core/model.ts';
+import { edgeCurve, sampledEdge } from '../core/graph.ts';
+import type { ConstructionGraph, Edge, EntityRef, Handle, Id, MoveTarget, Vec3 } from '../core/model.ts';
 import { add, sub } from '../core/vector.ts';
 
 export interface FrameworkPaint {
@@ -18,6 +18,7 @@ export interface FrameworkPaint {
   contour: ReadonlySet<Id>;
   contourColor: number;
   hiddenEdges: ReadonlySet<Id>;
+  visibilityRevision: number;
 }
 
 const edgeColor = new Color(0x96a9b9);
@@ -68,6 +69,9 @@ export function createWire() {
     size: 6, sizeAttenuation: false, vertexColors: true, map: markerTexture(),
     transparent: true, alphaTest: 0.3, depthTest: false, depthWrite: false,
   }));
+  const draftDots = new Points(new BufferGeometry(), dots.material.clone());
+  draftDots.material.vertexColors = false;
+  draftDots.material.color.copy(snapColor);
   const guides = new LineSegments2(new LineSegmentsGeometry(), new LineMaterial({
     linewidth: 1, color: handleColor, transparent: true, opacity: 0.7, depthTest: false, depthWrite: false,
   }));
@@ -77,10 +81,16 @@ export function createWire() {
   lines.renderOrder = 2;
   draftLine.renderOrder = 3;
   dots.renderOrder = 4;
+  draftDots.renderOrder = 4;
   guides.renderOrder = 3;
   handles.renderOrder = 5;
-  group.add(lines, draftLine, dots, guides, handles);
+  group.add(lines, draftLine, dots, draftDots, guides, handles);
   for (const object of group.children) object.visible = false;
+  let lastGeometry: { graph: ConstructionGraph; visibility: number } | undefined;
+  let lastMove: FrameworkPaint['moving'] = null;
+  const edgeRanges = new Map<Id, { start: number; end: number }>();
+  const vertexIndices = new Map<Id, number>();
+  let highlights = new Map<Id, Color>();
 
   function update(graph: ConstructionGraph, paint: FrameworkPaint) {
     const { moving } = paint;
@@ -91,41 +101,116 @@ export function createWire() {
       return shift && moving?.target.kind === 'vertices' && moving.target.ids.has(id) ? add(position, shift) : position;
     };
     const boundaryColor = new Color(paint.contourColor);
-    const colorOf = (kind: EntityRef['kind'], id: Id, normal: Color) => {
-      if (kind === 'edge' && paint.contour.has(id)) return boundaryColor;
-      if (paint.selection.has(id)) return selectedColor;
-      if (paint.hover?.kind === kind && paint.hover.id === id) return hoverColor;
-      return normal;
-    };
-
-    const linePositions: number[] = [];
-    const lineColors: number[] = [];
-    let handlePositions: Vec3[] = [];
-    let guidePositions: number[] = [];
-    for (const edge of graph.edges.values()) {
-      if (paint.hiddenEdges.has(edge.id)) continue;
+    function controlPoints(edge: Edge) {
       let points = edgeCurve(graph, edge, positionOf);
-      if (points.length === 4) {
-        if (moving?.target.kind === 'handle' && moving.target.id === edge.id) {
-          points = [points[0], moving.target.handle === 'start' ? moving.position : points[1], moving.target.handle === 'end' ? moving.position : points[2], points[3]];
-        }
-        if (paint.selection.size === 1 && paint.selection.has(edge.id)) {
-          handlePositions = [points[1], points[2]];
-          guidePositions = [...points[0], ...points[1], ...points[3], ...points[2]];
-        }
+      if (points.length === 4 && moving?.target.kind === 'handle' && moving.target.id === edge.id) {
+        points = [points[0], moving.target.handle === 'start' ? moving.position : points[1], moving.target.handle === 'end' ? moving.position : points[2], points[3]];
       }
-      const samples = sampleCurve(points);
-      for (const component of polylinePositions(samples)) linePositions.push(component);
-      const { r, g, b } = colorOf('edge', edge.id, edgeColor);
-      for (let i = 1; i < samples.length; i++) lineColors.push(r, g, b, r, g, b);
+      return points;
     }
-    lines.visible = linePositions.length > 0;
-    if (lines.visible) {
+    if (lastGeometry?.graph !== graph || lastGeometry.visibility !== paint.visibilityRevision) {
+      edgeRanges.clear();
+      vertexIndices.clear();
+      const positions: number[] = [];
+      const colors: number[] = [];
+      for (const edge of graph.edges.values()) {
+        if (paint.hiddenEdges.has(edge.id)) continue;
+        const samples = sampledEdge(graph, edge);
+        const start = positions.length / 6;
+        for (let i = 1; i < samples.length; i++) {
+          positions.push(...samples[i - 1], ...samples[i]);
+          colors.push(edgeColor.r, edgeColor.g, edgeColor.b, edgeColor.r, edgeColor.g, edgeColor.b);
+        }
+        edgeRanges.set(edge.id, { start, end: positions.length / 6 });
+      }
+      lines.visible = positions.length > 0;
       lines.geometry.dispose();
-      lines.geometry = new LineSegmentsGeometry().setPositions(linePositions).setColors(lineColors);
+      lines.geometry = new LineSegmentsGeometry();
+      if (lines.visible) lines.geometry.setPositions(positions).setColors(colors);
+      const points: number[] = [], dotColors: number[] = [];
+      for (const vertex of graph.vertices.values()) {
+        vertexIndices.set(vertex.id, points.length / 3);
+        points.push(...vertex.position);
+        dotColors.push(vertexColor.r, vertexColor.g, vertexColor.b);
+      }
+      dots.geometry.dispose();
+      dots.geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(points, 3))
+        .setAttribute('color', new Float32BufferAttribute(dotColors, 3));
+      dots.visible = points.length > 0;
+      lines.frustumCulled = dots.frustumCulled = true;
+      lastGeometry = { graph, visibility: paint.visibilityRevision };
+      lastMove = null;
+      highlights.clear();
     }
+
+    if (lastMove !== moving) {
+      const vertices = new Set<Id>(), handles = new Set<Id>();
+      for (const sample of [lastMove, moving]) {
+        const target = sample?.target;
+        if (target?.kind === 'vertex') vertices.add(target.id);
+        if (target?.kind === 'vertices') for (const id of target.ids) vertices.add(id);
+        if (target?.kind === 'handle') handles.add(target.id);
+      }
+      const start = lines.geometry.getAttribute('instanceStart'), end = lines.geometry.getAttribute('instanceEnd');
+      let edgeChanged = false;
+      for (const [id, edge] of graph.edges) {
+        if (!handles.has(id) && !vertices.has(edge.startVertexId) && !vertices.has(edge.endVertexId)) continue;
+        const range = edgeRanges.get(id);
+        if (!range) continue;
+        const samples = moving ? sampleCurve(controlPoints(edge)) : sampledEdge(graph, edge);
+        for (let i = 1; i < samples.length; i++) {
+          start.setXYZ(range.start + i - 1, ...samples[i - 1]);
+          end.setXYZ(range.start + i - 1, ...samples[i]);
+        }
+        edgeChanged = true;
+      }
+      if (edgeChanged) start.needsUpdate = true;
+      const position = dots.geometry.getAttribute('position');
+      for (const id of vertices) {
+        const index = vertexIndices.get(id);
+        if (index !== undefined) position.setXYZ(index, ...positionOf(id));
+      }
+      if (vertices.size) position.needsUpdate = true;
+      // Original bounds are valid again after the affected ranges are restored.
+      lines.frustumCulled = !moving;
+      dots.frustumCulled = !moving;
+      lastMove = moving;
+    }
+
+    const nextColors = new Map<Id, Color>();
+    for (const id of paint.snapIds) nextColors.set(id, snapColor);
+    if (paint.hover) nextColors.set(paint.hover.id, hoverColor);
+    for (const id of paint.selection.keys()) nextColors.set(id, selectedColor);
+    for (const id of paint.contour) nextColors.set(id, boundaryColor);
+    const startColor = lines.geometry.getAttribute('instanceColorStart');
+    const endColor = lines.geometry.getAttribute('instanceColorEnd');
+    const dotColor = dots.geometry.getAttribute('color');
+    for (const id of new Set([...highlights.keys(), ...nextColors.keys()])) {
+      const color = nextColors.get(id);
+      const previous = highlights.get(id);
+      if (previous && color?.equals(previous)) continue;
+      const range = edgeRanges.get(id), index = vertexIndices.get(id);
+      if (range) {
+        const { r, g, b } = color ?? edgeColor;
+        for (let i = range.start; i < range.end; i++) {
+          startColor.setXYZ(i, r, g, b);
+          endColor.setXYZ(i, r, g, b);
+        }
+        startColor.needsUpdate = true;
+      }
+      if (index !== undefined) {
+        const { r, g, b } = color ?? vertexColor;
+        dotColor.setXYZ(index, r, g, b);
+        dotColor.needsUpdate = true;
+      }
+    }
+    highlights = nextColors;
 
     setLinePositions(draftLine, polylinePositions(paint.draftPath));
+    const singleEdge = paint.selection.size === 1 ? graph.edges.get(paint.selection.keys().next().value!) : undefined;
+    const points = singleEdge && !paint.hiddenEdges.has(singleEdge.id) ? controlPoints(singleEdge) : undefined;
+    const handlePositions = points?.length === 4 ? [points[1], points[2]] : [];
+    const guidePositions = points?.length === 4 ? [...points[0], ...points[1], ...points[3], ...points[2]] : [];
     setLinePositions(guides, guidePositions);
     handles.visible = handlePositions.length > 0;
     if (handles.visible) {
@@ -137,23 +222,10 @@ export function createWire() {
         .setAttribute('color', new Float32BufferAttribute([...startColor.toArray(), ...endColor.toArray()], 3));
     }
 
-    const dotPositions: number[] = [];
-    const dotColors: number[] = [];
-    for (const vertex of graph.vertices.values()) {
-      dotPositions.push(...positionOf(vertex.id));
-      const { r, g, b } = colorOf('vertex', vertex.id, paint.snapIds.has(vertex.id) ? snapColor : vertexColor);
-      dotColors.push(r, g, b);
-    }
-    for (const point of paint.draftPoints) {
-      dotPositions.push(...point);
-      dotColors.push(snapColor.r, snapColor.g, snapColor.b);
-    }
-    dots.visible = dotPositions.length > 0;
-    if (dots.visible) {
-      dots.geometry.dispose();
-      dots.geometry = new BufferGeometry()
-        .setAttribute('position', new Float32BufferAttribute(dotPositions, 3))
-        .setAttribute('color', new Float32BufferAttribute(dotColors, 3));
+    draftDots.visible = paint.draftPoints.length > 0;
+    if (draftDots.visible) {
+      draftDots.geometry.dispose();
+      draftDots.geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(paint.draftPoints.flat(), 3));
     }
   }
 

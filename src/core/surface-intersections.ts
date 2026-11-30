@@ -74,7 +74,7 @@ function crosses(a: Triangle, b: Triangle, permitted: (point: Vec3) => boolean, 
 
 export function intersectingSurfaces(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>, epsilon: number): string[] {
   if (meshes.size < 2) return [];
-  const entries = [...meshes].map(([id, mesh]) => {
+  const entries = [...meshes].map(([id, mesh], order) => {
     const vertexIds = new Set<Id>();
     for (const edgeId of mesh.boundarySamples.keys()) {
       const edge = graph.edges.get(edgeId)!;
@@ -85,10 +85,14 @@ export function intersectingSurfaces(graph: ConstructionGraph, meshes: ReadonlyM
       triangle([mesh.vertices[a], mesh.vertices[b], mesh.vertices[c]]),
       triangle([mesh.vertices[a], mesh.vertices[c], mesh.vertices[d]]),
     ]);
-    return { id, mesh, vertexIds, triangles, box: bounds(mesh.vertices) };
-  });
-  const errors: string[] = [];
-  for (const [i, a] of entries.entries()) for (const b of entries.slice(i + 1)) {
+    return { id, mesh, vertexIds, triangles, box: bounds(mesh.vertices), order };
+  }).sort((a, b) => a.box.min[0] - b.box.min[0]);
+  const conflicts: { first: typeof entries[number]; second: typeof entries[number] }[] = [];
+  // Sweep by the left face of the bounding box before testing overlap in all axes.
+  for (const [i, entry] of entries.entries()) for (let j = i + 1; j < entries.length; j++) {
+    const next = entries[j];
+    if (next.box.min[0] > entry.box.max[0] + epsilon) break;
+    const [a, b] = entry.order < next.order ? [entry, next] : [next, entry];
     if (!overlaps(a.box, b.box, epsilon)) continue;
     const sharedPoints = [...a.vertexIds].filter(id => b.vertexIds.has(id)).map(id => graph.vertices.get(id)!.position);
     const sharedSegments: Segment[] = [];
@@ -98,8 +102,9 @@ export function intersectingSurfaces(graph: ConstructionGraph, meshes: ReadonlyM
     const permitted = (point: Vec3) => sharedPoints.some(vertex => magnitude(sub(point, vertex)) <= epsilon)
       || sharedSegments.some(segment => segmentDistance(point, segment) <= epsilon);
     if (a.triangles.some(first => b.triangles.some(second => crosses(first, second, permitted, epsilon)))) {
-      errors.push(`Surfaces ${a.id} and ${b.id} intersect outside their shared boundary. Adjust the contour, bulge, or direction guides.`);
+      conflicts.push({ first: a, second: b });
     }
   }
-  return errors;
+  return conflicts.sort((a, b) => a.first.order - b.first.order || a.second.order - b.second.order).map(({ first, second }) =>
+    `Surfaces ${first.id} and ${second.id} intersect outside their shared boundary. Adjust the contour, bulge, or direction guides.`);
 }
