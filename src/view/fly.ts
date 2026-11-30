@@ -62,12 +62,15 @@ export function createFly(
   function isEditing(event: Event) {
     return event.target instanceof Element && !!event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
   }
-  document.addEventListener('focusin', event => { if (isEditing(event)) clear(); });
+  document.addEventListener('focusin', event => {
+    if (event.target instanceof Element && (isEditing(event) || !canvas.parentElement?.contains(event.target))) clear();
+  });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       if (active()) event.stopImmediatePropagation();
       stop();
     } else if (canMove() && !isEditing(event) && !event.altKey && !event.ctrlKey && !event.metaKey && movementKeys.has(event.code)) {
+      if (event.repeat && !keys.has(event.code)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       keys.add(event.code);

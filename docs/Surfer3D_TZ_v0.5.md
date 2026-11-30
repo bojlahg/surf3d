@@ -763,24 +763,26 @@ At every stage the agent must leave the project runnable. A new stage is not acc
 
 The MVP is complete when:
 
-- [ ] The browser can build a measurable framework using shared vertices, straight edges, and Bézier curves.
-- [ ] In Wire mode, all lines, points, and controls are legible even before any surfaces exist.
-- [ ] The app opens in the Standard workspace with synchronized Top, Left, Front, and Perspective panes. The wheel zooms in Standard, and the user can switch to Workplane Sketch.
-- [ ] In either Perspective view, Fly supports mouse look, horizontal `W/A/S/D`, and world-Y `Q/E` at one movement speed.
-- [ ] In Workplane Sketch, Auto selects `XY/XZ/YZ` from the camera orientation without flicker. While drawing, the wheel moves the plane in grid steps and `Ctrl+Wheel` zooms. Existing framework geometry remains fixed.
-- [ ] In Workplane Sketch, world-zero axes and the zero-offset level are distinguishable, and the current plane and offset are labeled. On-plane vertices are highlighted, Vertex Snap uses a geometric tolerance, and the original Vertex ID is reused.
-- [ ] An edge **without surfaces** has no Surface Handles. Creating the first patch introduces its own guides; a second patch introduces independent guides. Editing them does not change the construction edge; deleting a patch deletes only its own guides.
-- [ ] A closed contour of 3–6 edges can be explicitly selected and converted into a validated surface.
-- [ ] `Flat/Guided/Convex/Concave` alters surface shape in supported modes without altering the construction boundary. `Bulge` preserves configured boundary directions.
-- [ ] `Minimal/Radial/Grid` produce genuinely different, valid quad layouts where applicable.
-- [ ] Two adjacent patches share boundaries without T-junctions or geometric cracks.
-- [ ] Each construction edge belongs to no more than two Surfaces. A third is blocked in both the UI and core. Deleting a Surface frees the edge without changing the remaining one.
-- [ ] Vertices with arbitrary numbers of incident edges and patches work correctly, without valence limits. Diagnostics distinguish over-occupied edges from non-manifold vertices.
-- [ ] Editing a construction edge updates every dependent surface.
+- [x] The browser can build a measurable framework using shared vertices, straight edges, and Bézier curves.
+- [x] In Wire mode, all lines, points, and controls are legible even before any surfaces exist.
+- [x] The app opens in the Standard workspace with synchronized Top, Left, Front, and Perspective panes. The wheel zooms in Standard, and the user can switch to Workplane Sketch.
+- [x] In either Perspective view, Fly supports mouse look, horizontal `W/A/S/D`, and world-Y `Q/E` at one movement speed.
+- [x] In Workplane Sketch, Auto selects `XY/XZ/YZ` from the camera orientation without flicker. While drawing, the wheel moves the plane in grid steps and `Ctrl+Wheel` zooms. Existing framework geometry remains fixed.
+- [x] In Workplane Sketch, world-zero axes and the zero-offset level are distinguishable, and the current plane and offset are labeled. On-plane vertices are highlighted, Vertex Snap uses a geometric tolerance, and the original Vertex ID is reused.
+- [x] An edge **without surfaces** has no Surface Handles. Creating the first patch introduces its own guides; a second patch introduces independent guides. Editing them does not change the construction edge; deleting a patch deletes only its own guides.
+- [x] A closed contour of 3–6 edges can be explicitly selected and converted into a validated surface.
+- [x] `Flat/Guided/Convex/Concave` alters surface shape in supported modes without altering the construction boundary. `Bulge` preserves configured boundary directions.
+- [x] `Minimal/Radial/Grid` produce genuinely different, valid quad layouts where applicable.
+- [x] Two adjacent patches share boundaries without T-junctions or geometric cracks.
+- [x] Each construction edge belongs to no more than two Surfaces. A third is blocked in both the UI and core. Deleting a Surface frees the edge without changing the remaining one.
+- [x] Vertices with arbitrary numbers of incident edges and patches work correctly, without valence limits. Diagnostics distinguish over-occupied edges from non-manifold vertices.
+- [x] Editing a construction edge updates every dependent surface.
 - [x] Save/load preserves the parametric source document.
 - [x] GLB export is validated in Unity.
 - [x] Undo/Redo and invalid-geometry diagnostics work.
-- [ ] The project is independent of ed3d/AssetFixer and does not include its unrelated subsystems.
+- [x] The project is independent of ed3d/AssetFixer and does not include its unrelated subsystems.
+
+Acceptance combined Chrome WebGL2 workflows with the automated geometry, history, file, and navigation tests. The exported box was checked independently and imported into Unity 6000.3.9f1 with glTFast 6.12.1. Both checks found six surface meshes, 48 triangles, and dimensions of 2 × 1 × 0.5 m.
 
 **End-state target:** A user can construct a precise low-poly hard-surface shell across the four standard views. Workplane Sketch gives them camera-based plane selection, wheel-driven depth placement, and on-plane snapping. Perspective Fly helps them inspect the model in either workspace. They can create surfaces from closed contours, edit each surface's direction along shared edges, and choose a quad layout.
 

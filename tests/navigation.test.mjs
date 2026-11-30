@@ -5,46 +5,71 @@ import { createFly } from '../src/view/fly.ts';
 import { views } from '../src/view/views.ts';
 
 test('keyboard movement works before mouse look and keeps the orbit target aligned', () => {
-  class Input extends EventTarget {
-    closest() { return this; }
+  class Control extends EventTarget {
+    constructor(editable = false) {
+      super();
+      this.editable = editable;
+    }
+    closest() { return this.editable ? this : null; }
   }
   const document = new EventTarget();
   const window = new EventTarget();
-  const globals = { document, window, Element: Input };
+  const globals = { document, window, Element: Control };
   const original = Object.fromEntries(Object.keys(globals).map(key => [key, globalThis[key]]));
   Object.assign(globalThis, globals);
 
   try {
     const camera = new PerspectiveCamera();
     const target = new Vector3(0, 0, -8);
+    const viewport = new Control();
+    const canvas = Object.assign(new EventTarget(), { parentElement: { contains: element => element === viewport } });
     let allowed = true;
-    const fly = createFly(camera, new EventTarget(), () => {}, () => {}, () => allowed);
-    const key = (type, code, { target, ...options } = {}) => {
-      const event = Object.assign(new Event(type, { cancelable: true }), { code, ...options });
+    const fly = createFly(camera, canvas, () => {}, () => {}, () => allowed);
+    const dispatch = (type, { target, ...options } = {}) => {
+      const event = Object.assign(new Event(type, { cancelable: true }), options);
       if (target) Object.defineProperty(event, 'target', { value: target });
       return document.dispatchEvent(event);
     };
 
     assert.equal(fly.active, false);
-    assert.equal(key('keydown', 'KeyW', { key: 'ц' }), false);
+    assert.equal(dispatch('keydown', { code: 'KeyW', key: 'ц' }), false);
     fly.advance(100, target);
     fly.advance(150, target);
     assert.ok(camera.position.distanceTo(new Vector3(0, 0, -0.15)) < 1e-8);
     assert.ok(target.clone().sub(camera.position).distanceTo(new Vector3(0, 0, -8)) < 1e-8);
-    key('keyup', 'KeyW');
+    dispatch('keyup', { code: 'KeyW' });
     assert.equal(fly.advance(200, target), false);
 
-    key('keydown', 'KeyE');
+    dispatch('keydown', { code: 'KeyE' });
     fly.advance(200, target);
     fly.advance(250, target);
     assert.ok(Math.abs(camera.position.y - 0.15) < 1e-8);
     window.dispatchEvent(new Event('blur'));
     assert.equal(fly.advance(300, target), false);
-    assert.equal(key('keydown', 'KeyW', { ctrlKey: true }), true);
-    assert.equal(key('keydown', 'KeyA', { target: new Input() }), true);
+
+    camera.rotation.set(0.7, Math.PI / 2, 0, 'YXZ');
+    const beforeTurn = camera.position.clone();
+    dispatch('keydown', { code: 'KeyW' });
+    fly.advance(300, target);
+    dispatch('focusin', { target: viewport });
+    fly.advance(350, target);
+    assert.ok(camera.position.clone().sub(beforeTurn).distanceTo(new Vector3(-0.15, 0, 0)) < 1e-8);
+    const toolbar = new Control();
+    dispatch('focusin', { target: toolbar });
+    assert.equal(dispatch('keydown', { code: 'KeyW', repeat: true, target: toolbar }), true);
+    assert.equal(fly.advance(400, target), false);
+
+    const beforeDescent = camera.position.clone();
+    dispatch('keydown', { code: 'KeyQ' });
+    fly.advance(400, target);
+    fly.advance(450, target);
+    assert.ok(camera.position.clone().sub(beforeDescent).distanceTo(new Vector3(0, -0.15, 0)) < 1e-8);
+    dispatch('keyup', { code: 'KeyQ' });
+    assert.equal(dispatch('keydown', { code: 'KeyW', ctrlKey: true }), true);
+    assert.equal(dispatch('keydown', { code: 'KeyA', target: new Control(true) }), true);
     allowed = false;
-    assert.equal(key('keydown', 'KeyA'), true);
-    assert.equal(fly.advance(350, target), false);
+    assert.equal(dispatch('keydown', { code: 'KeyA' }), true);
+    assert.equal(fly.advance(500, target), false);
   } finally {
     for (const key of Object.keys(globals)) {
       if (original[key] === undefined) delete globalThis[key];
