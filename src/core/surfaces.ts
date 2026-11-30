@@ -2,9 +2,10 @@ import { evaluateCurve, interpolate, sampleCurve } from './curves.ts';
 import type { CurvePoints } from './curves.ts';
 import { edgeCurve, geometryEpsilon } from './graph.ts';
 import type { ConstructionGraph, DirectedEdge, EntityRef, GuideT, Id, Quad, Refinement, Surface, SurfaceTopology, Vec3 } from './model.ts';
-import { buildPatchMesh } from './surface-mesh.ts';
+import { buildPatchMesh, preserveBulgeBoundary } from './surface-mesh.ts';
 import type { PatchSide } from './surface-mesh.ts';
 import { centroid, planeAxes } from './surface-topology.ts';
+import { intersectingSurfaces } from './surface-intersections.ts';
 import { add, cross, dot, magnitude, normalize, scale, sub } from './vector.ts';
 
 export interface SurfaceGuideView {
@@ -21,6 +22,8 @@ export interface SurfaceGuideView {
 export interface SurfaceMesh {
   vertices: readonly Vec3[];
   quads: readonly Quad[];
+  origin: Vec3;
+  normal: Vec3;
   guides: readonly SurfaceGuideView[];
   guideMidpoints: ReadonlyMap<Id, Vec3>;
   boundarySamples: ReadonlyMap<Id, readonly Vec3[]>;
@@ -383,7 +386,8 @@ export function buildSurface(graph: ConstructionGraph, surface: Surface, sampleE
     if (magnitude(offset) > epsilon) represented.add(side);
     return offset;
   });
-  const { vertices, quads } = patch.mesh(corrections, bulge);
+  const displaced = patch.mesh(corrections, bulge);
+  const { vertices, quads } = bulge ? preserveBulgeBoundary(patch.mesh(corrections, 0), displaced) : displaced;
   if (profiles.some((profile, i) => profile.edited && !represented.has(i))) {
     throw new Error('A custom direction guide has no effect at this density. Increase Refinement or try a different topology.');
   }
@@ -400,7 +404,7 @@ export function buildSurface(graph: ConstructionGraph, surface: Surface, sampleE
     }
   }
   return {
-    vertices, guides, guideMidpoints, boundarySamples,
+    vertices, origin: vertices[0], normal: plane.normal, guides, guideMidpoints, boundarySamples,
     quads: surface.normalFlipped ? quads.map(([a, b, c, d]) => [a, d, c, b]) : quads,
     poleValence: patch.poleValence,
     warning: patch.warning,
@@ -410,6 +414,19 @@ export function buildSurface(graph: ConstructionGraph, surface: Surface, sampleE
 
 function transverse(offset: Vec3, tangent: Vec3): Vec3 {
   return sub(offset, scale(tangent, dot(tangent, offset)));
+}
+
+function hasValidPackedTriangles(mesh: SurfaceMesh) {
+  const packed = mesh.vertices.map(point => {
+    const [x, y, z] = sub(point, mesh.origin);
+    return [Math.fround(x), Math.fround(y), Math.fround(z)] as const;
+  });
+  return mesh.quads.every(([a, b, c, d]) => [[a, b, c], [a, c, d]].every(([i, j, k]) => {
+    const sourceNormal = cross(sub(mesh.vertices[j], mesh.vertices[i]), sub(mesh.vertices[k], mesh.vertices[i]));
+    const packedNormal = cross(sub(packed[j], packed[i]), sub(packed[k], packed[i]));
+    const alignment = dot(sourceNormal, packedNormal);
+    return Number.isFinite(alignment) && alignment > 0;
+  }));
 }
 
 export function generateSurfaceMeshes(graph: ConstructionGraph) {
@@ -432,6 +449,16 @@ export function generateSurfaceMeshes(graph: ConstructionGraph) {
     try { meshes.set(surface.id, buildSurface(graph, surface, sampleEdge)); }
     catch (error) {
       errors.push(`Surface ${surface.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (!errors.length) errors.push(...intersectingSurfaces(graph, meshes, geometryEpsilon(graph)));
+  if (!errors.length) for (const component of surfaceComponents(graph)) {
+    // Shared seams must use the same origin before conversion to Float32.
+    const origin = meshes.get(component[0].id)!.origin;
+    for (const { id } of component) {
+      const mesh = { ...meshes.get(id)!, origin };
+      if (!hasValidPackedTriangles(mesh)) errors.push(`Surface ${id} loses triangle precision at the scale of its connected component.`);
+      meshes.set(id, mesh);
     }
   }
   if (errors.length) throw new Error(errors.join('\n'));

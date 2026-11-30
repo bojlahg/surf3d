@@ -44,13 +44,13 @@ Select one boundary edge and Shift-click the rest in any order. You can select e
 - **Radial** uses one base quad per corner and displays the center pole's degree.
 - **Minimal** searches for a low-quad layout at the shared boundary samples. A straight triangle uses a three-quad fallback to avoid straight quad angles. Try **Radial** when the editor reports poor angles or crossings. For a Minimal layout with no interior samples, increase **Refinement** before adding bulge or editing a transverse direction.
 
-**Flat** requires coplanar curves and guides. **Guided** follows the curves and guides. **Convex** or **Concave** adds a **Bulge** in the current display units. **Flip normal** reverses the direction of the bulge. Shared edge samples and guide slopes at the boundary stay fixed as bulge changes.
+**Flat** requires coplanar curves and guides. **Guided** follows the curves and guides. **Convex** or **Concave** adds a **Bulge** in the current display units. **Flip normal** reverses the direction of the bulge. A nonzero bulge inserts inner quads to preserve the generated mesh slope and shared samples at the rim. The editor rejects intersections between patches outside shared construction edges or vertices.
 
 Set **Refinement** to 0, 1, or 2 for base, double, or quadruple resolution along each edge. Surfaces linked by a chain of shared edges use the same level, so both sides of a Bézier seam sample the same parameters. A patch joining groups of surfaces inherits the finer level unless you select another one. The change is applied to the whole group with one undo step.
 
-Select a surface or one of its boundary edges to show its direction handles. Select a handle in the viewport or choose its boundary edge and position in the Inspector. Use the gizmo or enter an offset, add a midpoint guide, or reset the edge's guides to Auto. Apply **Guided** to the surface to use directions that leave its plane. A shared edge keeps the same shape on both patches while each patch uses its own directions.
+Select a surface or one of its boundary edges to show its direction handles. Select a handle in the viewport or choose its boundary edge and position in the Inspector. Use the gizmo or enter an offset, add a midpoint guide, or reset the edge's guides to Auto. In **Flat**, the guide gizmo moves in the patch plane. Apply **Guided** to the surface to use directions that leave its plane. A shared edge keeps the same shape on both patches while each patch uses its own directions.
 
-Select a shared edge to see its two adjacent patches and both guide sets. Use **Display** to switch between the framework, surface fill, and quad overlay. **Guide preview** shows how a patch leaves its boundary. Undo and Redo restore surface settings and guides with the rest of the model history.
+Select a shared edge to see its two adjacent patches and both guide sets. Use **Display** to switch between the framework, surface fill, and quad overlay. The viewport picks framework elements when the framework is displayed. **Guide preview** shows how a patch leaves its boundary. Undo and Redo restore surface settings and guides with the rest of the model history.
 
 The Outline checkboxes control edge and surface visibility in the workspace. Drag the dividers to resize the side panels, or focus a divider and use the left and right arrows. The browser remembers panel sizes and collapsed states locally.
 
@@ -58,7 +58,7 @@ The Outline checkboxes control edge and surface visibility in the workspace. Dra
 
 1. Use **New** to start an empty project. **Save Project** downloads the current project as a `.surfer3d` file. **Save As** asks for a new project name and downloads a file under that name.
 2. Use **Open** to reopen a saved `.surfer3d` file after a page reload or in another session. A file restores construction IDs, curves, custom guides, shape and topology settings, display units, and shared refinement. A successful open starts a fresh Undo/Redo history.
-3. Use **Export GLB** to download the generated surfaces in meters with Y up. The file contains triangles and their normals. Use `.surfer3d` to continue editing the frame and quad layout.
+3. Use **Export GLB** to download the generated surfaces in meters with Y up. Each connected component uses one shared mesh origin and keeps its world placement in node transforms. The file contains triangles and their normals. Use `.surfer3d` to continue editing the frame and quad layout.
 
 The **Unsaved** indicator tracks edits and display-unit changes since the last save. **New** and **Open** ask before discarding edits, and supported browsers warn before a dirty page closes or reloads. Open checks the full document before replacing the current model.
 

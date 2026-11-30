@@ -14,6 +14,7 @@ export async function exportGlb(graph: ConstructionGraph, name: string): Promise
   const material = new MeshStandardMaterial({ color: 0x8b919a, roughness: 0.72, metalness: 0 });
   const meshes = [...patches].map(([id, patch]) => {
     const mesh = new Mesh(createSurfaceGeometry(patch), material);
+    mesh.position.fromArray(patch.origin);
     mesh.name = `Surface ${id.slice(1)}`;
     output.add(mesh);
     return mesh;

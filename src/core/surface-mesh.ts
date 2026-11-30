@@ -12,6 +12,46 @@ export interface PatchSide {
 type Curve = PatchSide['at'];
 type Patch = (u: number, v: number) => Vec3;
 type GuideCorrection = (t: number, weight: number) => Vec3;
+interface QuadMesh { vertices: Vec3[]; quads: Quad[] }
+
+export function preserveBulgeBoundary(base: QuadMesh, displaced: QuadMesh): QuadMesh {
+  const vertices = displaced.vertices;
+  const stride = vertices.length;
+  const edgeKey = (a: number, b: number) => Math.min(a, b) * stride + Math.max(a, b);
+  const rim = new Set<number>();
+  for (const quad of base.quads) {
+    quad.forEach((a, i) => {
+      const key = edgeKey(a, quad[(i + 1) % 4]);
+      if (!rim.delete(key)) rim.add(key);
+    });
+  }
+
+  const quads: Quad[] = [];
+  for (const quad of base.quads) {
+    const exterior = quad.map((a, i) => rim.has(edgeKey(a, quad[(i + 1) % 4])));
+    if (!exterior.some(Boolean)) {
+      quads.push(quad);
+      continue;
+    }
+    const [a, , c] = quad;
+    const flatCenter = interpolate(base.vertices[a], base.vertices[c], 0.5);
+    const bulgedCenter = interpolate(vertices[a], vertices[c], 0.5);
+    // Inset towards the triangulation diagonal so each rim quad retains its original triangle's plane.
+    const [e, f, g, h] = quad.map((index, i) => {
+      const keepSlope = exterior[i] || exterior[(i + 3) % 4];
+      const point = keepSlope ? interpolate(base.vertices[index], flatCenter, 0.28)
+        : interpolate(vertices[index], bulgedCenter, 0.28);
+      return vertices.push(point) - 1;
+    });
+    const inner = [e, f, g, h];
+    quad.forEach((from, i) => {
+      const j = (i + 1) % 4;
+      quads.push([from, quad[j], inner[j], inner[i]]);
+    });
+    quads.push([e, f, g, h]);
+  }
+  return { vertices, quads };
+}
 
 function coons(sides: readonly Curve[]): Patch {
   const [a, b, c, d] = sides.map(at => at(0));

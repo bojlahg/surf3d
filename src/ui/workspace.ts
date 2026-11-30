@@ -88,6 +88,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const mergeTarget = get<HTMLSelectElement>('merge-target');
   const handleForm = get<HTMLFormElement>('handle-form');
   const originLabel = get<HTMLOutputElement>('origin-label');
+  const shiftedOriginLabel = get<HTMLOutputElement>('shifted-origin-label');
   const planeStatus = get<HTMLOutputElement>('plane-status');
   const pointerStatus = get<HTMLOutputElement>('pointer-status');
   const status = get<HTMLOutputElement>('tool-status');
@@ -112,6 +113,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   let visibilityRevision = 0;
 
   const drawing = () => tool === 'vertex' || tool === 'line' || tool === 'bezier';
+  const frameworkVisible = () => surfaceEditor.frameworkVisible || drawing() || tool === 'move' || tool === 'connect' || contour.length > 0;
   const measure = (value: number) => `${format(value * unitScale[unit])} ${unit}`;
   const positionOf = (endpoint: Endpoint) => endpoint.kind === 'vertex' ? vertexPosition(model.graph, endpoint.id) : endpoint.position;
   const lengthOf = (id: Id) => curveLength(edgeCurve(model.graph, model.graph.edges.get(id)!));
@@ -248,8 +250,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     }
     if (!drawing() && tool !== 'connect' && surfaceEditor.target) target = surfaceEditor.target;
     const position = target ? targetPosition(target) : undefined;
+    const plane = target?.kind === 'guide' ? surfaceEditor.guidePlane(target) : undefined;
     for (const candidate of panes) {
-      candidate.viewport.showMoveHandle(candidate === pane && position ? target : null, position);
+      candidate.viewport.showMoveHandle(candidate === pane && position ? target : null, position, plane);
     }
   }
 
@@ -327,11 +330,12 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   function pick(point: ScreenPoint, boundary = false): EntityRef | null {
-    if (!boundary && filter !== 'edge' && filter !== 'surface') {
+    const pickFramework = frameworkVisible();
+    if (pickFramework && !boundary && filter !== 'edge' && filter !== 'surface') {
       const id = pickVertex(model.graph.vertices.values(), point, view.project);
       if (id) return { kind: 'vertex', id };
     }
-    if (tool === 'select' && (boundary || filter === 'all' || filter === 'edge')) {
+    if (pickFramework && tool === 'select' && (boundary || filter === 'all' || filter === 'edge')) {
       const id = pickEdge(model.graph, point, view.projectSegment, hiddenEdges);
       if (id) return { kind: 'edge', id };
     }
@@ -366,10 +370,15 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
         camera.kind === 'ortho' ? 'Right-drag to orbit · Middle-drag to pan' : 'Middle-drag to pan · Scroll to zoom';
       if (target === sketch) {
         const offset = camera.offset * unitScale[unit];
-        const axis = 'XYZ'[workplaneAxis[camera.plane]];
+        const normalAxis = workplaneAxis[camera.plane];
+        const axis = 'XYZ'[normalAxis];
         const offsetText = offsetFormat.format(offset === 0 ? 0 : offset);
-        planeStatus.value = `${camera.plane} · ${axis}=${offset > 0 ? '+' : ''}${offsetText} ${unit} · Step ${measure(gridStep)}`;
+        const label = `${axis}=${offset > 0 ? '+' : ''}${offsetText} ${unit}`;
+        const shiftedOrigin: [number, number, number] = [0, 0, 0];
+        shiftedOrigin[normalAxis] = camera.offset;
+        planeStatus.value = `${camera.plane} · ${label} · Step ${measure(gridStep)}`;
         placeLabel(camera, originLabel, offset === 0 ? null : [0, 0, 0], `${axis}=0`);
+        placeLabel(camera, shiftedOriginLabel, offset === 0 ? null : shiftedOrigin, label);
         if (document.activeElement !== offsetInput) offsetInput.value = String(Number(offset.toPrecision(12)));
       }
       if (document.activeElement !== stepInput) stepInput.value = String(Number((gridStep * unitScale[unit]).toPrecision(12)));
@@ -390,15 +399,15 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     }
 
     const patches = surfaceEditor.paint(moving);
-    const key = JSON.stringify([selected?.id, hover?.id, snap?.key, draftPoints, draftPath, moving, activeHandle, visibilityRevision,
+    const showFramework = frameworkVisible();
+    const key = JSON.stringify([selected?.id, hover?.id, snap?.key, draftPoints, draftPath, moving, activeHandle, visibilityRevision, showFramework,
       contour, surfaceEditor.contourColor, patches.mode, patches.previewId, patches.activeGuide, patches.ribbons.length,
       patches.guides.map(guide => [guide.surfaceId, guide.edgeId, guide.t])]);
     const frame = frames.get(target);
     if (frame?.graph !== model.graph || frame.surfaces !== patches.meshes || frame.key !== key) {
       camera.paint(model.graph, { selection: selected, hover, snapIds: snap?.ids ?? new Set(), draftPoints, draftPath, moving, activeHandle, hiddenEdges,
         contour: new Set(contour.length > 1 ? contour : []), contourColor: surfaceEditor.contourColor });
-      const hasVisiblePatch = [...patches.meshes.keys()].some(id => !hiddenSurfaces.has(id));
-      camera.paintSurfaces(patches, !hasVisiblePatch || patches.mode !== 'surface' || drawing() || tool === 'move' || contour.length > 0);
+      camera.paintSurfaces(patches, showFramework);
       frames.set(target, { graph: model.graph, surfaces: patches.meshes, key });
     }
 
@@ -436,7 +445,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   function pickHandle(point: ScreenPoint): Handle | null {
-    if (selected?.kind !== 'edge' || hiddenEdges.has(selected.id)) return null;
+    if (!frameworkVisible() || selected?.kind !== 'edge' || hiddenEdges.has(selected.id)) return null;
     const candidates = (['start', 'end'] as const).flatMap(handle => {
       const position = targetPosition({ kind: 'handle', id: selected!.id, handle });
       const p = position && view.project(position);

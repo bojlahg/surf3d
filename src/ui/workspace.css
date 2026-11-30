@@ -172,6 +172,7 @@ button:disabled { opacity: 0.48; }
 .plane-status:empty { display: none; }
 .edge-dimension { transform: translate(0.5rem, -110%); color: #ffca8a; }
 .origin-label { transform: translate(0.55rem, 0.25rem); color: var(--muted); }
+.shifted-origin-label { transform: translate(0.55rem, calc(-100% - 0.25rem)); color: var(--accent); }
 .axis-legend { right: 0.75rem; display: flex; gap: 0.6rem; }
 .axis-x { color: #f98992; }
 .axis-y { color: #99d9a0; }

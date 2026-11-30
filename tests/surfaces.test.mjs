@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { evaluateCurve, interpolate } from '../src/core/curves.ts';
+import { cross, normalize, sub } from '../src/core/vector.ts';
 import { edgeCurve } from '../src/core/graph.ts';
 import { bulgeFalloff, distanceBulgeFalloff } from '../src/core/surface-mesh.ts';
 import { buildSurface, sharedEdgeSamples, surfaceAdjacency, vertexSurfaceInfo } from '../src/core/surfaces.ts';
@@ -228,7 +229,7 @@ test('Minimal keeps exact shared samples and a valid partition, with diagnostics
   assert.equal(f.document.graph, base);
   f.document.dispatch({ ...bulged, refinement: 1 });
   const refined = meshOf(f.document, id);
-  assert.equal(refined.quads.length, 16);
+  assert.ok(refined.quads.length > 16);
   assert.ok(refined.vertices.some(point => point[2] > 0.1));
   assertCompleteBoundary(refined);
 
@@ -259,6 +260,8 @@ test('bulge direction follows the shape and normal while boundaries and slopes s
       results.push(mesh);
     }
     const [convex, concave, flipped] = results;
+    assertRimPlanes(guided, convex);
+    assertRimPlanes(guided, concave);
     assert.ok(Math.max(...convex.vertices.map(point => point[2])) > 0.3);
     assert.ok(Math.min(...concave.vertices.map(point => point[2])) < -0.3);
     assert.deepEqual(concave.vertices, flipped.vertices);
@@ -278,6 +281,61 @@ test('bulge direction follows the shape and normal while boundaries and slopes s
   assert.equal(distanceBulgeFalloff(0, reference), 0);
   assert.equal(distanceBulgeFalloff(reference, reference), 1);
   assert.ok(distanceBulgeFalloff(h, reference) / h < 1e-6);
+});
+
+function assertRimPlanes(base, bulged) {
+  const key = (a, b) => [JSON.stringify(a), JSON.stringify(b)].sort().join(':');
+  const boundary = new Set([...base.boundarySamples.values()].flatMap(points => points.slice(1).map((point, i) => key(points[i], point))));
+  function rimNormals(mesh) {
+    const normals = new Map();
+    for (const face of mesh.quads) {
+      const [a, b, c, d] = face.map(index => mesh.vertices[index]);
+      for (const [i, start] of [a, b, c, d].entries()) {
+        const id = key(start, [a, b, c, d][(i + 1) % 4]);
+        if (boundary.has(id)) {
+          normals.set(id, normalize(cross(sub(i < 2 ? b : c, a), sub(i < 2 ? c : d, a))));
+        }
+      }
+    }
+    return normals;
+  }
+  const baseNormals = rimNormals(base), bulgedNormals = rimNormals(bulged);
+  assert.equal(baseNormals.size, boundary.size);
+  assert.equal(bulgedNormals.size, boundary.size);
+  for (const [id, normal] of baseNormals) assert.ok(Math.hypot(...sub(normal, bulgedNormals.get(id))) < 1e-9);
+}
+
+test('Bulge preserves the rim planes of a coarse Grid patch with an authored guide', () => {
+  const f = fixture([[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]]);
+  const edges = f.cycle([0, 1, 2, 3]);
+  const id = f.create(edges, 'guided');
+  const { offset } = meshOf(f.document, id).guides.find(guide => guide.edgeId === edges[0] && guide.t === 0);
+  f.document.dispatch({ type: 'edit-guide', id, edgeId: edges[0], t: 0, offset: [offset[0], offset[1], 0.12] });
+  const guided = meshOf(f.document, id);
+  assert.ok(guided.vertices[4][2] > 0);
+  f.document.dispatch({ type: 'update-surface', id, shape: 'convex', bulge: 0.5, normalFlipped: false });
+  const bulged = meshOf(f.document, id);
+  assert.ok(bulged.vertices[4][2] > 0.5);
+  assertCompleteBoundary(bulged);
+  assertRimPlanes(guided, bulged);
+});
+
+test('preview and apply reject patch crossings and coplanar overlaps atomically', () => {
+  const f = fixture([
+    [0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0],
+    [0, 0, 0.25], [2, 0, 0.25], [2, 2, 0.25], [0, 2, 0.25],
+    [0.5, 0.5, 0.25], [1.5, 0.5, 0.25], [1.5, 1.5, 0.25], [0.5, 1.5, 0.25],
+  ]);
+  const lower = f.create(f.cycle([0, 1, 2, 3]));
+  f.create(f.cycle([4, 5, 6, 7]));
+  const outline = f.cycle([8, 9, 10, 11]);
+  const before = f.document.graph;
+  const bulge = { type: 'update-surface', id: lower, shape: 'convex', normalFlipped: false, bulge: 0.5 };
+  assert.throws(() => f.document.preview(bulge), /Surfaces s1 and s2 intersect/);
+  assert.throws(() => f.document.dispatch(bulge), /Surfaces s1 and s2 intersect/);
+  assert.throws(() => f.create(outline), /Surfaces s2 and s3 intersect/);
+  assert.equal(f.document.graph, before);
+  assert.ok(f.document.preview({ ...bulge, bulge: 0.2 }).graph.surfaces.get(lower).bulge);
 });
 
 test('Grid and Radial share exact refined Bézier segments and maintain independent guides', () => {

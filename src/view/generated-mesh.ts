@@ -50,6 +50,7 @@ export function createSurfaceView() {
       for (const [id, data] of paint.meshes) {
         const geometry = createSurfaceGeometry(data);
         const mesh = new Mesh(geometry, new MeshLambertMaterial({ side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+        mesh.position.fromArray(data.origin);
         fills.set(id, mesh);
         patches.add(mesh);
       }

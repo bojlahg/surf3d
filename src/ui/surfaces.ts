@@ -236,6 +236,13 @@ export function createSurfaceEditor(
     return meshMap(model.graph).get(target.id)?.guides.find(item => item.edgeId === target.edgeId && item.t === target.t);
   }
 
+  function guidePlane(target: GuideTarget) {
+    if (model.graph.surfaces.get(target.id)?.shape !== 'flat') return;
+    const guide = locateGuide(target);
+    const mesh = meshMap(model.graph).get(target.id);
+    if (guide && mesh) return { point: guide.base, normal: mesh.normal };
+  }
+
   function focusGuide(target: GuideTarget) {
     activeGuide = target;
     updateGuideOptions();
@@ -353,8 +360,11 @@ export function createSurfaceEditor(
   showRibbon.addEventListener('change', redraw);
 
   return {
-    refresh, paint, cancelPreview, focusGuide, locateGuide, editCommand,
+    refresh, paint, cancelPreview, focusGuide, locateGuide, guidePlane, editCommand,
     get previewId() { return preview?.selection?.id ?? null; },
+    get frameworkVisible() {
+      return display.value !== 'surface' || ![...(preview?.graph ?? model.graph).surfaces.keys()].some(id => !hidden.has(id));
+    },
     get target() {
       return showGuides.checked && display.value !== 'surface' && !draft &&
         activeGuide && activeGuide.id === selected?.id && !hidden.has(activeGuide.id) ? activeGuide : null;

@@ -24,6 +24,8 @@ interface ViewportEvents {
   endMove: (target: MoveTarget, position: Vec3 | null) => void;
 }
 
+interface MovePlane { point: Vec3; normal: Vec3 }
+
 export function createViewport(container: HTMLElement) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('webgl2', { antialias: true, alpha: true });
@@ -56,6 +58,7 @@ export function createViewport(container: HTMLElement) {
   let pointerHeld = false;
   let frameQueued = false;
   let moveTarget: MoveTarget | null = null;
+  let movePlane: { point: Vector3; normal: Vector3 } | undefined;
   let canceled = false;
   let events: ViewportEvents | undefined;
   let paintedGrid = '';
@@ -178,11 +181,22 @@ export function createViewport(container: HTMLElement) {
 
   transform.addEventListener('change', requestDraw);
   transform.addEventListener('dragging-changed', () => { orbit.enabled = !transform.dragging; });
+  function constrainHandle() {
+    if (!movePlane) return;
+    const distance = handle.position.clone().sub(movePlane.point).dot(movePlane.normal);
+    handle.position.addScaledVector(movePlane.normal, -distance);
+  }
   transform.addEventListener('objectChange', () => {
-    if (moveTarget && !canceled) events?.move(moveTarget, handle.position.toArray());
+    if (moveTarget && !canceled) {
+      constrainHandle();
+      events?.move(moveTarget, handle.position.toArray());
+    }
   });
   transform.addEventListener('mouseUp', () => {
-    if (moveTarget) events?.endMove(moveTarget, canceled ? null : handle.position.toArray());
+    if (moveTarget) {
+      constrainHandle();
+      events?.endMove(moveTarget, canceled ? null : handle.position.toArray());
+    }
   });
   function cancelMove() {
     if (!transform.dragging) return;
@@ -268,12 +282,20 @@ export function createViewport(container: HTMLElement) {
       wire.group.visible = showFramework;
       surfaces.update(state);
     },
-    showMoveHandle(target: MoveTarget | null, position?: Vec3) {
+    showMoveHandle(target: MoveTarget | null, position?: Vec3, plane?: MovePlane) {
       moveTarget = target;
       if (target && position) {
+        movePlane = plane && { point: new Vector3(...plane.point), normal: new Vector3(...plane.normal) };
         handle.position.set(...position);
+        if (movePlane) handle.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), movePlane.normal);
+        else handle.quaternion.identity();
+        transform.setSpace(movePlane ? 'local' : 'world');
+        transform.showZ = !movePlane;
         transform.attach(handle);
-      } else transform.detach();
+      } else {
+        movePlane = undefined;
+        transform.detach();
+      }
       requestDraw();
     },
     frameOrigin() { setView(activeView); },
