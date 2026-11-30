@@ -1,0 +1,1173 @@
+{
+  "format": "Surfer3D",
+  "version": 1,
+  "project": {
+    "id": "surfer3d-example-02-manta-glider",
+    "name": "Manta Glider",
+    "units": "cm"
+  },
+  "construction": {
+    "vertices": [
+      {
+        "id": "v1",
+        "position": [
+          0.763013371,
+          0.174469914,
+          1.405172698
+        ]
+      },
+      {
+        "id": "v2",
+        "position": [
+          0,
+          0.167375534,
+          1.584
+        ]
+      },
+      {
+        "id": "v3",
+        "position": [
+          -0.763013371,
+          0.174469914,
+          1.405172698
+        ]
+      },
+      {
+        "id": "v4",
+        "position": [
+          0,
+          -0.065387696,
+          1.584
+        ]
+      },
+      {
+        "id": "v5",
+        "position": [
+          2.506864458,
+          0.211405926,
+          0.235972638
+        ]
+      },
+      {
+        "id": "v6",
+        "position": [
+          0,
+          0.165987725,
+          0.616
+        ]
+      },
+      {
+        "id": "v7",
+        "position": [
+          -2.506864458,
+          0.211405926,
+          0.235972638
+        ]
+      },
+      {
+        "id": "v8",
+        "position": [
+          0,
+          -0.267975564,
+          0.616
+        ]
+      },
+      {
+        "id": "v9",
+        "position": [
+          1.517680056,
+          0.210784582,
+          -0.758804928
+        ]
+      },
+      {
+        "id": "v10",
+        "position": [
+          0,
+          0.116436551,
+          -0.352
+        ]
+      },
+      {
+        "id": "v11",
+        "position": [
+          -1.517680056,
+          0.210784582,
+          -0.758804928
+        ]
+      },
+      {
+        "id": "v12",
+        "position": [
+          0,
+          -0.25664562,
+          -0.352
+        ]
+      },
+      {
+        "id": "v13",
+        "position": [
+          0.283865926,
+          0.189452114,
+          -1.633047254
+        ]
+      },
+      {
+        "id": "v14",
+        "position": [
+          0,
+          0.114917023,
+          -1.408
+        ]
+      },
+      {
+        "id": "v15",
+        "position": [
+          -0.283865926,
+          0.189452114,
+          -1.633047254
+        ]
+      },
+      {
+        "id": "v16",
+        "position": [
+          0,
+          -0.046792337,
+          -1.408
+        ]
+      },
+      {
+        "id": "v17",
+        "position": [
+          0,
+          0.07,
+          2.2
+        ]
+      },
+      {
+        "id": "v18",
+        "position": [
+          0,
+          0.12,
+          -2.2
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "startVertexId": "v1",
+        "endVertexId": "v2",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          0.060937271,
+          0
+        ],
+        "controlFromEnd": [
+          0.399512867,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "e2",
+        "startVertexId": "v1",
+        "endVertexId": "v5",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0.645593625,
+          0.032050423,
+          -0.410218686
+        ],
+        "controlFromEnd": [
+          -0.196462532,
+          -0.000044666,
+          0.36386552
+        ]
+      },
+      {
+        "id": "e3",
+        "startVertexId": "v2",
+        "endVertexId": "v3",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          -0.399512867,
+          0,
+          0
+        ],
+        "controlFromEnd": [
+          0,
+          0.060937271,
+          0
+        ]
+      },
+      {
+        "id": "e4",
+        "startVertexId": "v2",
+        "endVertexId": "v6",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          0.025653484,
+          -0.322666667
+        ],
+        "controlFromEnd": [
+          0,
+          0.018082371,
+          0.322666667
+        ]
+      },
+      {
+        "id": "e5",
+        "startVertexId": "v3",
+        "endVertexId": "v4",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          -0.060937271,
+          0
+        ],
+        "controlFromEnd": [
+          -0.399512867,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "e6",
+        "startVertexId": "v3",
+        "endVertexId": "v7",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          -0.645593625,
+          0.032050423,
+          -0.410218686
+        ],
+        "controlFromEnd": [
+          0.196462532,
+          -0.000044666,
+          0.36386552
+        ]
+      },
+      {
+        "id": "e7",
+        "startVertexId": "v4",
+        "endVertexId": "v1",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0.399512867,
+          0,
+          0
+        ],
+        "controlFromEnd": [
+          0,
+          -0.060937271,
+          0
+        ]
+      },
+      {
+        "id": "e8",
+        "startVertexId": "v4",
+        "endVertexId": "v8",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          -0.082457806,
+          -0.322666667
+        ],
+        "controlFromEnd": [
+          0,
+          0.038721952,
+          0.322666667
+        ]
+      },
+      {
+        "id": "e9",
+        "startVertexId": "v5",
+        "endVertexId": "v6",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          0.113611323,
+          0
+        ],
+        "controlFromEnd": [
+          1.31259116,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "e10",
+        "startVertexId": "v5",
+        "endVertexId": "v9",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0.196462532,
+          0.000044666,
+          -0.36386552
+        ],
+        "controlFromEnd": [
+          0.619738335,
+          -0.001142822,
+          0.298603171
+        ]
+      },
+      {
+        "id": "e11",
+        "startVertexId": "v6",
+        "endVertexId": "v7",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          -1.31259116,
+          0,
+          0
+        ],
+        "controlFromEnd": [
+          0,
+          0.113611323,
+          0
+        ]
+      },
+      {
+        "id": "e12",
+        "startVertexId": "v6",
+        "endVertexId": "v10",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          -0.018082371,
+          -0.322666667
+        ],
+        "controlFromEnd": [
+          0,
+          0.008405715,
+          0.322666667
+        ]
+      },
+      {
+        "id": "e13",
+        "startVertexId": "v7",
+        "endVertexId": "v8",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          -0.113611323,
+          0
+        ],
+        "controlFromEnd": [
+          -1.31259116,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "e14",
+        "startVertexId": "v7",
+        "endVertexId": "v11",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          -0.196462532,
+          0.000044666,
+          -0.36386552
+        ],
+        "controlFromEnd": [
+          -0.619738335,
+          -0.001142822,
+          0.298603171
+        ]
+      },
+      {
+        "id": "e15",
+        "startVertexId": "v8",
+        "endVertexId": "v5",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          1.31259116,
+          0,
+          0
+        ],
+        "controlFromEnd": [
+          0,
+          -0.113611323,
+          0
+        ]
+      },
+      {
+        "id": "e16",
+        "startVertexId": "v8",
+        "endVertexId": "v12",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          -0.038721951,
+          -0.322666667
+        ],
+        "controlFromEnd": [
+          0,
+          -0.0439219,
+          0.322666667
+        ]
+      },
+      {
+        "id": "e17",
+        "startVertexId": "v9",
+        "endVertexId": "v10",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          0.097672684,
+          0
+        ],
+        "controlFromEnd": [
+          0.794655419,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "e18",
+        "startVertexId": "v9",
+        "endVertexId": "v13",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          -0.676078184,
+          0.001246715,
+          -0.325748914
+        ],
+        "controlFromEnd": [
+          0.120561219,
+          0.025153543,
+          0.262874844
+        ]
+      },
+      {
+        "id": "e19",
+        "startVertexId": "v10",
+        "endVertexId": "v11",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          -0.794655419,
+          0,
+          0
+        ],
+        "controlFromEnd": [
+          0,
+          0.097672684,
+          0
+        ]
+      },
+      {
+        "id": "e20",
+        "startVertexId": "v10",
+        "endVertexId": "v14",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          -0.009169871,
+          -0.352
+        ],
+        "controlFromEnd": [
+          0,
+          0.000686623,
+          0.352
+        ]
+      },
+      {
+        "id": "e21",
+        "startVertexId": "v11",
+        "endVertexId": "v12",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          -0.097672683,
+          0
+        ],
+        "controlFromEnd": [
+          -0.794655419,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "e22",
+        "startVertexId": "v11",
+        "endVertexId": "v15",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0.676078184,
+          0.001246715,
+          -0.325748914
+        ],
+        "controlFromEnd": [
+          -0.120561219,
+          0.025153543,
+          0.262874844
+        ]
+      },
+      {
+        "id": "e23",
+        "startVertexId": "v12",
+        "endVertexId": "v9",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0.794655419,
+          0,
+          0
+        ],
+        "controlFromEnd": [
+          0,
+          -0.097672683,
+          0
+        ]
+      },
+      {
+        "id": "e24",
+        "startVertexId": "v12",
+        "endVertexId": "v16",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          0.0479148,
+          -0.352
+        ],
+        "controlFromEnd": [
+          0,
+          -0.073457132,
+          0.352
+        ]
+      },
+      {
+        "id": "e25",
+        "startVertexId": "v13",
+        "endVertexId": "v14",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          0.042335411,
+          0
+        ],
+        "controlFromEnd": [
+          0.148631851,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "e26",
+        "startVertexId": "v14",
+        "endVertexId": "v15",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          -0.148631851,
+          0,
+          0
+        ],
+        "controlFromEnd": [
+          0,
+          0.042335411,
+          0
+        ]
+      },
+      {
+        "id": "e27",
+        "startVertexId": "v15",
+        "endVertexId": "v16",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0,
+          -0.042335412,
+          0
+        ],
+        "controlFromEnd": [
+          -0.148631851,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "e28",
+        "startVertexId": "v16",
+        "endVertexId": "v13",
+        "curve": "cubicBezier",
+        "controlFromStart": [
+          0.148631851,
+          0,
+          0
+        ],
+        "controlFromEnd": [
+          0,
+          -0.042335412,
+          0
+        ]
+      },
+      {
+        "id": "e29",
+        "startVertexId": "v2",
+        "endVertexId": "v17",
+        "curve": "line"
+      },
+      {
+        "id": "e30",
+        "startVertexId": "v17",
+        "endVertexId": "v1",
+        "curve": "line"
+      },
+      {
+        "id": "e31",
+        "startVertexId": "v3",
+        "endVertexId": "v17",
+        "curve": "line"
+      },
+      {
+        "id": "e32",
+        "startVertexId": "v4",
+        "endVertexId": "v17",
+        "curve": "line"
+      },
+      {
+        "id": "e33",
+        "startVertexId": "v13",
+        "endVertexId": "v18",
+        "curve": "line"
+      },
+      {
+        "id": "e34",
+        "startVertexId": "v18",
+        "endVertexId": "v14",
+        "curve": "line"
+      },
+      {
+        "id": "e35",
+        "startVertexId": "v18",
+        "endVertexId": "v15",
+        "curve": "line"
+      },
+      {
+        "id": "e36",
+        "startVertexId": "v18",
+        "endVertexId": "v16",
+        "curve": "line"
+      }
+    ]
+  },
+  "surfaces": [
+    {
+      "id": "s1",
+      "boundary": [
+        {
+          "edgeId": "e9",
+          "reversed": false
+        },
+        {
+          "edgeId": "e4",
+          "reversed": true
+        },
+        {
+          "edgeId": "e1",
+          "reversed": true
+        },
+        {
+          "edgeId": "e2",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s2",
+      "boundary": [
+        {
+          "edgeId": "e11",
+          "reversed": false
+        },
+        {
+          "edgeId": "e6",
+          "reversed": true
+        },
+        {
+          "edgeId": "e3",
+          "reversed": true
+        },
+        {
+          "edgeId": "e4",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s3",
+      "boundary": [
+        {
+          "edgeId": "e13",
+          "reversed": false
+        },
+        {
+          "edgeId": "e8",
+          "reversed": true
+        },
+        {
+          "edgeId": "e5",
+          "reversed": true
+        },
+        {
+          "edgeId": "e6",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s4",
+      "boundary": [
+        {
+          "edgeId": "e15",
+          "reversed": false
+        },
+        {
+          "edgeId": "e2",
+          "reversed": true
+        },
+        {
+          "edgeId": "e7",
+          "reversed": true
+        },
+        {
+          "edgeId": "e8",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s5",
+      "boundary": [
+        {
+          "edgeId": "e17",
+          "reversed": false
+        },
+        {
+          "edgeId": "e12",
+          "reversed": true
+        },
+        {
+          "edgeId": "e9",
+          "reversed": true
+        },
+        {
+          "edgeId": "e10",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s6",
+      "boundary": [
+        {
+          "edgeId": "e19",
+          "reversed": false
+        },
+        {
+          "edgeId": "e14",
+          "reversed": true
+        },
+        {
+          "edgeId": "e11",
+          "reversed": true
+        },
+        {
+          "edgeId": "e12",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s7",
+      "boundary": [
+        {
+          "edgeId": "e21",
+          "reversed": false
+        },
+        {
+          "edgeId": "e16",
+          "reversed": true
+        },
+        {
+          "edgeId": "e13",
+          "reversed": true
+        },
+        {
+          "edgeId": "e14",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s8",
+      "boundary": [
+        {
+          "edgeId": "e23",
+          "reversed": false
+        },
+        {
+          "edgeId": "e10",
+          "reversed": true
+        },
+        {
+          "edgeId": "e15",
+          "reversed": true
+        },
+        {
+          "edgeId": "e16",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s9",
+      "boundary": [
+        {
+          "edgeId": "e25",
+          "reversed": false
+        },
+        {
+          "edgeId": "e20",
+          "reversed": true
+        },
+        {
+          "edgeId": "e17",
+          "reversed": true
+        },
+        {
+          "edgeId": "e18",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s10",
+      "boundary": [
+        {
+          "edgeId": "e26",
+          "reversed": false
+        },
+        {
+          "edgeId": "e22",
+          "reversed": true
+        },
+        {
+          "edgeId": "e19",
+          "reversed": true
+        },
+        {
+          "edgeId": "e20",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s11",
+      "boundary": [
+        {
+          "edgeId": "e27",
+          "reversed": false
+        },
+        {
+          "edgeId": "e24",
+          "reversed": true
+        },
+        {
+          "edgeId": "e21",
+          "reversed": true
+        },
+        {
+          "edgeId": "e22",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s12",
+      "boundary": [
+        {
+          "edgeId": "e28",
+          "reversed": false
+        },
+        {
+          "edgeId": "e18",
+          "reversed": true
+        },
+        {
+          "edgeId": "e23",
+          "reversed": true
+        },
+        {
+          "edgeId": "e24",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "grid",
+      "normalFlipped": false
+    },
+    {
+      "id": "s13",
+      "boundary": [
+        {
+          "edgeId": "e1",
+          "reversed": false
+        },
+        {
+          "edgeId": "e29",
+          "reversed": false
+        },
+        {
+          "edgeId": "e30",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s14",
+      "boundary": [
+        {
+          "edgeId": "e3",
+          "reversed": false
+        },
+        {
+          "edgeId": "e31",
+          "reversed": false
+        },
+        {
+          "edgeId": "e29",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s15",
+      "boundary": [
+        {
+          "edgeId": "e5",
+          "reversed": false
+        },
+        {
+          "edgeId": "e32",
+          "reversed": false
+        },
+        {
+          "edgeId": "e31",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s16",
+      "boundary": [
+        {
+          "edgeId": "e7",
+          "reversed": false
+        },
+        {
+          "edgeId": "e30",
+          "reversed": true
+        },
+        {
+          "edgeId": "e32",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s17",
+      "boundary": [
+        {
+          "edgeId": "e25",
+          "reversed": true
+        },
+        {
+          "edgeId": "e33",
+          "reversed": false
+        },
+        {
+          "edgeId": "e34",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s18",
+      "boundary": [
+        {
+          "edgeId": "e26",
+          "reversed": true
+        },
+        {
+          "edgeId": "e34",
+          "reversed": true
+        },
+        {
+          "edgeId": "e35",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s19",
+      "boundary": [
+        {
+          "edgeId": "e27",
+          "reversed": true
+        },
+        {
+          "edgeId": "e35",
+          "reversed": true
+        },
+        {
+          "edgeId": "e36",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s20",
+      "boundary": [
+        {
+          "edgeId": "e28",
+          "reversed": true
+        },
+        {
+          "edgeId": "e36",
+          "reversed": true
+        },
+        {
+          "edgeId": "e33",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "guided",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    }
+  ],
+  "componentRefinement": {
+    "s1": 2
+  },
+  "nextIds": {
+    "vertex": 19,
+    "edge": 37,
+    "surface": 21
+  }
+}

@@ -1,0 +1,1907 @@
+{
+  "format": "Surfer3D",
+  "version": 1,
+  "project": {
+    "id": "surfer3d-example-09-paper-lantern",
+    "name": "Paper Lantern",
+    "units": "cm"
+  },
+  "construction": {
+    "vertices": [
+      {
+        "id": "v1",
+        "position": [
+          0.73,
+          -1.42,
+          0
+        ]
+      },
+      {
+        "id": "v2",
+        "position": [
+          0.365,
+          -1.42,
+          -0.632198545
+        ]
+      },
+      {
+        "id": "v3",
+        "position": [
+          -0.365,
+          -1.42,
+          -0.632198545
+        ]
+      },
+      {
+        "id": "v4",
+        "position": [
+          -0.73,
+          -1.42,
+          0
+        ]
+      },
+      {
+        "id": "v5",
+        "position": [
+          -0.365,
+          -1.42,
+          0.632198545
+        ]
+      },
+      {
+        "id": "v6",
+        "position": [
+          0.365,
+          -1.42,
+          0.632198545
+        ]
+      },
+      {
+        "id": "v7",
+        "position": [
+          1.247076581,
+          -0.74,
+          -0.72
+        ]
+      },
+      {
+        "id": "v8",
+        "position": [
+          0,
+          -0.74,
+          -1.44
+        ]
+      },
+      {
+        "id": "v9",
+        "position": [
+          -1.247076581,
+          -0.74,
+          -0.72
+        ]
+      },
+      {
+        "id": "v10",
+        "position": [
+          -1.247076581,
+          -0.74,
+          0.72
+        ]
+      },
+      {
+        "id": "v11",
+        "position": [
+          0,
+          -0.74,
+          1.44
+        ]
+      },
+      {
+        "id": "v12",
+        "position": [
+          1.247076581,
+          -0.74,
+          0.72
+        ]
+      },
+      {
+        "id": "v13",
+        "position": [
+          1.16,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "v14",
+        "position": [
+          0.58,
+          0,
+          -1.004589468
+        ]
+      },
+      {
+        "id": "v15",
+        "position": [
+          -0.58,
+          0,
+          -1.004589468
+        ]
+      },
+      {
+        "id": "v16",
+        "position": [
+          -1.16,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "v17",
+        "position": [
+          -0.58,
+          0,
+          1.004589468
+        ]
+      },
+      {
+        "id": "v18",
+        "position": [
+          0.58,
+          0,
+          1.004589468
+        ]
+      },
+      {
+        "id": "v19",
+        "position": [
+          1.247076581,
+          0.74,
+          -0.72
+        ]
+      },
+      {
+        "id": "v20",
+        "position": [
+          0,
+          0.74,
+          -1.44
+        ]
+      },
+      {
+        "id": "v21",
+        "position": [
+          -1.247076581,
+          0.74,
+          -0.72
+        ]
+      },
+      {
+        "id": "v22",
+        "position": [
+          -1.247076581,
+          0.74,
+          0.72
+        ]
+      },
+      {
+        "id": "v23",
+        "position": [
+          0,
+          0.74,
+          1.44
+        ]
+      },
+      {
+        "id": "v24",
+        "position": [
+          1.247076581,
+          0.74,
+          0.72
+        ]
+      },
+      {
+        "id": "v25",
+        "position": [
+          0.73,
+          1.42,
+          0
+        ]
+      },
+      {
+        "id": "v26",
+        "position": [
+          0.365,
+          1.42,
+          -0.632198545
+        ]
+      },
+      {
+        "id": "v27",
+        "position": [
+          -0.365,
+          1.42,
+          -0.632198545
+        ]
+      },
+      {
+        "id": "v28",
+        "position": [
+          -0.73,
+          1.42,
+          0
+        ]
+      },
+      {
+        "id": "v29",
+        "position": [
+          -0.365,
+          1.42,
+          0.632198545
+        ]
+      },
+      {
+        "id": "v30",
+        "position": [
+          0.365,
+          1.42,
+          0.632198545
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "startVertexId": "v1",
+        "endVertexId": "v2",
+        "curve": "line"
+      },
+      {
+        "id": "e2",
+        "startVertexId": "v2",
+        "endVertexId": "v8",
+        "curve": "line"
+      },
+      {
+        "id": "e3",
+        "startVertexId": "v8",
+        "endVertexId": "v1",
+        "curve": "line"
+      },
+      {
+        "id": "e4",
+        "startVertexId": "v8",
+        "endVertexId": "v7",
+        "curve": "line"
+      },
+      {
+        "id": "e5",
+        "startVertexId": "v7",
+        "endVertexId": "v1",
+        "curve": "line"
+      },
+      {
+        "id": "e6",
+        "startVertexId": "v2",
+        "endVertexId": "v3",
+        "curve": "line"
+      },
+      {
+        "id": "e7",
+        "startVertexId": "v3",
+        "endVertexId": "v9",
+        "curve": "line"
+      },
+      {
+        "id": "e8",
+        "startVertexId": "v9",
+        "endVertexId": "v2",
+        "curve": "line"
+      },
+      {
+        "id": "e9",
+        "startVertexId": "v9",
+        "endVertexId": "v8",
+        "curve": "line"
+      },
+      {
+        "id": "e10",
+        "startVertexId": "v3",
+        "endVertexId": "v4",
+        "curve": "line"
+      },
+      {
+        "id": "e11",
+        "startVertexId": "v4",
+        "endVertexId": "v10",
+        "curve": "line"
+      },
+      {
+        "id": "e12",
+        "startVertexId": "v10",
+        "endVertexId": "v3",
+        "curve": "line"
+      },
+      {
+        "id": "e13",
+        "startVertexId": "v10",
+        "endVertexId": "v9",
+        "curve": "line"
+      },
+      {
+        "id": "e14",
+        "startVertexId": "v4",
+        "endVertexId": "v5",
+        "curve": "line"
+      },
+      {
+        "id": "e15",
+        "startVertexId": "v5",
+        "endVertexId": "v11",
+        "curve": "line"
+      },
+      {
+        "id": "e16",
+        "startVertexId": "v11",
+        "endVertexId": "v4",
+        "curve": "line"
+      },
+      {
+        "id": "e17",
+        "startVertexId": "v11",
+        "endVertexId": "v10",
+        "curve": "line"
+      },
+      {
+        "id": "e18",
+        "startVertexId": "v5",
+        "endVertexId": "v6",
+        "curve": "line"
+      },
+      {
+        "id": "e19",
+        "startVertexId": "v6",
+        "endVertexId": "v12",
+        "curve": "line"
+      },
+      {
+        "id": "e20",
+        "startVertexId": "v12",
+        "endVertexId": "v5",
+        "curve": "line"
+      },
+      {
+        "id": "e21",
+        "startVertexId": "v12",
+        "endVertexId": "v11",
+        "curve": "line"
+      },
+      {
+        "id": "e22",
+        "startVertexId": "v6",
+        "endVertexId": "v1",
+        "curve": "line"
+      },
+      {
+        "id": "e23",
+        "startVertexId": "v7",
+        "endVertexId": "v6",
+        "curve": "line"
+      },
+      {
+        "id": "e24",
+        "startVertexId": "v7",
+        "endVertexId": "v12",
+        "curve": "line"
+      },
+      {
+        "id": "e25",
+        "startVertexId": "v8",
+        "endVertexId": "v14",
+        "curve": "line"
+      },
+      {
+        "id": "e26",
+        "startVertexId": "v14",
+        "endVertexId": "v13",
+        "curve": "line"
+      },
+      {
+        "id": "e27",
+        "startVertexId": "v13",
+        "endVertexId": "v8",
+        "curve": "line"
+      },
+      {
+        "id": "e28",
+        "startVertexId": "v13",
+        "endVertexId": "v7",
+        "curve": "line"
+      },
+      {
+        "id": "e29",
+        "startVertexId": "v9",
+        "endVertexId": "v15",
+        "curve": "line"
+      },
+      {
+        "id": "e30",
+        "startVertexId": "v15",
+        "endVertexId": "v14",
+        "curve": "line"
+      },
+      {
+        "id": "e31",
+        "startVertexId": "v14",
+        "endVertexId": "v9",
+        "curve": "line"
+      },
+      {
+        "id": "e32",
+        "startVertexId": "v10",
+        "endVertexId": "v16",
+        "curve": "line"
+      },
+      {
+        "id": "e33",
+        "startVertexId": "v16",
+        "endVertexId": "v15",
+        "curve": "line"
+      },
+      {
+        "id": "e34",
+        "startVertexId": "v15",
+        "endVertexId": "v10",
+        "curve": "line"
+      },
+      {
+        "id": "e35",
+        "startVertexId": "v11",
+        "endVertexId": "v17",
+        "curve": "line"
+      },
+      {
+        "id": "e36",
+        "startVertexId": "v17",
+        "endVertexId": "v16",
+        "curve": "line"
+      },
+      {
+        "id": "e37",
+        "startVertexId": "v16",
+        "endVertexId": "v11",
+        "curve": "line"
+      },
+      {
+        "id": "e38",
+        "startVertexId": "v12",
+        "endVertexId": "v18",
+        "curve": "line"
+      },
+      {
+        "id": "e39",
+        "startVertexId": "v18",
+        "endVertexId": "v17",
+        "curve": "line"
+      },
+      {
+        "id": "e40",
+        "startVertexId": "v17",
+        "endVertexId": "v12",
+        "curve": "line"
+      },
+      {
+        "id": "e41",
+        "startVertexId": "v13",
+        "endVertexId": "v18",
+        "curve": "line"
+      },
+      {
+        "id": "e42",
+        "startVertexId": "v18",
+        "endVertexId": "v7",
+        "curve": "line"
+      },
+      {
+        "id": "e43",
+        "startVertexId": "v14",
+        "endVertexId": "v20",
+        "curve": "line"
+      },
+      {
+        "id": "e44",
+        "startVertexId": "v20",
+        "endVertexId": "v13",
+        "curve": "line"
+      },
+      {
+        "id": "e45",
+        "startVertexId": "v20",
+        "endVertexId": "v19",
+        "curve": "line"
+      },
+      {
+        "id": "e46",
+        "startVertexId": "v19",
+        "endVertexId": "v13",
+        "curve": "line"
+      },
+      {
+        "id": "e47",
+        "startVertexId": "v15",
+        "endVertexId": "v21",
+        "curve": "line"
+      },
+      {
+        "id": "e48",
+        "startVertexId": "v21",
+        "endVertexId": "v14",
+        "curve": "line"
+      },
+      {
+        "id": "e49",
+        "startVertexId": "v21",
+        "endVertexId": "v20",
+        "curve": "line"
+      },
+      {
+        "id": "e50",
+        "startVertexId": "v16",
+        "endVertexId": "v22",
+        "curve": "line"
+      },
+      {
+        "id": "e51",
+        "startVertexId": "v22",
+        "endVertexId": "v15",
+        "curve": "line"
+      },
+      {
+        "id": "e52",
+        "startVertexId": "v22",
+        "endVertexId": "v21",
+        "curve": "line"
+      },
+      {
+        "id": "e53",
+        "startVertexId": "v17",
+        "endVertexId": "v23",
+        "curve": "line"
+      },
+      {
+        "id": "e54",
+        "startVertexId": "v23",
+        "endVertexId": "v16",
+        "curve": "line"
+      },
+      {
+        "id": "e55",
+        "startVertexId": "v23",
+        "endVertexId": "v22",
+        "curve": "line"
+      },
+      {
+        "id": "e56",
+        "startVertexId": "v18",
+        "endVertexId": "v24",
+        "curve": "line"
+      },
+      {
+        "id": "e57",
+        "startVertexId": "v24",
+        "endVertexId": "v17",
+        "curve": "line"
+      },
+      {
+        "id": "e58",
+        "startVertexId": "v24",
+        "endVertexId": "v23",
+        "curve": "line"
+      },
+      {
+        "id": "e59",
+        "startVertexId": "v19",
+        "endVertexId": "v18",
+        "curve": "line"
+      },
+      {
+        "id": "e60",
+        "startVertexId": "v19",
+        "endVertexId": "v24",
+        "curve": "line"
+      },
+      {
+        "id": "e61",
+        "startVertexId": "v20",
+        "endVertexId": "v26",
+        "curve": "line"
+      },
+      {
+        "id": "e62",
+        "startVertexId": "v26",
+        "endVertexId": "v25",
+        "curve": "line"
+      },
+      {
+        "id": "e63",
+        "startVertexId": "v25",
+        "endVertexId": "v20",
+        "curve": "line"
+      },
+      {
+        "id": "e64",
+        "startVertexId": "v25",
+        "endVertexId": "v19",
+        "curve": "line"
+      },
+      {
+        "id": "e65",
+        "startVertexId": "v21",
+        "endVertexId": "v27",
+        "curve": "line"
+      },
+      {
+        "id": "e66",
+        "startVertexId": "v27",
+        "endVertexId": "v26",
+        "curve": "line"
+      },
+      {
+        "id": "e67",
+        "startVertexId": "v26",
+        "endVertexId": "v21",
+        "curve": "line"
+      },
+      {
+        "id": "e68",
+        "startVertexId": "v22",
+        "endVertexId": "v28",
+        "curve": "line"
+      },
+      {
+        "id": "e69",
+        "startVertexId": "v28",
+        "endVertexId": "v27",
+        "curve": "line"
+      },
+      {
+        "id": "e70",
+        "startVertexId": "v27",
+        "endVertexId": "v22",
+        "curve": "line"
+      },
+      {
+        "id": "e71",
+        "startVertexId": "v23",
+        "endVertexId": "v29",
+        "curve": "line"
+      },
+      {
+        "id": "e72",
+        "startVertexId": "v29",
+        "endVertexId": "v28",
+        "curve": "line"
+      },
+      {
+        "id": "e73",
+        "startVertexId": "v28",
+        "endVertexId": "v23",
+        "curve": "line"
+      },
+      {
+        "id": "e74",
+        "startVertexId": "v24",
+        "endVertexId": "v30",
+        "curve": "line"
+      },
+      {
+        "id": "e75",
+        "startVertexId": "v30",
+        "endVertexId": "v29",
+        "curve": "line"
+      },
+      {
+        "id": "e76",
+        "startVertexId": "v29",
+        "endVertexId": "v24",
+        "curve": "line"
+      },
+      {
+        "id": "e77",
+        "startVertexId": "v25",
+        "endVertexId": "v30",
+        "curve": "line"
+      },
+      {
+        "id": "e78",
+        "startVertexId": "v30",
+        "endVertexId": "v19",
+        "curve": "line"
+      }
+    ]
+  },
+  "surfaces": [
+    {
+      "id": "s1",
+      "boundary": [
+        {
+          "edgeId": "e1",
+          "reversed": false
+        },
+        {
+          "edgeId": "e2",
+          "reversed": false
+        },
+        {
+          "edgeId": "e3",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s2",
+      "boundary": [
+        {
+          "edgeId": "e3",
+          "reversed": true
+        },
+        {
+          "edgeId": "e4",
+          "reversed": false
+        },
+        {
+          "edgeId": "e5",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s3",
+      "boundary": [
+        {
+          "edgeId": "e6",
+          "reversed": false
+        },
+        {
+          "edgeId": "e7",
+          "reversed": false
+        },
+        {
+          "edgeId": "e8",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s4",
+      "boundary": [
+        {
+          "edgeId": "e8",
+          "reversed": true
+        },
+        {
+          "edgeId": "e9",
+          "reversed": false
+        },
+        {
+          "edgeId": "e2",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s5",
+      "boundary": [
+        {
+          "edgeId": "e10",
+          "reversed": false
+        },
+        {
+          "edgeId": "e11",
+          "reversed": false
+        },
+        {
+          "edgeId": "e12",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s6",
+      "boundary": [
+        {
+          "edgeId": "e12",
+          "reversed": true
+        },
+        {
+          "edgeId": "e13",
+          "reversed": false
+        },
+        {
+          "edgeId": "e7",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s7",
+      "boundary": [
+        {
+          "edgeId": "e14",
+          "reversed": false
+        },
+        {
+          "edgeId": "e15",
+          "reversed": false
+        },
+        {
+          "edgeId": "e16",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s8",
+      "boundary": [
+        {
+          "edgeId": "e16",
+          "reversed": true
+        },
+        {
+          "edgeId": "e17",
+          "reversed": false
+        },
+        {
+          "edgeId": "e11",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s9",
+      "boundary": [
+        {
+          "edgeId": "e18",
+          "reversed": false
+        },
+        {
+          "edgeId": "e19",
+          "reversed": false
+        },
+        {
+          "edgeId": "e20",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s10",
+      "boundary": [
+        {
+          "edgeId": "e20",
+          "reversed": true
+        },
+        {
+          "edgeId": "e21",
+          "reversed": false
+        },
+        {
+          "edgeId": "e15",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s11",
+      "boundary": [
+        {
+          "edgeId": "e22",
+          "reversed": false
+        },
+        {
+          "edgeId": "e5",
+          "reversed": true
+        },
+        {
+          "edgeId": "e23",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s12",
+      "boundary": [
+        {
+          "edgeId": "e23",
+          "reversed": true
+        },
+        {
+          "edgeId": "e24",
+          "reversed": false
+        },
+        {
+          "edgeId": "e19",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s13",
+      "boundary": [
+        {
+          "edgeId": "e25",
+          "reversed": false
+        },
+        {
+          "edgeId": "e26",
+          "reversed": false
+        },
+        {
+          "edgeId": "e27",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s14",
+      "boundary": [
+        {
+          "edgeId": "e27",
+          "reversed": true
+        },
+        {
+          "edgeId": "e28",
+          "reversed": false
+        },
+        {
+          "edgeId": "e4",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s15",
+      "boundary": [
+        {
+          "edgeId": "e29",
+          "reversed": false
+        },
+        {
+          "edgeId": "e30",
+          "reversed": false
+        },
+        {
+          "edgeId": "e31",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s16",
+      "boundary": [
+        {
+          "edgeId": "e31",
+          "reversed": true
+        },
+        {
+          "edgeId": "e25",
+          "reversed": true
+        },
+        {
+          "edgeId": "e9",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s17",
+      "boundary": [
+        {
+          "edgeId": "e32",
+          "reversed": false
+        },
+        {
+          "edgeId": "e33",
+          "reversed": false
+        },
+        {
+          "edgeId": "e34",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s18",
+      "boundary": [
+        {
+          "edgeId": "e34",
+          "reversed": true
+        },
+        {
+          "edgeId": "e29",
+          "reversed": true
+        },
+        {
+          "edgeId": "e13",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s19",
+      "boundary": [
+        {
+          "edgeId": "e35",
+          "reversed": false
+        },
+        {
+          "edgeId": "e36",
+          "reversed": false
+        },
+        {
+          "edgeId": "e37",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s20",
+      "boundary": [
+        {
+          "edgeId": "e37",
+          "reversed": true
+        },
+        {
+          "edgeId": "e32",
+          "reversed": true
+        },
+        {
+          "edgeId": "e17",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s21",
+      "boundary": [
+        {
+          "edgeId": "e38",
+          "reversed": false
+        },
+        {
+          "edgeId": "e39",
+          "reversed": false
+        },
+        {
+          "edgeId": "e40",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s22",
+      "boundary": [
+        {
+          "edgeId": "e40",
+          "reversed": true
+        },
+        {
+          "edgeId": "e35",
+          "reversed": true
+        },
+        {
+          "edgeId": "e21",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s23",
+      "boundary": [
+        {
+          "edgeId": "e28",
+          "reversed": true
+        },
+        {
+          "edgeId": "e41",
+          "reversed": false
+        },
+        {
+          "edgeId": "e42",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s24",
+      "boundary": [
+        {
+          "edgeId": "e42",
+          "reversed": true
+        },
+        {
+          "edgeId": "e38",
+          "reversed": true
+        },
+        {
+          "edgeId": "e24",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s25",
+      "boundary": [
+        {
+          "edgeId": "e26",
+          "reversed": true
+        },
+        {
+          "edgeId": "e43",
+          "reversed": false
+        },
+        {
+          "edgeId": "e44",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s26",
+      "boundary": [
+        {
+          "edgeId": "e44",
+          "reversed": true
+        },
+        {
+          "edgeId": "e45",
+          "reversed": false
+        },
+        {
+          "edgeId": "e46",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s27",
+      "boundary": [
+        {
+          "edgeId": "e30",
+          "reversed": true
+        },
+        {
+          "edgeId": "e47",
+          "reversed": false
+        },
+        {
+          "edgeId": "e48",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s28",
+      "boundary": [
+        {
+          "edgeId": "e48",
+          "reversed": true
+        },
+        {
+          "edgeId": "e49",
+          "reversed": false
+        },
+        {
+          "edgeId": "e43",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s29",
+      "boundary": [
+        {
+          "edgeId": "e33",
+          "reversed": true
+        },
+        {
+          "edgeId": "e50",
+          "reversed": false
+        },
+        {
+          "edgeId": "e51",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s30",
+      "boundary": [
+        {
+          "edgeId": "e51",
+          "reversed": true
+        },
+        {
+          "edgeId": "e52",
+          "reversed": false
+        },
+        {
+          "edgeId": "e47",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s31",
+      "boundary": [
+        {
+          "edgeId": "e36",
+          "reversed": true
+        },
+        {
+          "edgeId": "e53",
+          "reversed": false
+        },
+        {
+          "edgeId": "e54",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s32",
+      "boundary": [
+        {
+          "edgeId": "e54",
+          "reversed": true
+        },
+        {
+          "edgeId": "e55",
+          "reversed": false
+        },
+        {
+          "edgeId": "e50",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s33",
+      "boundary": [
+        {
+          "edgeId": "e39",
+          "reversed": true
+        },
+        {
+          "edgeId": "e56",
+          "reversed": false
+        },
+        {
+          "edgeId": "e57",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s34",
+      "boundary": [
+        {
+          "edgeId": "e57",
+          "reversed": true
+        },
+        {
+          "edgeId": "e58",
+          "reversed": false
+        },
+        {
+          "edgeId": "e53",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s35",
+      "boundary": [
+        {
+          "edgeId": "e41",
+          "reversed": true
+        },
+        {
+          "edgeId": "e46",
+          "reversed": true
+        },
+        {
+          "edgeId": "e59",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s36",
+      "boundary": [
+        {
+          "edgeId": "e59",
+          "reversed": true
+        },
+        {
+          "edgeId": "e60",
+          "reversed": false
+        },
+        {
+          "edgeId": "e56",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s37",
+      "boundary": [
+        {
+          "edgeId": "e61",
+          "reversed": false
+        },
+        {
+          "edgeId": "e62",
+          "reversed": false
+        },
+        {
+          "edgeId": "e63",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s38",
+      "boundary": [
+        {
+          "edgeId": "e63",
+          "reversed": true
+        },
+        {
+          "edgeId": "e64",
+          "reversed": false
+        },
+        {
+          "edgeId": "e45",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s39",
+      "boundary": [
+        {
+          "edgeId": "e65",
+          "reversed": false
+        },
+        {
+          "edgeId": "e66",
+          "reversed": false
+        },
+        {
+          "edgeId": "e67",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s40",
+      "boundary": [
+        {
+          "edgeId": "e67",
+          "reversed": true
+        },
+        {
+          "edgeId": "e61",
+          "reversed": true
+        },
+        {
+          "edgeId": "e49",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s41",
+      "boundary": [
+        {
+          "edgeId": "e68",
+          "reversed": false
+        },
+        {
+          "edgeId": "e69",
+          "reversed": false
+        },
+        {
+          "edgeId": "e70",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s42",
+      "boundary": [
+        {
+          "edgeId": "e70",
+          "reversed": true
+        },
+        {
+          "edgeId": "e65",
+          "reversed": true
+        },
+        {
+          "edgeId": "e52",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s43",
+      "boundary": [
+        {
+          "edgeId": "e71",
+          "reversed": false
+        },
+        {
+          "edgeId": "e72",
+          "reversed": false
+        },
+        {
+          "edgeId": "e73",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s44",
+      "boundary": [
+        {
+          "edgeId": "e73",
+          "reversed": true
+        },
+        {
+          "edgeId": "e68",
+          "reversed": true
+        },
+        {
+          "edgeId": "e55",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s45",
+      "boundary": [
+        {
+          "edgeId": "e74",
+          "reversed": false
+        },
+        {
+          "edgeId": "e75",
+          "reversed": false
+        },
+        {
+          "edgeId": "e76",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s46",
+      "boundary": [
+        {
+          "edgeId": "e76",
+          "reversed": true
+        },
+        {
+          "edgeId": "e71",
+          "reversed": true
+        },
+        {
+          "edgeId": "e58",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s47",
+      "boundary": [
+        {
+          "edgeId": "e64",
+          "reversed": true
+        },
+        {
+          "edgeId": "e77",
+          "reversed": false
+        },
+        {
+          "edgeId": "e78",
+          "reversed": false
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s48",
+      "boundary": [
+        {
+          "edgeId": "e78",
+          "reversed": true
+        },
+        {
+          "edgeId": "e74",
+          "reversed": true
+        },
+        {
+          "edgeId": "e60",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s49",
+      "boundary": [
+        {
+          "edgeId": "e18",
+          "reversed": true
+        },
+        {
+          "edgeId": "e14",
+          "reversed": true
+        },
+        {
+          "edgeId": "e10",
+          "reversed": true
+        },
+        {
+          "edgeId": "e6",
+          "reversed": true
+        },
+        {
+          "edgeId": "e1",
+          "reversed": true
+        },
+        {
+          "edgeId": "e22",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    },
+    {
+      "id": "s50",
+      "boundary": [
+        {
+          "edgeId": "e62",
+          "reversed": true
+        },
+        {
+          "edgeId": "e66",
+          "reversed": true
+        },
+        {
+          "edgeId": "e69",
+          "reversed": true
+        },
+        {
+          "edgeId": "e72",
+          "reversed": true
+        },
+        {
+          "edgeId": "e75",
+          "reversed": true
+        },
+        {
+          "edgeId": "e77",
+          "reversed": true
+        }
+      ],
+      "shape": {
+        "mode": "flat",
+        "bulgeMeters": 0
+      },
+      "topology": "radial",
+      "normalFlipped": false
+    }
+  ],
+  "componentRefinement": {
+    "s1": 0
+  },
+  "nextIds": {
+    "vertex": 31,
+    "edge": 79,
+    "surface": 51
+  }
+}
