@@ -7,7 +7,7 @@ import { edgeCurve } from '../core/graph.ts';
 import type { ConstructionGraph, EntityRef, Handle, Id, MoveTarget, Vec3 } from '../core/model.ts';
 
 export interface FrameworkPaint {
-  selection: EntityRef | null;
+  selection: ReadonlyMap<Id, EntityRef>;
   hover: EntityRef | null;
   snapIds: ReadonlySet<Id>;
   draftPoints: readonly Vec3[];
@@ -64,7 +64,7 @@ export function createWire() {
     linewidth: 2, color: snapColor, depthTest: false, depthWrite: false,
   }));
   const dots = new Points(new BufferGeometry(), new PointsMaterial({
-    size: 11, sizeAttenuation: false, vertexColors: true, map: markerTexture(),
+    size: 6, sizeAttenuation: false, vertexColors: true, map: markerTexture(),
     transparent: true, alphaTest: 0.3, depthTest: false, depthWrite: false,
   }));
   const guides = new LineSegments2(new LineSegmentsGeometry(), new LineMaterial({
@@ -86,7 +86,7 @@ export function createWire() {
     const boundaryColor = new Color(paint.contourColor);
     const colorOf = (kind: EntityRef['kind'], id: Id, normal: Color) => {
       if (kind === 'edge' && paint.contour.has(id)) return boundaryColor;
-      if (paint.selection?.kind === kind && paint.selection.id === id) return selectedColor;
+      if (paint.selection.has(id)) return selectedColor;
       if (paint.hover?.kind === kind && paint.hover.id === id) return hoverColor;
       return normal;
     };
@@ -103,7 +103,7 @@ export function createWire() {
         if (moving?.target.kind === 'handle' && moving.target.id === edge.id) {
           points = [points[0], moving.target.handle === 'start' ? moving.position : points[1], moving.target.handle === 'end' ? moving.position : points[2], points[3]];
         }
-        if (paint.selection?.id === edge.id) {
+        if (paint.selection.size === 1 && paint.selection.has(edge.id)) {
           handlePositions = [points[1], points[2]];
           guidePositions = [...points[0], ...points[1], ...points[3], ...points[2]];
         }

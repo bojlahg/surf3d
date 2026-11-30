@@ -2,7 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { createFly } from '../src/view/fly.ts';
+import { insideRectangle, screenRectangle } from '../src/view/picking.ts';
 import { views } from '../src/view/views.ts';
+
+test('selection rectangles normalize reverse drags and clip at viewport borders', () => {
+  const start = { x: 135, y: 70 }, end = { x: -10, y: 25 };
+  const rect = screenRectangle(start, end, 100, 90);
+  assert.deepEqual(rect, { left: 0, top: 25, right: 100, bottom: 70 });
+  assert.deepEqual(screenRectangle(end, start, 100, 90), rect);
+  assert.equal(insideRectangle({ x: 100, y: 70 }, rect), true);
+  assert.equal(insideRectangle({ x: 101, y: 70 }, rect), false);
+  assert.equal(insideRectangle(null, rect), false);
+});
 
 test('keyboard movement works before mouse look and keeps the orbit target aligned', () => {
   class Control extends EventTarget {

@@ -196,6 +196,8 @@ The active Perspective viewport in either workspace accepts flight movement keys
 
 ## 5. Framework creation and editing
 
+In `Select`, left-drag a screen rectangle to replace the selection. `Shift` adds entities and `Ctrl` (`Cmd` on macOS) removes entities. These modifiers also apply to clicks. Keys `1`, `2`, and `3` filter vertices, edges, and surfaces. With no filter, the rectangle targets vertices when the framework is displayed and surfaces otherwise. It uses projected containment in the starting viewport, including across depth. `Esc` cancels an unfinished rectangle.
+
 ### 5.1 Vertices
 
 - `Add Vertex`: click in a Standard orthographic pane, click on the active plane in Workplane Sketch, or enter coordinates.

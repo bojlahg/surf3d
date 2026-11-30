@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import type { ConstructionGraph, Id, MoveTarget, Vec3 } from '../core/model.ts';
+import type { ConstructionGraph, EntityRef, Id, MoveTarget, Vec3 } from '../core/model.ts';
 import { chooseWorkplane, workplaneAxis } from '../tools/plane-snap.ts';
 import type { ScreenPoint, Workplane } from '../tools/plane-snap.ts';
 import { createWorkplaneGrid } from './workplane.ts';
@@ -278,9 +278,9 @@ export function createViewport(container: HTMLElement) {
       return first && last ? [first, last] : null;
     },
     paint(graph: ConstructionGraph, state: FrameworkPaint) { wire.update(graph, state); },
-    paintSurfaces(state: SurfacePaint, showFramework: boolean) {
+    paintSurfaces(state: SurfacePaint, showFramework: boolean, selection: ReadonlyMap<Id, EntityRef>) {
       wire.group.visible = showFramework;
-      surfaces.update(state);
+      surfaces.update(state, selection);
     },
     showMoveHandle(target: MoveTarget | null, position?: Vec3, plane?: MovePlane) {
       moveTarget = target;

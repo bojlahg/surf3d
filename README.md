@@ -30,6 +30,8 @@ Press `Tab` in a viewport to switch between **Standard** and **Workplane Sketch*
 
 With Perspective active in either workspace, move horizontally with `W/A/S/D`. Use `Q` to descend and `E` to ascend along world Y. Click **Fly** for mouse look. If the browser blocks pointer lock, drag in the viewport to look around. Press `Esc` to exit Fly.
 
+In **Select**, drag a rectangle with the left mouse button to replace the selection. Hold `Shift` to add or `Ctrl` (`Cmd` on macOS) to remove. The modifiers also work when clicking. The default box selects vertices when the framework is displayed and surfaces otherwise. Press `1`, `2`, or `3` to target vertices, edges, or surfaces. The box includes enabled entities whose screen projections fit entirely inside it, including those behind other geometry. Press `Esc` to cancel an unfinished box.
+
 Use **Vertex** to place a point or enter exact coordinates in the Inspector. **Line** takes two viewport clicks. **Connect** joins two existing vertices selected in the viewport or Outline. Select a vertex to edit its coordinates, or use **Move** to drag it by its axes. Select a straight edge to set its length while keeping its start fixed. **Undo** and **Redo** operate on the framework and preserve the current workplane.
 
 Use **Bézier** to place two endpoints. Select a blue handle in the viewport or in the Inspector. Drag its axis gizmo or enter exact coordinates to change the curve. The Inspector reports an approximate length. The path keeps its shared endpoint IDs when you edit a handle.

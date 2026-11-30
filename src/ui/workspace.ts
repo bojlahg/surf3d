@@ -10,7 +10,8 @@ import {
   intersectWorkplane, onPlaneVertices, pickVertex, snapToGrid, wheelTicks, workplaneAxis,
 } from '../tools/plane-snap.ts';
 import type { ScreenPoint } from '../tools/plane-snap.ts';
-import { pickEdge } from '../view/picking.ts';
+import { insideRectangle, pickEdge, screenRectangle } from '../view/picking.ts';
+import type { ScreenRectangle } from '../view/picking.ts';
 import type { createViewport, PlaneMode } from '../view/viewport.ts';
 import { views } from '../view/views.ts';
 import type { View } from '../view/views.ts';
@@ -19,15 +20,18 @@ import { createProjectActions } from './project.ts';
 import { setupSidePanels } from './panels.ts';
 
 type Tool = 'select' | 'vertex' | 'line' | 'bezier' | 'move' | 'connect';
+type SelectionMode = 'replace' | 'add' | 'subtract';
 type Viewport = NonNullable<ReturnType<typeof createViewport>>;
 interface Proposal { endpoint: Endpoint; position: Vec3; source: string }
 interface Pane { container: HTMLElement; viewport: Viewport; dimension: HTMLOutputElement }
+interface Press { point: ScreenPoint; id: number; canBox: boolean; dragged: boolean }
 
+const dragThreshold = 4;
 const unitScale: Record<Unit, number> = { m: 1, cm: 100, mm: 1000 };
 const numberFormat = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 8 });
 const offsetFormat = new Intl.NumberFormat('en-US', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 8 });
 const defaultStatus: Record<Tool, string> = {
-  select: 'Select a vertex, edge, or surface. Shift-click edges to build a contour.',
+  select: 'Click or drag to select. Shift adds, Ctrl subtracts. Press 1, 2, or 3 to filter.',
   vertex: 'Click to place a vertex or enter coordinates.',
   line: 'Pick the start of a line.',
   bezier: 'Pick the start of a Bézier edge.',
@@ -54,6 +58,10 @@ function coordinateInputs(form: HTMLFormElement): [HTMLInputElement, HTMLInputEl
 
 function samePoint(a: Vec3, b: Vec3): boolean {
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+}
+
+function selectionMode(event: MouseEvent): SelectionMode {
+  return event.ctrlKey || event.metaKey ? 'subtract' : event.shiftKey ? 'add' : 'replace';
 }
 
 export function createWorkspace(standard: Pane[], sketch: Pane) {
@@ -97,17 +105,22 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   let filter: EntityRef['kind'] | 'all' = 'all';
   let unit: Unit = 'm';
   let gridStep = 0.1;
+  let selection: ReadonlyMap<Id, EntityRef> = new Map();
   let selected: EntityRef | null = null;
   let contour: Id[] = [];
   let start: Endpoint | null = null;
   let moving: { target: MoveTarget; position: Vec3 } | null = null;
   let activeHandle: Handle | null = null;
   let pointer: ScreenPoint | null = null;
-  let down: (ScreenPoint & { id: number }) | null = null;
+  let down: Press | null = null;
+  const marquee = document.createElement('div');
+  marquee.className = 'selection-marquee';
+  marquee.setAttribute('aria-hidden', 'true');
+  marquee.hidden = true;
   let wheelRemainder = 0;
   let wheelPlane = view.plane;
   let snapCache: { graph: ConstructionGraph; key: string; vertices: Vertex[]; ids: Set<Id> } | undefined;
-  const frames = new Map<Pane, { graph: ConstructionGraph; surfaces: ReadonlyMap<Id, SurfaceMesh>; key: string }>();
+  const frames = new Map<Pane, { graph: ConstructionGraph; surfaces: ReadonlyMap<Id, SurfaceMesh>; selection: typeof selection; key: string }>();
   const hiddenEdges = new Set<Id>();
   const hiddenSurfaces = new Set<Id>();
   let visibilityRevision = 0;
@@ -131,12 +144,21 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     status.classList.toggle('error', error);
   }
 
+  function storeSelection(next: ReadonlyMap<Id, EntityRef>) {
+    selection = next;
+    const single = next.size === 1 ? next.values().next().value ?? null : null;
+    if (single?.id !== selected?.id) activeHandle = null;
+    selected = single;
+    const edges = [...next.values()].filter(entity => entity.kind === 'edge');
+    const nextContour = edges.length === next.size ? edges.map(edge => edge.id) : [];
+    if (nextContour.length !== contour.length || nextContour.some((id, i) => contour[i] !== id)) contour = nextContour;
+  }
+
   function validSelection() {
     const graph = model.graph;
-    if (selected && !(selected.kind === 'vertex' ? graph.vertices : selected.kind === 'edge' ? graph.edges : graph.surfaces).has(selected.id)) {
-      selected = null;
-      activeHandle = null;
-    }
+    const exists = ({ kind, id }: EntityRef) => (kind === 'vertex' ? graph.vertices : kind === 'edge' ? graph.edges : graph.surfaces).has(id);
+    if ([...selection.values()].every(exists)) return;
+    storeSelection(new Map([...selection].filter(([, entity]) => exists(entity))));
   }
 
   function listItem(entity: EntityRef, detail: string) {
@@ -145,7 +167,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     button.type = 'button';
     button.dataset.id = entity.id;
     button.dataset.kind = entity.kind;
-    button.setAttribute('aria-pressed', String(selected?.id === entity.id));
+    button.setAttribute('aria-pressed', String(selection.has(entity.id)));
     button.append(title(entity));
     const info = document.createElement('span');
     info.textContent = detail;
@@ -188,7 +210,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     surfaceList.replaceChildren(...Array.from(graph.surfaces.values(), entity => listItem({ kind: 'surface', id: entity.id }, shapeLabel[entity.shape])));
     get('vertex-section').hidden = !vertex;
     get('edge-section').hidden = !edge;
-    get('no-selection').hidden = Boolean(selected) || tool === 'vertex';
+    const selectionSummary = get('no-selection');
+    selectionSummary.hidden = Boolean(selected) || tool === 'vertex';
+    selectionSummary.textContent = selection.size ? `${selection.size} selected` : 'No selection';
     get('delete-entity').hidden = !selected;
     addForm.hidden = tool !== 'vertex';
     undoButton.disabled = !model.canUndo;
@@ -256,28 +280,27 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     }
   }
 
-  function select(entity: EntityRef | null) {
-    activeHandle = null;
-    selected = entity;
-    contour = entity?.kind === 'edge' ? [entity.id] : [];
+  function updateSelection(entities: readonly EntityRef[], mode: SelectionMode) {
+    const next = mode === 'replace' ? new Map<Id, EntityRef>() : new Map(selection);
+    for (const entity of entities) {
+      if (mode === 'subtract') next.delete(entity.id);
+      else next.set(entity.id, entity);
+    }
+    if (mode !== 'replace' && next.size === selection.size) return;
+    if (mode === 'replace') activeHandle = null;
+    storeSelection(next);
     refreshPanels();
-    notify(entity ? title(entity) : defaultStatus[tool]);
+    notify(selected ? title(selected) : selection.size ? `${selection.size} selected.` : defaultStatus[tool]);
   }
 
-  function extendContour(id: Id) {
-    activeHandle = null;
-    contour = contour.includes(id) ? contour.filter(edge => edge !== id) : [...contour, id];
-    selected = contour.length ? { kind: 'edge', id: contour.at(-1)! } : null;
-    refreshPanels();
-    notify(`${contour.length} boundary edges selected.`);
+  function select(entity: EntityRef | null) {
+    updateSelection(entity ? [entity] : [], 'replace');
   }
 
   function apply(command: Command, message: string): boolean {
     try {
       const next = model.dispatch(command);
-      if (next?.id !== selected?.id) activeHandle = null;
-      selected = next;
-      contour = next?.kind === 'edge' ? [next.id] : [];
+      storeSelection(new Map(next ? [[next.id, next]] : []));
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), true);
       view.requestDraw();
@@ -290,6 +313,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   function switchTool(next: Tool, nextFilter: typeof filter = 'all') {
+    cancelPress();
     if (view.transforming) view.cancelMove();
     tool = next;
     filter = nextFilter;
@@ -346,6 +370,26 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     return null;
   }
 
+  function pickInBox(rectangle: ScreenRectangle): EntityRef[] {
+    const graph = model.graph;
+    const showFramework = frameworkVisible();
+    const kind = filter === 'all' ? (showFramework ? 'vertex' : 'surface') : filter;
+    const enclosed = (position: Vec3) => insideRectangle(view.project(position), rectangle);
+    if (kind === 'vertex' && showFramework) {
+      return [...graph.vertices.values()].filter(vertex => enclosed(vertex.position)).map(({ id }) => ({ kind, id }));
+    }
+    if (kind === 'edge' && showFramework) {
+      return [...graph.edges.values()].filter(edge => !hiddenEdges.has(edge.id) && sampleCurve(edgeCurve(graph, edge)).every(enclosed))
+        .map(({ id }) => ({ kind, id }));
+    }
+    if (kind === 'surface') {
+      const { meshes, mode, previewId } = surfaceEditor.paint(null);
+      if (mode !== 'wire') return [...graph.surfaces.keys()].filter(id => id !== previewId && !hiddenSurfaces.has(id) && meshes.get(id)?.vertices.every(enclosed))
+        .map(id => ({ kind, id }));
+    }
+    return [];
+  }
+
   function bezierControls(startPoint: Vec3, endPoint: Vec3): [Vec3, Vec3] {
     const plane = drawingPlane()!;
     const axis = workplaneAxis[plane];
@@ -385,7 +429,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     }
 
     const cursor = active && !camera.flying ? pointer : null;
-    const hover = cursor && !drawing() && !moving ? pick(cursor) : null;
+    const hover = cursor && !drawing() && !moving && !down?.dragged ? pick(cursor) : null;
     const proposal = cursor && drawing() ? drawingProposal(cursor) : hover?.kind === 'vertex' && tool === 'connect' ? fromVertex(hover.id) : null;
     const pendingPosition = start && positionOf(start);
     const snap = active && pane === sketch && drawing() ? getSnapCandidates() : null;
@@ -400,15 +444,15 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
     const patches = surfaceEditor.paint(moving);
     const showFramework = frameworkVisible();
-    const key = JSON.stringify([selected?.id, hover?.id, snap?.key, draftPoints, draftPath, moving, activeHandle, visibilityRevision, showFramework,
-      contour, surfaceEditor.contourColor, patches.mode, patches.previewId, patches.activeGuide, patches.ribbons.length,
+    const key = JSON.stringify([hover?.id, snap?.key, draftPoints, draftPath, moving, activeHandle, visibilityRevision, showFramework,
+      surfaceEditor.contourColor, patches.mode, patches.previewId, patches.activeGuide, patches.ribbons.length,
       patches.guides.map(guide => [guide.surfaceId, guide.edgeId, guide.t])]);
     const frame = frames.get(target);
-    if (frame?.graph !== model.graph || frame.surfaces !== patches.meshes || frame.key !== key) {
-      camera.paint(model.graph, { selection: selected, hover, snapIds: snap?.ids ?? new Set(), draftPoints, draftPath, moving, activeHandle, hiddenEdges,
+    if (frame?.graph !== model.graph || frame.surfaces !== patches.meshes || frame.selection !== selection || frame.key !== key) {
+      camera.paint(model.graph, { selection, hover, snapIds: snap?.ids ?? new Set(), draftPoints, draftPath, moving, activeHandle, hiddenEdges,
         contour: new Set(contour.length > 1 ? contour : []), contourColor: surfaceEditor.contourColor });
-      camera.paintSurfaces(patches, showFramework);
-      frames.set(target, { graph: model.graph, surfaces: patches.meshes, key });
+      camera.paintSurfaces(patches, showFramework, selection);
+      frames.set(target, { graph: model.graph, surfaces: patches.meshes, selection, key });
     }
 
     const edge = selected?.kind === 'edge' ? model.graph.edges.get(selected.id) : undefined;
@@ -455,11 +499,12 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     return hit && hit.distance <= 10 ? hit.handle : null;
   }
 
-  function activate(point: ScreenPoint, extend = false) {
+  function activate(point: ScreenPoint, mode: SelectionMode = 'replace') {
     if (!drawing()) {
-      if (extend && tool === 'select') {
-        const hit = pick(point, true);
-        if (hit?.kind === 'edge') extendContour(hit.id);
+      if (mode !== 'replace' && tool === 'select') {
+        const boundary = filter === 'edge' || (filter === 'all' && contour.length > 0);
+        const hit = (boundary ? pick(point, true) : null) ?? pick(point);
+        if (hit) updateSelection([hit], mode);
         return;
       }
       if (tool === 'select') {
@@ -504,7 +549,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     if (view.transforming) view.cancelMove();
     if (!(redo ? model.redo() : model.undo())) return;
     start = null;
-    contour = [];
+    storeSelection(new Map(selected ? [[selected.id, selected]] : []));
     refreshPanels();
     notify(redo ? 'Edit redone.' : 'Edit undone.');
   }
@@ -520,10 +565,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   function resetWorkspace(projectUnits: Unit) {
     view.stopFly();
-    selected = null;
-    contour = [];
-    activeHandle = null;
-    moving = pointer = down = null;
+    storeSelection(new Map());
+    cancelPress();
+    moving = pointer = null;
     hiddenEdges.clear();
     hiddenSurfaces.clear();
     setUnit(projectUnits);
@@ -543,13 +587,45 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     return [x.valueAsNumber / scale, y.valueAsNumber / scale, z.valueAsNumber / scale];
   }
 
+  function cancelPress() {
+    if (!down) return;
+    down = null;
+    marquee.hidden = true;
+    view.setHeld(false);
+  }
+
+  function selectionRectangle(start: ScreenPoint, end: ScreenPoint) {
+    return screenRectangle(start, end, view.canvas.clientWidth, view.canvas.clientHeight);
+  }
+
+  function passedDragThreshold(start: ScreenPoint, end: ScreenPoint) {
+    return Math.hypot(end.x - start.x, end.y - start.y) > dragThreshold;
+  }
+
+  function frameSelection() {
+    if (!selection.size) {
+      view.frameOrigin();
+      return;
+    }
+    const graph = model.graph;
+    let meshes: ReadonlyMap<Id, SurfaceMesh> | undefined;
+    const positions = [...selection.values()].map(({ kind, id }) => {
+      if (kind === 'vertex') return vertexPosition(graph, id);
+      if (kind === 'edge') return evaluateCurve(edgeCurve(graph, graph.edges.get(id)!), 0.5);
+      meshes ??= surfaceEditor.paint(null).meshes;
+      return centroid(meshes.get(id)!.vertices);
+    });
+    view.framePoint(centroid(positions));
+  }
+
   function activatePane(next: Pane) {
     if (pane !== next) {
+      cancelPress();
       view.setNavigationActive(false);
       view.stopFly();
       view.cancelMove();
       view.setHeld(false);
-      pointer = down = null;
+      pointer = null;
       pane = next;
       view = next.viewport;
       if (next !== sketch) standardPane = next;
@@ -561,6 +637,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   function setWorkspace(focusPane = false) {
+    cancelPress();
     const sketchMode = workspaceMode.value === 'sketch';
     standardLayout.hidden = sketchMode;
     sketch.container.hidden = !sketchMode;
@@ -570,6 +647,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   function toggleMaximize(target: Pane) {
+    cancelPress();
     maximized = maximized === target ? null : target;
     standardLayout.classList.toggle('maximized', Boolean(maximized));
     for (const candidate of standard) {
@@ -599,12 +677,13 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   function setPaneView(target: Pane, kind: View) {
+    cancelPress();
     const camera = target.viewport;
     camera.cancelMove();
     camera.setView(kind, true);
     if (target === sketch) cameraSelect.value = kind;
     else camera.setPlaneMode(views[kind].plane ?? 'XZ');
-    pointer = down = null;
+    pointer = null;
     updatePaneTitle(target);
     activatePane(target);
   }
@@ -690,8 +769,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     if (!id) return;
     const kind = button.dataset.kind as EntityRef['kind'];
     if (tool === 'connect' && kind === 'vertex') queueLine({ kind, id });
-    else if (kind === 'edge' && (event as MouseEvent).shiftKey) extendContour(id);
-    else select({ kind, id });
+    else updateSelection([{ kind, id }], tool === 'select' ? selectionMode(event as MouseEvent) : 'replace');
   });
   addForm.addEventListener('submit', event => {
     event.preventDefault();
@@ -729,7 +807,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       if (camera.flying) return;
       pointer = camera.pointer(event);
       camera.setHeld(true);
-      if (event.button === 0 && !camera.transforming) down = { ...pointer, id: event.pointerId };
+      if (event.button !== 0 || !event.isPrimary || camera.transforming) return;
+      down = { point: pointer, id: event.pointerId, canBox: tool === 'select' && event.pointerType !== 'touch', dragged: false };
     });
     camera.canvas.addEventListener('pointermove', event => {
       if (target !== pane || camera.flying) return;
@@ -741,16 +820,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       pointer = null;
       camera.requestDraw();
     });
-    camera.canvas.addEventListener('pointerup', event => {
-      if (target === pane && !camera.flying && event.button === 0 && down?.id === event.pointerId) {
-        const point = camera.pointer(event);
-        if (Math.hypot(point.x - down.x, point.y - down.y) <= 4) activate(point, event.shiftKey);
-        down = null;
-      }
-      camera.setHeld(event.buttons !== 0);
-    });
+    camera.canvas.addEventListener('pointerup', event => camera.setHeld(event.buttons !== 0));
     camera.canvas.addEventListener('pointercancel', () => {
-      if (target === pane) down = pointer = null;
+      if (target === pane) pointer = null;
       camera.cancelMove();
       camera.setHeld(false);
     });
@@ -770,6 +842,37 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     }, { capture: true, passive: false });
   }
 
+  // A marquee belongs to the pane where the press began, even when the pointer leaves its canvas.
+  document.addEventListener('pointermove', event => {
+    if (!down?.canBox || down.id !== event.pointerId) return;
+    const point = view.pointer(event);
+    if (!down.dragged) {
+      if (!passedDragThreshold(down.point, point)) return;
+      down.dragged = true;
+      pane.container.append(marquee);
+      marquee.hidden = false;
+      view.requestDraw();
+    }
+    const { left, top, right, bottom } = selectionRectangle(down.point, point);
+    marquee.style.left = `${left}px`;
+    marquee.style.top = `${top}px`;
+    marquee.style.width = `${right - left}px`;
+    marquee.style.height = `${bottom - top}px`;
+  });
+  document.addEventListener('pointerup', event => {
+    if (view.flying || event.button !== 0 || down?.id !== event.pointerId) return;
+    const press = down;
+    const point = view.pointer(event);
+    const moved = passedDragThreshold(press.point, point);
+    const mode = selectionMode(event);
+    cancelPress();
+    if (press.canBox && (press.dragged || moved)) {
+      const box = selectionRectangle(press.point, point);
+      if (box.left < box.right && box.top < box.bottom) updateSelection(pickInBox(box), mode);
+    } else if (!moved && event.target === view.canvas) activate(point, mode);
+  });
+  document.addEventListener('pointercancel', event => { if (down?.id === event.pointerId) cancelPress(); });
+  window.addEventListener('blur', cancelPress);
   document.addEventListener('keydown', event => {
     const key = event.key.toLowerCase();
     const viewportFocus = event.target === pane.container || event.target === document.body || (view.flying && event.target === flyButton);
@@ -783,10 +886,14 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     }
     if (view.flying) return;
     if (key === 'escape') {
+      if (down?.canBox) {
+        cancelPress();
+        return;
+      }
       if (surfaceEditor.cancelPreview()) return;
       start = null;
       view.cancelMove();
-      if (contour.length > 1) select(null);
+      if (selection.size > 1) select(null);
       notify();
       view.requestDraw();
       return;
@@ -811,15 +918,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
         else if (event.target === pane.container && pointer && (drawing() || tool === 'connect')) activate(pointer);
         break;
       case 'home': event.preventDefault(); view.frameOrigin(); break;
-      case 'f': {
-        if (selected?.kind === 'vertex') view.framePoint(vertexPosition(model.graph, selected.id));
-        else if (selected?.kind === 'edge') {
-          view.framePoint(evaluateCurve(edgeCurve(model.graph, model.graph.edges.get(selected.id)!), 0.5));
-        } else if (selected?.kind === 'surface') {
-          view.framePoint(centroid(surfaceEditor.paint(null).meshes.get(selected.id)!.vertices));
-        } else view.frameOrigin();
-        break;
-      }
+      case 'f': frameSelection(); break;
     }
   });
 

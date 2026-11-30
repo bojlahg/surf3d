@@ -296,8 +296,7 @@ export function createSurfaceEditor(
     })) : [];
     const guides = showGuides.checked ? sides.flatMap(side => side.guides.map(guide => ({ ...guide, surfaceId: side.id, color: side.color }))) : [];
     const ribbons = showRibbon.checked ? sides.flatMap(side => ribbon(graph, side.id, side.color, side.guides)) : [];
-    return { meshes: collection, hidden, previewId: preview?.selection?.id ?? null, selectedId: selected?.kind === 'surface' ? selected.id : null,
-      mode, guides, ribbons, activeGuide };
+    return { meshes: collection, hidden, previewId: preview?.selection?.id ?? null, mode, guides, ribbons, activeGuide };
   }
 
   function cancelPreview() {

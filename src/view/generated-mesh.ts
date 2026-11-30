@@ -3,7 +3,7 @@ import {
   LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, PointsMaterial,
 } from 'three';
 import type { Intersection, Raycaster } from 'three';
-import type { Id, MoveTarget, Vec3 } from '../core/model.ts';
+import type { EntityRef, Id, MoveTarget, Vec3 } from '../core/model.ts';
 import type { SurfaceGuideView, SurfaceMesh } from '../core/surfaces.ts';
 import { createSurfaceGeometry } from './surface-geometry.ts';
 
@@ -13,7 +13,6 @@ export interface SurfacePaint {
   meshes: ReadonlyMap<Id, SurfaceMesh>;
   hidden: ReadonlySet<Id>;
   previewId: Id | null;
-  selectedId: Id | null;
   mode: DisplayMode;
   guides: ReadonlyArray<SurfaceGuideView & { surfaceId: Id; color: number }>;
   ribbons: ReadonlyArray<{ points: ReadonlyArray<readonly [Vec3, Vec3]>; color: number }>;
@@ -39,7 +38,7 @@ export function createSurfaceView() {
   group.add(patches, wire, guides, keyLight, new HemisphereLight(0xe1ecff, 0x8399ac, 1.15));
   let lastMeshes: ReadonlyMap<Id, SurfaceMesh> | undefined;
 
-  function update(paint: SurfacePaint) {
+  function update(paint: SurfacePaint, selection: ReadonlyMap<Id, EntityRef>) {
     if (lastMeshes !== paint.meshes) {
       for (const mesh of fills.values()) {
         mesh.geometry.dispose();
@@ -61,7 +60,7 @@ export function createSurfaceView() {
     for (const [id, mesh] of fills) {
       const preview = id === paint.previewId;
       mesh.visible = preview || (paint.mode !== 'wire' && !paint.hidden.has(id));
-      mesh.material.color.setHex(preview ? 0x62d4bf : id === paint.selectedId ? 0x688caa : 0x435869);
+      mesh.material.color.setHex(preview ? 0x62d4bf : selection.has(id) ? 0x688caa : 0x435869);
       mesh.material.transparent = preview;
       mesh.material.opacity = preview ? 0.55 : 1;
       mesh.material.depthWrite = !preview;
