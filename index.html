@@ -117,6 +117,7 @@
           <p id="contour-status" hidden></p>
           <section id="vertex-section" hidden>
             <h2 id="vertex-title"></h2>
+            <p id="vertex-surface-warning" class="error" hidden></p>
             <form id="vertex-form">
               <div class="xyz">
                 <label>X <input name="x" type="number" step="any" required /></label>
@@ -163,9 +164,23 @@
             <p id="surface-boundary" class="surface-boundary"></p>
             <form id="surface-form">
               <label for="surface-shape">Shape</label>
-              <select id="surface-shape"><option value="flat">Flat</option><option value="guided">Guided</option></select>
+              <select id="surface-shape">
+                <option value="flat">Flat</option><option value="guided">Guided</option>
+                <option value="convex">Convex</option><option value="concave">Concave</option>
+              </select>
+              <label for="surface-bulge" id="surface-bulge-label" hidden>Bulge (m)</label>
+              <input id="surface-bulge" type="number" min="0" step="any" value="0" hidden disabled />
+              <label for="surface-topology">Topology</label>
+              <select id="surface-topology">
+                <option value="grid">Grid</option><option value="radial">Radial</option><option value="minimal">Minimal</option>
+              </select>
+              <label for="surface-refinement">Refinement (shared)</label>
+              <select id="surface-refinement">
+                <option value="0">0 · Base</option><option value="1">1 · ×2</option><option value="2">2 · ×4</option>
+              </select>
               <label><input type="checkbox" id="surface-flip" /> Flip normal</label>
-              <output id="surface-quads"></output>
+              <output id="surface-quads" aria-live="polite"></output>
+              <p id="surface-warning" role="status" hidden></p>
               <p id="surface-error" class="error" role="status" hidden></p>
               <div class="tool-buttons">
                 <button type="submit" id="surface-apply">Apply</button>

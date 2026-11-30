@@ -1,7 +1,8 @@
 import { curveLength, evaluateCurve, interpolate, sampleCurve } from '../core/curves.ts';
 import { distance, edgeCurve, geometryEpsilon, vertexPosition } from '../core/graph.ts';
-import { dependentSurfaces } from '../core/surfaces.ts';
+import { dependentSurfaces, surfaceFanCount } from '../core/surfaces.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
+import { centroid } from '../core/surface-topology.ts';
 import type { ConstructionGraph, Endpoint, EntityRef, Handle, Id, MoveTarget, Vec3, Vertex } from '../core/model.ts';
 import { createDocument } from '../project/document.ts';
 import type { Command } from '../project/document.ts';
@@ -13,7 +14,7 @@ import { pickEdge } from '../view/picking.ts';
 import type { createViewport, PlaneMode } from '../view/viewport.ts';
 import { views } from '../view/views.ts';
 import type { View } from '../view/views.ts';
-import { createSurfaceEditor } from './surfaces.ts';
+import { createSurfaceEditor, shapeLabel } from './surfaces.ts';
 
 type Tool = 'select' | 'vertex' | 'line' | 'bezier' | 'move' | 'connect';
 type Unit = 'm' | 'cm' | 'mm';
@@ -156,7 +157,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     get('empty-scene').hidden = graph.vertices.size > 0;
     vertexList.replaceChildren(...Array.from(graph.vertices.values(), entity => listItem({ kind: 'vertex', id: entity.id }, entity.position.map(value => format(value * unitScale[unit])).join(', '))));
     edgeList.replaceChildren(...Array.from(graph.edges.values(), entity => listItem({ kind: 'edge', id: entity.id }, measure(lengthOf(entity.id)))));
-    surfaceList.replaceChildren(...Array.from(graph.surfaces.values(), entity => listItem({ kind: 'surface', id: entity.id }, entity.shape === 'flat' ? 'Flat' : 'Guided')));
+    surfaceList.replaceChildren(...Array.from(graph.surfaces.values(), entity => listItem({ kind: 'surface', id: entity.id }, shapeLabel[entity.shape])));
     get('vertex-section').hidden = !vertex;
     get('edge-section').hidden = !edge;
     get('no-selection').hidden = Boolean(selected) || tool === 'vertex';
@@ -173,6 +174,10 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
         if (candidate.startVertexId === vertex.id || candidate.endVertexId === vertex.id) degree++;
       }
       get<HTMLOutputElement>('vertex-degree').value = String(degree);
+      const fans = surfaceFanCount(graph, vertex.id);
+      const warning = get('vertex-surface-warning');
+      warning.textContent = fans > 1 ? `Non-manifold vertex · ${fans} disconnected surface fans` : '';
+      warning.hidden = fans <= 1;
       mergeForm.hidden = graph.vertices.size < 2;
       mergeTarget.replaceChildren(new Option('Choose a vertex', ''), ...Array.from(graph.vertices.keys())
         .filter(id => id !== vertex.id).map(id => new Option(title({ kind: 'vertex', id }), id)));
@@ -745,7 +750,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
         else if (selected?.kind === 'edge') {
           view.framePoint(evaluateCurve(edgeCurve(model.graph, model.graph.edges.get(selected.id)!), 0.5));
         } else if (selected?.kind === 'surface') {
-          view.framePoint(surfaceEditor.paint(null).meshes.get(selected.id)!.vertices[4]);
+          view.framePoint(centroid(surfaceEditor.paint(null).meshes.get(selected.id)!.vertices));
         } else view.frameOrigin();
         break;
       }

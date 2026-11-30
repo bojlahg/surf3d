@@ -14,7 +14,7 @@ npm run dev
 | Command | Purpose |
 | --- | --- |
 | `npm run typecheck` | Check the app with strict TypeScript settings. |
-| `npm test` | Run the construction graph, edit history, and workplane tests. |
+| `npm test` | Run the geometry, construction graph, edit history, and workplane tests. |
 | `npm run build` or `build-release.cmd` | Build the minified app in `dist/`. |
 | `npm run build:debug` or `build-debug.cmd` | Build readable JavaScript and source maps in `dist-debug/`. |
 | `run.cmd` or `run.cmd release` | Serve the release build on `127.0.0.1:4183` and open it in the browser. |
@@ -36,10 +36,18 @@ Use **Bézier** to place two endpoints. Select a blue handle in the viewport or 
 
 To verify the checkpoint, build a box with dimensions `2 × 1 × 0.5 m` from eight vertices and twelve edges. Inspect the frame from Front, Right, and Top. Draw a line between two workplane depths, verify that moving the active plane changes vertex snap eligibility, and undo the line while keeping the current workplane offset.
 
-## Four-sided surfaces
+## Surfaces
 
-Select one boundary edge and Shift-click the other three in any order. You can select edges in the viewport or in the Outline. The editor assembles the contour through shared vertices. Choose **Create Surface** to preview the four-quad Grid, pick **Flat** or **Guided**, and click **Apply**. Repeat for all six sides of a box to close the shell. Every edge then shows two adjacent surfaces in the Inspector.
+Select one boundary edge and Shift-click the rest in any order. You can select edges in the viewport or in the Outline. The editor assembles a closed contour of three to six edges through shared vertices. Choose **Create Surface**, set the topology and shape in the Inspector, and click **Apply**.
+
+- **Grid** uses a 2 × 2 Coons patch for four sides. Repeat for all six sides of a box to close the shell.
+- **Radial** uses one base quad per corner and displays the center pole's degree.
+- **Minimal** searches for a low-quad layout at the shared boundary samples. A straight triangle uses a three-quad fallback to avoid straight quad angles. Try **Radial** when the editor reports poor angles or crossings. For a Minimal layout with no interior samples, increase **Refinement** before adding bulge or editing a transverse direction.
+
+**Flat** requires coplanar curves and guides. **Guided** follows the curves and guides. **Convex** or **Concave** adds a **Bulge** in the current display units. **Flip normal** reverses the direction of the bulge. Shared edge samples and guide slopes at the boundary stay fixed as bulge changes.
+
+Set **Refinement** to 0, 1, or 2 for base, double, or quadruple resolution along each edge. Surfaces linked by a chain of shared edges use the same level, so both sides of a Bézier seam sample the same parameters. A patch joining groups of surfaces inherits the finer level unless you select another one. The change is applied to the whole group with one undo step.
 
 Select a surface or one of its boundary edges to show its direction handles. Select a handle in the viewport or choose its boundary edge and position in the Inspector. Use the gizmo or enter an offset, add a midpoint guide, or reset the edge's guides to Auto. Apply **Guided** to the surface to use directions that leave its plane. A shared edge keeps the same shape on both patches while each patch uses its own directions.
 
-Use **Display** to switch between the framework, surface fill, and quad overlay. **Guide preview** shows how the selected patch leaves its boundary. Undo and Redo restore surface settings and guides with the rest of the model history.
+Select a shared edge to see its two adjacent patches and both guide sets. Use **Display** to switch between the framework, surface fill, and quad overlay. **Guide preview** shows how a patch leaves its boundary. Undo and Redo restore surface settings and guides with the rest of the model history.

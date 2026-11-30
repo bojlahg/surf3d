@@ -1,6 +1,14 @@
 import { distance, edgePositions, validateGraph, vertexPosition } from '../core/graph.ts';
-import { buildSurface, dependentSurfaces, orderBoundary, validateSurfaces } from '../core/surfaces.ts';
-import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, Surface, SurfaceShape, Vec3, Vertex } from '../core/model.ts';
+import { buildSurface, defaultTopology, dependentSurfaces, orderBoundary, surfaceComponent, validateSurfaces } from '../core/surfaces.ts';
+import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, Refinement, Surface, SurfaceShape, SurfaceTopology, Vec3, Vertex } from '../core/model.ts';
+
+type SurfaceSettings = {
+  shape: SurfaceShape;
+  normalFlipped: boolean;
+  topology?: SurfaceTopology;
+  bulge?: number;
+  refinement?: Refinement;
+};
 
 export type Command =
   | { type: 'add-vertex'; position: Vec3 }
@@ -9,8 +17,8 @@ export type Command =
   | { type: 'edit-bezier-handle'; id: Id; handle: Handle; position: Vec3 }
   | { type: 'set-edge-length'; id: Id; length: number }
   | { type: 'merge-vertices'; sourceId: Id; targetId: Id }
-  | { type: 'create-surface'; edges: readonly Id[]; shape: SurfaceShape; normalFlipped: boolean }
-  | { type: 'update-surface'; id: Id; shape: SurfaceShape; normalFlipped: boolean }
+  | ({ type: 'create-surface'; edges: readonly Id[] } & SurfaceSettings)
+  | ({ type: 'update-surface'; id: Id } & SurfaceSettings)
   | { type: 'edit-guide'; id: Id; edgeId: Id; t: GuideT; offset: Vec3 }
   | { type: 'add-mid-guide' | 'reset-guide'; id: Id; edgeId: Id }
   | { type: 'delete'; entity: EntityRef; cascade?: boolean };
@@ -39,6 +47,15 @@ function resolveEndpoint(draft: DraftGraph, endpoint: Endpoint): Id {
 function controlOffset(draft: DraftGraph, id: Id, position: Vec3): Vec3 {
   const base = vertexPosition(draft, id);
   return [position[0] - base[0], position[1] - base[1], position[2] - base[2]];
+}
+
+function setComponentRefinement(draft: DraftGraph, id: Id, requested?: Refinement) {
+  const component = surfaceComponent(draft, id);
+  // A new patch joining components inherits the finest level unless the user chose one.
+  const level = requested ?? component.reduce<Refinement>((max, patch) => patch.refinement > max ? patch.refinement : max, 0);
+  for (const patch of component) {
+    if (patch.refinement !== level) draft.surfaces.set(patch.id, { ...patch, refinement: level });
+  }
 }
 
 function updateGuide(draft: DraftGraph, command: Extract<Command, { type: 'edit-guide' | 'add-mid-guide' | 'reset-guide' }>): EntityRef {
@@ -129,13 +146,21 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
     case 'create-surface': {
       const boundary = orderBoundary(draft, command.edges);
       const id = `s${draft.nextSurface++}`;
-      draft.surfaces.set(id, { id, boundary, shape: command.shape, topology: 'grid', normalFlipped: command.normalFlipped });
+      draft.surfaces.set(id, {
+        id, boundary, shape: command.shape, normalFlipped: command.normalFlipped,
+        topology: command.topology ?? defaultTopology(boundary.length), bulge: command.bulge ?? 0, refinement: 0,
+      });
+      setComponentRefinement(draft, id, command.refinement);
       return { kind: 'surface', id };
     }
     case 'update-surface': {
       const surface = draft.surfaces.get(command.id);
       if (!surface) throw new Error('The surface no longer exists.');
-      draft.surfaces.set(surface.id, { ...surface, shape: command.shape, normalFlipped: command.normalFlipped });
+      draft.surfaces.set(surface.id, {
+        ...surface, shape: command.shape, normalFlipped: command.normalFlipped,
+        topology: command.topology ?? surface.topology, bulge: command.bulge ?? surface.bulge,
+      });
+      if (command.refinement !== undefined) setComponentRefinement(draft, surface.id, command.refinement);
       return { kind: 'surface', id: surface.id };
     }
     case 'edit-guide':
@@ -174,7 +199,9 @@ export function createDocument() {
     const draft: DraftGraph = { vertices: new Map(graph.vertices), edges: new Map(graph.edges), surfaces: new Map(graph.surfaces), nextVertex, nextEdge, nextSurface };
     const selection = edit(draft, command);
     validateGraph(draft);
-    validateSurfaces(draft);
+    for (const [id, minimalPartition] of validateSurfaces(draft)) {
+      draft.surfaces.set(id, { ...draft.surfaces.get(id)!, minimalPartition });
+    }
     return { draft, selection };
   }
 

@@ -1,5 +1,6 @@
 export type Id = string;
 export type Vec3 = readonly [number, number, number];
+export type Quad = readonly [number, number, number, number];
 
 export interface Vertex {
   readonly id: Id;
@@ -28,13 +29,19 @@ export interface DirectedEdge {
   readonly surfaceGuide?: readonly GuideSample[];
 }
 
-export type SurfaceShape = 'flat' | 'guided';
+export type SurfaceShape = 'flat' | 'guided' | 'convex' | 'concave';
+export type SurfaceTopology = 'grid' | 'radial' | 'minimal';
+export type Refinement = 0 | 1 | 2;
 
 export interface Surface {
   readonly id: Id;
   readonly boundary: readonly DirectedEdge[];
   readonly shape: SurfaceShape;
-  readonly topology: 'grid';
+  readonly topology: SurfaceTopology;
+  readonly bulge: number;
+  readonly refinement: Refinement;
+  // Boundary sample indices. Null records the three-quad triangular fallback.
+  readonly minimalPartition?: readonly Quad[] | null;
   readonly normalFlipped: boolean;
 }
 

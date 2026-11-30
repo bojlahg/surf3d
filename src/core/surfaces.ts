@@ -1,7 +1,10 @@
 import { evaluateCurve, interpolate, sampleCurve } from './curves.ts';
 import type { CurvePoints } from './curves.ts';
 import { edgeCurve, geometryEpsilon } from './graph.ts';
-import type { ConstructionGraph, DirectedEdge, EntityRef, GuideT, Id, Surface, Vec3 } from './model.ts';
+import type { ConstructionGraph, DirectedEdge, EntityRef, GuideT, Id, Quad, Refinement, Surface, SurfaceTopology, Vec3 } from './model.ts';
+import { buildPatchMesh } from './surface-mesh.ts';
+import type { PatchSide } from './surface-mesh.ts';
+import { centroid, planeAxes } from './surface-topology.ts';
 import { add, cross, dot, magnitude, normalize, scale, sub } from './vector.ts';
 
 export interface SurfaceGuideView {
@@ -16,13 +19,16 @@ export interface SurfaceGuideView {
 
 export interface SurfaceMesh {
   vertices: readonly Vec3[];
-  quads: ReadonlyArray<readonly [number, number, number, number]>;
+  quads: readonly Quad[];
   guides: readonly SurfaceGuideView[];
   guideMidpoints: ReadonlyMap<Id, Vec3>;
+  boundarySamples: ReadonlyMap<Id, readonly Vec3[]>;
+  poleValence?: number;
+  warning?: string;
+  minimalPartition?: readonly Quad[] | null;
 }
 
 const parameters = [0, 0.5, 1] as const;
-const baseQuads = [[0, 1, 4, 3], [1, 2, 5, 4], [3, 4, 7, 6], [4, 5, 8, 7]] as const;
 const axisIndices = [0, 1, 2] as const;
 const zero: Vec3 = [0, 0, 0];
 
@@ -44,6 +50,46 @@ export function surfaceAdjacency(graph: ConstructionGraph) {
   return users;
 }
 
+export function surfaceComponent(graph: ConstructionGraph, id: Id): Surface[] {
+  const adjacency = surfaceAdjacency(graph);
+  const first = graph.surfaces.get(id);
+  if (!first) return [];
+  const component = new Map([[id, first]]);
+  const queue = [first];
+  for (const surface of queue) {
+    for (const { edgeId } of surface.boundary) {
+      for (const neighbor of adjacency.get(edgeId) ?? []) {
+        if (component.has(neighbor.id)) continue;
+        component.set(neighbor.id, neighbor);
+        queue.push(neighbor);
+      }
+    }
+  }
+  return queue;
+}
+
+export function surfaceFanCount(graph: ConstructionGraph, vertexId: Id): number {
+  const incident = new Map<Id, Id[]>();
+  for (const surface of graph.surfaces.values()) {
+    const edges = surface.boundary.filter(entry => edgeEnds(graph, entry).includes(vertexId));
+    for (const { edgeId } of edges) {
+      const neighbors = incident.get(edgeId) ?? [];
+      neighbors.push(surface.id);
+      incident.set(edgeId, neighbors);
+    }
+  }
+  const groups = new Map<Id, Set<Id>>();
+  for (const owners of incident.values()) {
+    const combined = new Set(owners.flatMap(id => [...(groups.get(id) ?? [id])]));
+    for (const id of combined) groups.set(id, combined);
+  }
+  return new Set(groups.values()).size;
+}
+
+export function defaultTopology(edgeCount: number): SurfaceTopology {
+  return edgeCount === 4 ? 'grid' : 'radial';
+}
+
 export function dependentSurfaces(graph: ConstructionGraph, entity: EntityRef): Surface[] {
   if (entity.kind === 'surface') return [];
   return [...graph.surfaces.values()].filter(surface => surface.boundary.some(entry => entity.kind === 'edge' ? entry.edgeId === entity.id : edgeEnds(graph, entry).includes(entity.id)));
@@ -54,7 +100,7 @@ function reverseBoundary(boundary: readonly DirectedEdge[]): DirectedEdge[] {
 }
 
 export function orderBoundary(graph: ConstructionGraph, edgeIds: readonly Id[]): DirectedEdge[] {
-  if (edgeIds.length !== 4) throw new Error(`Select four boundary edges for Grid (${edgeIds.length}/4 selected).`);
+  if (edgeIds.length < 3 || edgeIds.length > 6) throw new Error(`Select 3–6 boundary edges (${edgeIds.length} selected).`);
   if (new Set(edgeIds).size !== edgeIds.length) throw new Error('Each boundary edge can be used only once.');
   const adjacency = surfaceAdjacency(graph);
   for (const id of edgeIds) {
@@ -96,16 +142,22 @@ export function orderBoundary(graph: ConstructionGraph, edgeIds: readonly Id[]):
 }
 
 function validateCycle(graph: ConstructionGraph, boundary: readonly DirectedEdge[]) {
-  if (boundary.length !== 4 || new Set(boundary.map(entry => entry.edgeId)).size !== 4) {
-    throw new Error('A Grid surface needs four distinct boundary edges.');
+  if (boundary.length < 3 || boundary.length > 6 || new Set(boundary.map(entry => entry.edgeId)).size !== boundary.length) {
+    throw new Error('A surface needs 3–6 distinct boundary edges.');
   }
   const endpoints = boundary.map(entry => edgeEnds(graph, entry));
-  if (new Set(endpoints.map(([start]) => start)).size !== 4 || endpoints.some(([, end], i) => end !== endpoints[(i + 1) % 4][0])) {
-    throw new Error('The boundary must close through four distinct vertex IDs.');
+  if (new Set(endpoints.map(([start]) => start)).size !== boundary.length || endpoints.some(([, end], i) => end !== endpoints[(i + 1) % endpoints.length][0])) {
+    throw new Error('The boundary must close through distinct shared vertices.');
   }
 }
 
-interface EdgeSamples { curve: CurvePoints; points: readonly Vec3[]; samples: readonly Vec3[] }
+interface EdgeSamples {
+  curve: CurvePoints;
+  points: readonly Vec3[];
+  samples: readonly Vec3[];
+  at: (t: number) => Vec3;
+  subdivide: (refinement: Refinement) => readonly Vec3[];
+}
 
 export function sharedEdgeSamples(graph: ConstructionGraph) {
   const cache = new Map<Id, EdgeSamples>();
@@ -115,15 +167,30 @@ export function sharedEdgeSamples(graph: ConstructionGraph) {
       const edge = graph.edges.get(id);
       if (!edge) throw new Error(`Boundary edge ${id} no longer exists.`);
       const curve = edgeCurve(graph, edge);
-      result = { curve, points: parameters.map(t => evaluateCurve(curve, t)), samples: sampleCurve(curve) };
+      const positions = new Map<number, Vec3>();
+      const at = (t: number) => {
+        let point = positions.get(t);
+        if (!point) {
+          point = evaluateCurve(curve, t);
+          positions.set(t, point);
+        }
+        return point;
+      };
+      const levels = new Map<Refinement, readonly Vec3[]>();
+      const subdivide = (refinement: Refinement) => {
+        let points = levels.get(refinement);
+        if (!points) {
+          const segments = 2 << refinement;
+          points = Array.from({ length: segments + 1 }, (_, i) => at(i / segments));
+          levels.set(refinement, points);
+        }
+        return points;
+      };
+      result = { curve, points: subdivide(0), samples: sampleCurve(curve), at, subdivide };
       cache.set(id, result);
     }
     return result;
   };
-}
-
-function centroid(points: readonly Vec3[]): Vec3 {
-  return points.reduce((sum, point) => add(sum, scale(point, 1 / points.length)), zero);
 }
 
 function fitPlane(points: readonly Vec3[], winding: Vec3, span: number) {
@@ -164,8 +231,7 @@ function fitPlane(points: readonly Vec3[], winding: Vec3, span: number) {
 }
 
 function validateCrossings(points: readonly Vec3[], normal: Vec3, epsilon: number) {
-  const x = normalize(cross(Math.abs(normal[0]) > 0.9 ? [0, 1, 0] : [1, 0, 0], normal));
-  const y = cross(normal, x);
+  const [x, y] = planeAxes(normal);
   const center = centroid(points);
   const projected = points.map(point => {
     const relative = sub(point, center);
@@ -191,18 +257,28 @@ function validateCrossings(points: readonly Vec3[], normal: Vec3, epsilon: numbe
 
 export function buildSurface(graph: ConstructionGraph, surface: Surface, sampleEdge = sharedEdgeSamples(graph)): SurfaceMesh {
   validateCycle(graph, surface.boundary);
+  const { topology, refinement, shape } = surface;
+  if (!['grid', 'radial', 'minimal'].includes(topology)) throw new Error('Choose Grid, Radial, or Minimal topology.');
+  if (topology === 'grid' && surface.boundary.length !== 4) throw new Error('Grid requires four boundary edges. Choose Radial or Minimal.');
+  if (![0, 1, 2].includes(refinement)) throw new Error('Choose refinement level 0, 1, or 2.');
+  if (!['flat', 'guided', 'convex', 'concave'].includes(shape)) throw new Error('Choose a supported surface shape.');
+  if (!Number.isFinite(surface.bulge) || surface.bulge < 0) throw new Error('Enter a finite, nonnegative bulge height.');
+
   const epsilon = geometryEpsilon(graph);
+  const boundarySamples = new Map<Id, readonly Vec3[]>();
   const sides = surface.boundary.map(entry => {
     const edge = sampleEdge(entry.edgeId);
+    const points = edge.subdivide(refinement);
+    boundarySamples.set(entry.edgeId, points);
     return {
       entry,
-      at: (t: number) => evaluateCurve(edge.curve, entry.reversed ? 1 - t : t),
-      grid: entry.reversed ? [...edge.points].reverse() : edge.points,
       curve: edge.curve,
-      outline: (entry.reversed ? [...edge.samples].reverse() : edge.samples).slice(0, -1),
-    };
+      at: (t: number) => edge.at(entry.reversed ? 1 - t : t),
+      points: entry.reversed ? [...points].reverse() : points,
+      outline: entry.reversed ? [...edge.samples].reverse() : edge.samples,
+    } satisfies PatchSide & { entry: DirectedEdge; curve: CurvePoints };
   });
-  const outline = sides.flatMap(side => side.outline);
+  const outline = sides.flatMap(side => side.outline.slice(0, -1));
   const bounds = [...outline, ...sides.flatMap(side => side.curve.length === 4 ? [side.curve[1], side.curve[2]] : [])];
   const center = centroid(outline);
   const winding = outline.reduce((sum, point, i) => add(sum, cross(sub(point, center), sub(outline[(i + 1) % outline.length], center))), zero);
@@ -211,103 +287,132 @@ export function buildSurface(graph: ConstructionGraph, surface: Surface, sampleE
   if (!Number.isFinite(span) || !Number.isFinite(area) || area <= epsilon * span) throw new Error('The contour crosses itself or has no usable area.');
   const plane = fitPlane(bounds, winding, span);
   validateCrossings(outline, plane.normal, epsilon);
-  if (surface.shape === 'flat' && plane.deviation > epsilon) {
+  validateCrossings(sides.flatMap(side => [side.at(0), side.at(0.5)]), plane.normal, epsilon);
+  if (refinement > 0) validateCrossings(sides.flatMap(side => side.points.slice(0, -1)), plane.normal, epsilon);
+  if (shape === 'flat' && plane.deviation > epsilon) {
     throw new Error(`Flat requires a coplanar boundary. Maximum deviation ${plane.deviation.toPrecision(4)} m. Choose Guided.`);
   }
 
-  const [a, b, c, d] = sides.map(side => side.grid[0]);
-  function coons(u: number, v: number): Vec3 {
-    const blendU = interpolate(sides[3].at(1 - v), sides[1].at(v), u);
-    const blendV = interpolate(sides[0].at(u), sides[2].at(1 - u), v);
-    return sub(add(blendU, blendV), interpolate(interpolate(a, b, u), interpolate(d, c, u), v));
-  }
-
-  function tangent(i: number, t: number): Vec3 {
-    const step = 1e-4;
-    const direction = sub(sides[i].at(Math.min(1, t + step)), sides[i].at(Math.max(0, t - step)));
-    if (magnitude(direction) <= epsilon * step) throw new Error(`Boundary edge ${sides[i].entry.edgeId} has a degenerate tangent.`);
-    return normalize(direction);
-  }
-
-  function automatic(i: number, t: number, direction: Vec3): Vec3 {
-    const h = 1e-4;
-    const near = i === 0 ? coons(t, h) : i === 1 ? coons(1 - h, t) : i === 2 ? coons(1 - t, 1 - h) : coons(h, 1 - t);
-    const offset = scale(sub(near, sides[i].at(t)), 0.25 / h);
-    return sub(offset, scale(direction, dot(direction, offset)));
-  }
-
+  const patch = buildPatchMesh(sides, topology, refinement, outline, plane.normal, span, epsilon, surface.minimalPartition);
   const guides: SurfaceGuideView[] = [];
   const guideMidpoints = new Map<Id, Vec3>();
-  const corrections: Vec3[] = [];
-  const cornerNormals: Array<[Vec3 | null, Vec3 | null]> = [];
-  for (const [i, side] of sides.entries()) {
+
+  const profiles = sides.map((side, i) => {
     const profile = side.entry.surfaceGuide;
     if (profile && (profile.length < 2 || profile.length > 3 || profile.some(sample => !parameters.includes(sample.t)) ||
       new Set(profile.map(sample => sample.t)).size !== profile.length || !profile.some(sample => sample.t === 0) || !profile.some(sample => sample.t === 1))) {
       throw new Error(`Edge ${side.entry.edgeId} needs distinct start and end direction guides.`);
     }
+    function tangent(t: number): Vec3 {
+      const step = 1e-4;
+      const direction = sub(side.at(Math.min(1, t + step)), side.at(Math.max(0, t - step)));
+      if (magnitude(direction) <= epsilon * step) throw new Error(`Boundary edge ${side.entry.edgeId} has a degenerate tangent.`);
+      return normalize(direction);
+    }
     const normals: [Vec3 | null, Vec3 | null] = [null, null];
+    const deltas = new Map<GuideT, Vec3>();
     for (const t of parameters) {
       const sample = profile?.find(item => item.t === t);
       if (t === 0.5 && !sample) continue;
-      const direction = tangent(i, t);
-      const offset = sample?.offset ?? automatic(i, t, direction);
-      const transverse = magnitude(cross(direction, offset));
-      const base = side.grid[t * 2];
+      const direction = tangent(t);
+      const automatic = transverse(patch.automatic(i, t), direction);
+      const offset = sample?.offset ?? automatic;
+      const across = magnitude(cross(direction, offset));
+      const base = side.at(t);
       const position = add(base, offset);
-      if (!position.every(Number.isFinite) || !Number.isFinite(transverse) || transverse <= epsilon) throw new Error(`Edge ${side.entry.edgeId} needs a finite transverse guide direction.`);
-      if (surface.shape === 'flat' && Math.abs(dot(offset, plane.normal)) > epsilon) throw new Error(`Edge ${side.entry.edgeId} has a guide outside the Flat plane. Choose Guided.`);
-      if (sample && t !== 0.5) normals[t] = normalize(cross(direction, offset));
-      guides.push({ edgeId: side.entry.edgeId, t, base, offset, position, transverse, custom: !!sample });
+      if (!position.every(Number.isFinite) || !Number.isFinite(across) || across <= epsilon) {
+        throw new Error(`Edge ${side.entry.edgeId} needs a finite transverse guide direction.`);
+      }
+      if (shape === 'flat' && Math.abs(dot(offset, plane.normal)) > epsilon) {
+        throw new Error(`Edge ${side.entry.edgeId} has a guide outside the Flat plane. Choose Guided.`);
+      }
+      if (sample) {
+        if (t !== 0.5) normals[t] = normalize(cross(direction, offset));
+        const delta = sub(transverse(offset, direction), automatic);
+        deltas.set(t, delta);
+      }
+      guides.push({ edgeId: side.entry.edgeId, t, base, offset, position, transverse: across, custom: !!sample });
     }
-    cornerNormals.push(normals);
-    const direction = tangent(i, 0.5);
-    const defaultMidpoint = automatic(i, 0.5, direction);
-    if (!profile) {
-      guideMidpoints.set(side.entry.edgeId, defaultMidpoint);
-      continue;
+    const correction = (t: number) => {
+      if (!deltas.size) return zero;
+      const from = deltas.get(0)!, to = deltas.get(1)!;
+      const mid = deltas.get(0.5);
+      return mid ? t < 0.5 ? interpolate(from, mid, t * 2) : interpolate(mid, to, t * 2 - 1) : interpolate(from, to, t);
+    };
+    const middleTangent = tangent(0.5);
+    const automaticMidpoint = transverse(patch.automatic(i, 0.5), middleTangent);
+    const midpoint = profile?.find(sample => sample.t === 0.5)?.offset ?? add(automaticMidpoint, correction(0.5));
+    if (magnitude(transverse(midpoint, middleTangent)) <= epsilon) {
+      throw new Error(`Edge ${side.entry.edgeId} has conflicting guide directions at its midpoint.`);
     }
-    const from = profile.find(sample => sample.t === 0)!.offset;
-    const to = profile.find(sample => sample.t === 1)!.offset;
-    const desired = profile.find(sample => sample.t === 0.5)?.offset ?? interpolate(from, to, 0.5);
-    guideMidpoints.set(side.entry.edgeId, desired);
-    const transverse = sub(desired, scale(direction, dot(desired, direction)));
-    if (magnitude(transverse) <= epsilon) throw new Error(`Edge ${side.entry.edgeId} has conflicting guide directions at its midpoint.`);
-    // At the sole interior sample, the Hermite inward weight is 1/8 and the along-edge taper is 1.
-    // Guides display one quarter of the derivative length, yielding a net scale of 1/2.
-    corrections.push(scale(sub(transverse, defaultMidpoint), 0.5));
-  }
-  for (let i = 0; i < 4; i++) {
-    const end = cornerNormals[i][1], start = cornerNormals[(i + 1) % 4][0];
+    guideMidpoints.set(side.entry.edgeId, midpoint);
+    return { correction, normals, edited: [...deltas.values()].some(delta => magnitude(delta) > epsilon) };
+  });
+  for (const [i, profile] of profiles.entries()) {
+    const next = (i + 1) % sides.length;
+    const end = profile.normals[1], start = profiles[next].normals[0];
     if (end && start && Math.abs(dot(end, start)) < Math.cos(Math.PI / 6)) {
-      throw new Error(`Direction guides conflict at the corner of ${sides[i].entry.edgeId} and ${sides[(i + 1) % 4].entry.edgeId}.`);
+      throw new Error(`Direction guides conflict at the corner of ${sides[i].entry.edgeId} and ${sides[next].entry.edgeId}.`);
     }
   }
 
-  const middle = corrections.reduce(add, coons(0.5, 0.5));
-  const vertices = [a, sides[0].grid[1], b, sides[3].grid[1], middle, sides[1].grid[1], d, sides[2].grid[1], c];
-  for (const [ia, ib, ic, id] of baseQuads) {
-    const start = vertices[ia];
-    const first = cross(sub(vertices[ib], start), sub(vertices[ic], start));
-    const second = cross(sub(vertices[ic], start), sub(vertices[id], start));
-    if (!(dot(first, plane.normal) > epsilon * span && dot(second, plane.normal) > epsilon * span)) {
-      throw new Error('A Grid face is inverted or degenerate. Adjust the contour or direction guides.');
+  const bulgeSign = (shape === 'convex' ? 1 : shape === 'concave' ? -1 : 0) * (surface.normalFlipped ? -1 : 1);
+  const bulge = surface.bulge * bulgeSign;
+  if (!patch.hasInterior && (profiles.some(profile => profile.edited) || bulge !== 0)) {
+    throw new Error('This Minimal layout needs interior samples for bulge or custom guides. Increase Refinement or choose Radial.');
+  }
+  const represented = new Set<number>();
+  const corrections = profiles.map(({ correction, edited }, side) => (t: number, weight: number) => {
+    if (!edited) return zero;
+    const offset = scale(correction(t), weight);
+    if (magnitude(offset) > epsilon) represented.add(side);
+    return offset;
+  });
+  const { vertices, quads } = patch.mesh(corrections, bulge);
+  if (profiles.some((profile, i) => profile.edited && !represented.has(i))) {
+    throw new Error('A custom direction guide has no effect at this density. Increase Refinement or try a different topology.');
+  }
+  if (vertices.some(point => point.some(value => !Number.isFinite(Math.fround(value))))) {
+    throw new Error('The generated surface exceeds the displayable coordinate range. Reduce the bulge or guide offsets.');
+  }
+  for (const [a, b, c, d] of quads) {
+    const start = vertices[a];
+    const first = cross(sub(vertices[b], start), sub(vertices[c], start));
+    const second = cross(sub(vertices[c], start), sub(vertices[d], start));
+    if (!Number.isFinite(magnitude(first)) || !Number.isFinite(magnitude(second)) ||
+        !(dot(first, plane.normal) > epsilon * span && dot(second, plane.normal) > epsilon * span)) {
+      throw new Error('A generated quad is inverted or degenerate. Adjust the contour, bulge, or direction guides.');
     }
   }
-  const quads = surface.normalFlipped ? baseQuads.map(([a, b, c, d]) => [a, d, c, b] as const) : baseQuads;
-  return { vertices, quads, guides, guideMidpoints };
+  return {
+    vertices, guides, guideMidpoints, boundarySamples,
+    quads: surface.normalFlipped ? quads.map(([a, b, c, d]) => [a, d, c, b]) : quads,
+    poleValence: patch.poleValence,
+    warning: patch.warning,
+    minimalPartition: patch.minimalPartition,
+  };
+}
+
+function transverse(offset: Vec3, tangent: Vec3): Vec3 {
+  return sub(offset, scale(tangent, dot(tangent, offset)));
 }
 
 export function validateSurfaces(graph: ConstructionGraph) {
   for (const [edgeId, surfaces] of surfaceAdjacency(graph)) {
     if (surfaces.length > 2) throw new Error(`Edge ${edgeId} already has two adjacent surfaces.`);
+    if (surfaces.length === 2 && surfaces[0].refinement !== surfaces[1].refinement) {
+      throw new Error(`Surfaces sharing edge ${edgeId} need matching refinement.`);
+    }
   }
   const signatures = new Set<string>();
+  const partitions = new Map<Id, readonly Quad[] | null | undefined>();
   const sampleEdge = sharedEdgeSamples(graph);
   for (const surface of graph.surfaces.values()) {
     const signature = JSON.stringify(surface.boundary.map(entry => entry.edgeId).sort());
     if (signatures.has(signature)) throw new Error('This contour already has a surface.');
     signatures.add(signature);
-    buildSurface(graph, surface, sampleEdge);
+    const mesh = buildSurface(graph, surface, sampleEdge);
+    if (mesh.minimalPartition !== surface.minimalPartition) partitions.set(surface.id, mesh.minimalPartition);
   }
+  return partitions;
 }

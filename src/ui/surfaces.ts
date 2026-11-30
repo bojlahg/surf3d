@@ -1,8 +1,8 @@
-import { buildSurface, sharedEdgeSamples, surfaceAdjacency } from '../core/surfaces.ts';
+import { buildSurface, defaultTopology, sharedEdgeSamples, surfaceAdjacency } from '../core/surfaces.ts';
 import type { SurfaceGuideView, SurfaceMesh } from '../core/surfaces.ts';
 import { edgeCurve } from '../core/graph.ts';
 import { evaluateCurve, interpolate } from '../core/curves.ts';
-import type { ConstructionGraph, EntityRef, GuideT, Id, MoveTarget, SurfaceShape, Vec3 } from '../core/model.ts';
+import type { ConstructionGraph, EntityRef, GuideT, Id, MoveTarget, Refinement, SurfaceShape, SurfaceTopology, Vec3 } from '../core/model.ts';
 import { add, scale, sub } from '../core/vector.ts';
 import type { Command, createDocument } from '../project/document.ts';
 import type { DisplayMode, SurfacePaint } from '../view/generated-mesh.ts';
@@ -14,6 +14,8 @@ type Drag = { target: MoveTarget; position: Vec3 };
 
 const guideLabel: Record<GuideT, string> = { 0: 'Start', 0.5: 'Midpoint', 1: 'End' };
 const surfaceColors = [0xee9bd9, 0xe9c16c];
+const topologyLabel: Record<SurfaceTopology, string> = { grid: 'Grid', radial: 'Radial', minimal: 'Minimal' };
+export const shapeLabel: Record<SurfaceShape, string> = { flat: 'Flat', guided: 'Guided', convex: 'Convex', concave: 'Concave' };
 
 function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 const name = (id: Id) => `${id.startsWith('s') ? 'Surface' : 'Edge'} ${id.slice(1)}`;
@@ -32,6 +34,11 @@ export function createSurfaceEditor(
   const apply = get<HTMLButtonElement>('surface-apply');
   const cancel = get<HTMLButtonElement>('surface-cancel');
   const shape = get<HTMLSelectElement>('surface-shape');
+  const topology = get<HTMLSelectElement>('surface-topology');
+  const gridOption = topology.querySelector<HTMLOptionElement>('option[value="grid"]')!;
+  const refinement = get<HTMLSelectElement>('surface-refinement');
+  const bulge = get<HTMLInputElement>('surface-bulge');
+  const bulgeLabel = get('surface-bulge-label');
   const flip = get<HTMLInputElement>('surface-flip');
   const guideForm = get<HTMLFormElement>('surface-guide-form');
   const guideEdge = get<HTMLSelectElement>('surface-guide-edge');
@@ -47,6 +54,8 @@ export function createSurfaceEditor(
   let activeGuide: GuideTarget | null = null;
   let creating = false;
   let contourError = '';
+  let suggested: { topology: SurfaceTopology; refinement: Refinement } | undefined;
+  let displayScale = unit().scale;
   let previewError = '';
   let preview: Preview | undefined;
   let draft: SurfaceCommand | null = null;
@@ -114,7 +123,18 @@ export function createSurfaceEditor(
     get('surface-title').textContent = creating ? 'Surface preview' : name(patch!.id);
     const entries = rendered?.boundary.map(entry => entry.edgeId) ?? patch?.boundary.map(entry => entry.edgeId) ?? contour;
     get('surface-boundary').textContent = entries.map(name).join(' → ');
-    get('surface-quads').textContent = previewError ? 'Grid' : 'Grid · 4 quads';
+    gridOption.disabled = entries.length !== 4;
+    const showBulge = shape.value === 'convex' || shape.value === 'concave';
+    bulgeLabel.textContent = `Bulge (${unit().name})`;
+    bulgeLabel.hidden = bulge.hidden = bulge.disabled = !showBulge;
+    const meshId = rendered?.id ?? patch?.id;
+    const mesh = meshId && !previewError ? meshMap(preview?.graph ?? model.graph).get(meshId) : undefined;
+    get('surface-quads').textContent = mesh
+      ? `${topologyLabel[topology.value as SurfaceTopology]} · ${mesh.quads.length} quads${mesh.poleValence ? ` · Pole degree ${mesh.poleValence}` : ''}`
+      : '';
+    const warning = get('surface-warning');
+    warning.textContent = mesh?.warning ?? '';
+    warning.hidden = !mesh?.warning;
     get('surface-error').textContent = previewError;
     get('surface-error').hidden = !previewError;
     apply.disabled = !preview;
@@ -128,15 +148,26 @@ export function createSurfaceEditor(
     draft = null;
     preview = undefined;
     previewError = '';
-    shape.value = surface()?.shape ?? 'flat';
-    flip.checked = surface()?.normalFlipped ?? false;
+    const patch = surface();
+    shape.value = patch?.shape ?? 'flat';
+    topology.value = patch?.topology ?? defaultTopology(contour.length);
+    refinement.value = String(patch?.refinement ?? 0);
+    bulge.value = String((patch?.bulge ?? 0) * displayScale);
+    flip.checked = patch?.normalFlipped ?? false;
   }
 
   function updateDraft() {
     const patch = surface();
-    const settings = { shape: shape.value as SurfaceShape, normalFlipped: flip.checked };
+    const mode = shape.value as SurfaceShape;
+    const settings = {
+      shape: mode, normalFlipped: flip.checked, topology: topology.value as SurfaceTopology,
+      refinement: Number(refinement.value) as Refinement,
+      bulge: mode === 'convex' || mode === 'concave' ? bulge.valueAsNumber / displayScale : patch?.bulge ?? 0,
+    };
+    const changed = patch && (patch.shape !== settings.shape || patch.normalFlipped !== settings.normalFlipped ||
+      patch.topology !== settings.topology || patch.refinement !== settings.refinement || patch.bulge !== settings.bulge);
     draft = creating ? { type: 'create-surface', edges: contour, ...settings } :
-      patch && (patch.shape !== settings.shape || patch.normalFlipped !== settings.normalFlipped) ? { type: 'update-surface', id: patch.id, ...settings } : null;
+      changed ? { type: 'update-surface', id: patch.id, ...settings } : null;
     preview = undefined;
     previewError = '';
     if (draft) {
@@ -153,13 +184,30 @@ export function createSurfaceEditor(
     if (selected?.id !== entity?.id) activeGuide = null;
     selected = entity;
     contour = edges;
+    const nextScale = unit().scale;
+    if (displayScale !== nextScale && Number.isFinite(bulge.valueAsNumber)) {
+      bulge.value = String(bulge.valueAsNumber / displayScale * nextScale);
+    }
+    displayScale = nextScale;
     if (changed) {
       revision = model.graph;
       clearDraft();
       contourError = '';
-      if (edges.length >= 4) {
-        try { model.preview({ type: 'create-surface', edges, shape: 'guided', normalFlipped: false }); }
-        catch (error) { contourError = textError(error); }
+      suggested = undefined;
+      if (edges.length > 6) contourError = `Select 3–6 boundary edges (${edges.length} selected).`;
+      else if (edges.length >= 3) {
+        const candidates: SurfaceTopology[] = edges.length === 4 ? ['grid', 'radial', 'minimal'] : ['radial', 'minimal'];
+        for (const topology of candidates) {
+          try {
+            const candidate = model.preview({ type: 'create-surface', edges, shape: 'guided', normalFlipped: false, topology });
+            const patch = candidate.graph.surfaces.get(candidate.selection!.id)!;
+            suggested = { topology, refinement: patch.refinement };
+            contourError = '';
+            break;
+          } catch (error) {
+            contourError ||= textError(error);
+          }
+        }
       }
     }
     const all = surfaceAdjacency(model.graph);
@@ -175,9 +223,9 @@ export function createSurfaceEditor(
       item.append(button);
       return item;
     }));
-    create.disabled = !!draft || edges.length !== 4 || !!contourError;
+    create.disabled = !!draft || !suggested;
     const status = get('contour-status');
-    status.textContent = contourError || (edges.length === 4 ? 'Closed contour ready for preview.' : `${edges.length}/4 boundary edges · Shift-click to extend`);
+    status.textContent = contourError || (suggested ? 'Closed contour ready for preview.' : `${edges.length} selected · Shift-click to select 3–6 boundary edges`);
     status.classList.toggle('error', Boolean(contourError));
     showPanel();
   }
@@ -253,13 +301,18 @@ export function createSurfaceEditor(
   }
 
   create.addEventListener('click', () => {
+    if (!suggested) return;
     creating = true;
     shape.value = 'flat';
+    topology.value = suggested.topology;
+    refinement.value = String(suggested.refinement);
+    bulge.value = '0';
     flip.checked = false;
     create.disabled = true;
     updateDraft();
   });
-  for (const control of [shape, flip]) control.addEventListener('change', updateDraft);
+  for (const control of [shape, topology, refinement, flip]) control.addEventListener('change', updateDraft);
+  bulge.addEventListener('input', updateDraft);
   cancel.addEventListener('click', cancelPreview);
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -301,6 +354,6 @@ export function createSurfaceEditor(
     refresh, paint, cancelPreview, focusGuide, locateGuide, editCommand,
     get previewId() { return preview?.selection?.id ?? null; },
     get target() { return showGuides.checked && display.value !== 'surface' && !draft && activeGuide?.id === selected?.id ? activeGuide : null; },
-    get contourColor() { return contourError ? 0xff7878 : contour.length === 4 ? 0x79e0a5 : 0x89c2ff; },
+    get contourColor() { return contourError ? 0xff7878 : suggested ? 0x79e0a5 : 0x89c2ff; },
   };
 }
