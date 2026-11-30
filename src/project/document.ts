@@ -1,5 +1,6 @@
 import { distance, edgePositions, validateGraph, vertexPosition } from '../core/graph.ts';
-import type { ConstructionGraph, Edge, Endpoint, EntityRef, Handle, Id, Vec3, Vertex } from '../core/model.ts';
+import { buildSurface, dependentSurfaces, orderBoundary, validateSurfaces } from '../core/surfaces.ts';
+import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, Surface, SurfaceShape, Vec3, Vertex } from '../core/model.ts';
 
 export type Command =
   | { type: 'add-vertex'; position: Vec3 }
@@ -8,13 +9,19 @@ export type Command =
   | { type: 'edit-bezier-handle'; id: Id; handle: Handle; position: Vec3 }
   | { type: 'set-edge-length'; id: Id; length: number }
   | { type: 'merge-vertices'; sourceId: Id; targetId: Id }
-  | { type: 'delete'; entity: EntityRef };
+  | { type: 'create-surface'; edges: readonly Id[]; shape: SurfaceShape; normalFlipped: boolean }
+  | { type: 'update-surface'; id: Id; shape: SurfaceShape; normalFlipped: boolean }
+  | { type: 'edit-guide'; id: Id; edgeId: Id; t: GuideT; offset: Vec3 }
+  | { type: 'add-mid-guide' | 'reset-guide'; id: Id; edgeId: Id }
+  | { type: 'delete'; entity: EntityRef; cascade?: boolean };
 
 interface DraftGraph {
   vertices: Map<Id, Vertex>;
   edges: Map<Id, Edge>;
+  surfaces: Map<Id, Surface>;
   nextVertex: number;
   nextEdge: number;
+  nextSurface: number;
 }
 
 function addVertex(draft: DraftGraph, position: Vec3): Id {
@@ -32,6 +39,29 @@ function resolveEndpoint(draft: DraftGraph, endpoint: Endpoint): Id {
 function controlOffset(draft: DraftGraph, id: Id, position: Vec3): Vec3 {
   const base = vertexPosition(draft, id);
   return [position[0] - base[0], position[1] - base[1], position[2] - base[2]];
+}
+
+function updateGuide(draft: DraftGraph, command: Extract<Command, { type: 'edit-guide' | 'add-mid-guide' | 'reset-guide' }>): EntityRef {
+  const surface = draft.surfaces.get(command.id);
+  const boundary = surface?.boundary.find(entry => entry.edgeId === command.edgeId);
+  if (!surface || !boundary) throw new Error('Select an existing surface boundary to edit its direction guides.');
+  let updated: DirectedEdge = { edgeId: boundary.edgeId, reversed: boundary.reversed };
+  if (command.type !== 'reset-guide') {
+    const mesh = buildSurface(draft, surface);
+    const guides = mesh.guides.filter(guide => guide.edgeId === command.edgeId);
+    const samples = guides.map(guide => ({ t: guide.t, offset: guide.offset }));
+    if (command.type === 'edit-guide') {
+      const sample = samples.find(sample => sample.t === command.t);
+      if (!sample) throw new Error('Add the midpoint guide before editing it.');
+      sample.offset = [...command.offset];
+    } else {
+      if (samples.some(sample => sample.t === 0.5)) throw new Error('This boundary already has a midpoint guide.');
+      samples.splice(1, 0, { t: 0.5, offset: mesh.guideMidpoints.get(command.edgeId)! });
+    }
+    updated = { ...updated, surfaceGuide: samples };
+  }
+  draft.surfaces.set(surface.id, { ...surface, boundary: surface.boundary.map(entry => entry === boundary ? updated : entry) });
+  return { kind: 'surface', id: surface.id };
 }
 
 function edit(draft: DraftGraph, command: Command): EntityRef | null {
@@ -96,9 +126,30 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
       draft.vertices.delete(command.sourceId);
       return { kind: 'vertex', id: command.targetId };
     }
+    case 'create-surface': {
+      const boundary = orderBoundary(draft, command.edges);
+      const id = `s${draft.nextSurface++}`;
+      draft.surfaces.set(id, { id, boundary, shape: command.shape, topology: 'grid', normalFlipped: command.normalFlipped });
+      return { kind: 'surface', id };
+    }
+    case 'update-surface': {
+      const surface = draft.surfaces.get(command.id);
+      if (!surface) throw new Error('The surface no longer exists.');
+      draft.surfaces.set(surface.id, { ...surface, shape: command.shape, normalFlipped: command.normalFlipped });
+      return { kind: 'surface', id: surface.id };
+    }
+    case 'edit-guide':
+    case 'add-mid-guide':
+    case 'reset-guide':
+      return updateGuide(draft, command);
     case 'delete': {
       const { kind, id } = command.entity;
-      if (kind === 'edge') {
+      const affected = dependentSurfaces(draft, command.entity);
+      if (affected.length && !command.cascade) throw new Error('Confirm deletion of the dependent surfaces.');
+      for (const surface of affected) draft.surfaces.delete(surface.id);
+      if (kind === 'surface') {
+        if (!draft.surfaces.delete(id)) throw new Error('The surface no longer exists.');
+      } else if (kind === 'edge') {
         if (!draft.edges.delete(id)) throw new Error('The edge no longer exists.');
       } else {
         if (!draft.vertices.delete(id)) throw new Error('The vertex no longer exists.');
@@ -112,26 +163,38 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
 }
 
 export function createDocument() {
-  let graph: ConstructionGraph = { vertices: new Map(), edges: new Map() };
+  let graph: ConstructionGraph = { vertices: new Map(), edges: new Map(), surfaces: new Map() };
   let nextVertex = 1;
   let nextEdge = 1;
+  let nextSurface = 1;
   const past: ConstructionGraph[] = [];
   const future: ConstructionGraph[] = [];
+
+  function prepare(command: Command) {
+    const draft: DraftGraph = { vertices: new Map(graph.vertices), edges: new Map(graph.edges), surfaces: new Map(graph.surfaces), nextVertex, nextEdge, nextSurface };
+    const selection = edit(draft, command);
+    validateGraph(draft);
+    validateSurfaces(draft);
+    return { draft, selection };
+  }
 
   return {
     get graph() { return graph; },
     get canUndo() { return past.length > 0; },
     get canRedo() { return future.length > 0; },
+    preview(command: Command) {
+      const { draft, selection } = prepare(command);
+      return { graph: { vertices: draft.vertices, edges: draft.edges, surfaces: draft.surfaces }, selection };
+    },
     dispatch(command: Command) {
-      const draft: DraftGraph = { vertices: new Map(graph.vertices), edges: new Map(graph.edges), nextVertex, nextEdge };
-      const selection = edit(draft, command);
-      validateGraph(draft);
+      const { draft, selection } = prepare(command);
 
       past.push(graph);
       future.length = 0;
-      graph = { vertices: draft.vertices, edges: draft.edges };
+      graph = { vertices: draft.vertices, edges: draft.edges, surfaces: draft.surfaces };
       nextVertex = draft.nextVertex;
       nextEdge = draft.nextEdge;
+      nextSurface = draft.nextSurface;
       return selection;
     },
     undo() {

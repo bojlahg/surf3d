@@ -35,3 +35,11 @@ Use **Vertex** to place a point or enter exact coordinates in the Inspector. **L
 Use **Bézier** to place two endpoints. Select a blue handle in the viewport or in the Inspector. Drag its axis gizmo or enter exact coordinates to change the curve. The Inspector reports an approximate length. The path keeps its shared endpoint IDs when you edit a handle.
 
 To verify the checkpoint, build a box with dimensions `2 × 1 × 0.5 m` from eight vertices and twelve edges. Inspect the frame from Front, Right, and Top. Draw a line between two workplane depths, verify that moving the active plane changes vertex snap eligibility, and undo the line while keeping the current workplane offset.
+
+## Four-sided surfaces
+
+Select the first boundary edge and Shift-click the next three in contour order. You can select edges in the viewport or in the Outline. Choose **Create Surface** to preview the four-quad Grid, pick **Flat** or **Guided**, and click **Apply**. Repeat for all six sides of a box to close the shell. Every edge then shows two adjacent surfaces in the Inspector.
+
+Select a surface or one of its boundary edges to show its direction handles. Select a handle in the viewport or choose its boundary edge and position in the Inspector. Use the gizmo or enter an offset, add a midpoint guide, or reset the edge's guides to Auto. Apply **Guided** to the surface to use directions that leave its plane. A shared edge keeps the same shape on both patches while each patch uses its own directions.
+
+Use **Display** to switch between the framework, surface fill, and quad overlay. **Guide preview** shows how the selected patch leaves its boundary. Undo and Redo restore surface settings and guides with the rest of the model history.

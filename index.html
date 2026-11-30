@@ -52,6 +52,7 @@
           <button type="button" data-tool="bezier" aria-pressed="false">Bézier</button>
           <button type="button" data-tool="move" aria-pressed="false" title="G">Move</button>
           <button type="button" data-tool="connect" aria-pressed="false">Connect</button>
+          <button type="button" id="create-surface" disabled>Create Surface</button>
         </nav>
         <div class="history" aria-label="History">
           <button type="button" id="undo" title="Ctrl+Z" disabled>Undo</button>
@@ -66,6 +67,12 @@
           <label><input type="checkbox" id="grid" checked /> Grid</label>
           <label><input type="checkbox" id="vertex-snap" checked /> Vertex snap</label>
           <label><input type="checkbox" id="grid-snap" checked /> Grid snap</label>
+          <label for="display-mode">Display</label>
+          <select id="display-mode">
+            <option value="overlay">Overlay</option><option value="surface">Surface</option><option value="wire">Wire</option>
+          </select>
+          <label><input type="checkbox" id="show-guides" checked /> Surface handles</label>
+          <label><input type="checkbox" id="show-guide-preview" /> Guide preview</label>
         </div>
       </div>
     </header>
@@ -77,6 +84,8 @@
           <ul id="vertex-list" class="entity-list"></ul>
           <h2>Edges <output id="edge-count">0</output></h2>
           <ul id="edge-list" class="entity-list"></ul>
+          <h2>Surfaces <output id="surface-count">0</output></h2>
+          <ul id="surface-list" class="entity-list"></ul>
           <p id="empty-scene">Empty scene</p>
         </div>
       </details>
@@ -105,6 +114,7 @@
         <summary>Inspector</summary>
         <div class="panel-body">
           <p id="no-selection">No selection</p>
+          <p id="contour-status" hidden></p>
           <section id="vertex-section" hidden>
             <h2 id="vertex-title"></h2>
             <form id="vertex-form">
@@ -145,7 +155,42 @@
                 <button type="submit">Apply handle</button>
               </form>
             </div>
-            <p>Adjacent surfaces <output>0/2</output></p>
+            <p>Adjacent surfaces <output id="edge-occupancy">0/2</output></p>
+            <ul id="edge-surfaces" class="entity-list"></ul>
+          </section>
+          <section id="surface-section" hidden>
+            <h2 id="surface-title"></h2>
+            <p id="surface-boundary" class="surface-boundary"></p>
+            <form id="surface-form">
+              <label for="surface-shape">Shape</label>
+              <select id="surface-shape"><option value="flat">Flat</option><option value="guided">Guided</option></select>
+              <label><input type="checkbox" id="surface-flip" /> Flip normal</label>
+              <output id="surface-quads"></output>
+              <p id="surface-error" class="error" role="status" hidden></p>
+              <div class="tool-buttons">
+                <button type="submit" id="surface-apply">Apply</button>
+                <button type="button" id="surface-cancel">Cancel</button>
+              </div>
+            </form>
+            <form id="surface-guide-form" hidden>
+              <h2>Surface direction</h2>
+              <label for="surface-guide-edge">Boundary edge</label>
+              <select id="surface-guide-edge"></select>
+              <label for="surface-guide-t">Handle</label>
+              <select id="surface-guide-t"></select>
+              <output id="surface-guide-state"></output>
+              <label class="surface-guide-units" for="surface-guide-x">Offset</label>
+              <div class="xyz">
+                <label>X <input id="surface-guide-x" name="x" type="number" step="any" required /></label>
+                <label>Y <input name="y" type="number" step="any" required /></label>
+                <label>Z <input name="z" type="number" step="any" required /></label>
+              </div>
+              <button type="submit">Apply direction</button>
+              <div class="tool-buttons">
+                <button type="button" id="surface-guide-add">Add Mid Guide</button>
+                <button type="button" id="surface-guide-reset">Reset to Auto</button>
+              </div>
+            </form>
           </section>
           <button id="delete-entity" type="button" title="Delete" hidden>Delete selection</button>
           <form id="add-vertex-form" hidden>

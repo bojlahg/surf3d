@@ -14,7 +14,7 @@
 body {
   display: grid;
   grid-template-rows: auto minmax(24rem, 1fr) auto;
-  min-height: 100dvh;
+  height: 100dvh;
   margin: 0;
 }
 
@@ -95,11 +95,15 @@ button:disabled { opacity: 0.48; }
 .panel form button { justify-self: start; }
 .panel form + form, .panel form[id='merge-form'], #add-vertex-form:not([hidden]) { margin-top: 0.8rem; }
 .panel label { color: var(--muted); }
-.panel input { min-width: 0; width: 100%; }
+.panel input[type='number'] { min-width: 0; width: 100%; }
 .panel .xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
 .panel .xyz input { display: block; margin-top: 0.2rem; padding-inline: 0.3rem; }
 #delete-entity { margin-top: 0.8rem; }
 #edge-endpoints { margin: 0 0 0.6rem; }
+#contour-status { margin: 0 0 0.75rem; }
+.panel .error { color: #ffaaaa; margin: 0; }
+.panel .surface-boundary { margin: 0 0 0.65rem; }
+#surface-guide-form { border-top: 1px solid var(--border); padding-top: 0.8rem; margin-top: 0.8rem; }
 .entity-list { display: grid; gap: 0.15rem; margin: 0 0 0.95rem; padding: 0; list-style: none; }
 .entity-list button {
   display: flex;

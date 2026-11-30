@@ -19,15 +19,36 @@ export type Edge = EdgeEndpoints & (
   | { readonly curve: 'cubicBezier'; readonly controlFromStart: Vec3; readonly controlFromEnd: Vec3 }
 );
 
+export type GuideT = 0 | 0.5 | 1;
+export interface GuideSample { readonly t: GuideT; readonly offset: Vec3 }
+
+export interface DirectedEdge {
+  readonly edgeId: Id;
+  readonly reversed: boolean;
+  readonly surfaceGuide?: readonly GuideSample[];
+}
+
+export type SurfaceShape = 'flat' | 'guided';
+
+export interface Surface {
+  readonly id: Id;
+  readonly boundary: readonly DirectedEdge[];
+  readonly shape: SurfaceShape;
+  readonly topology: 'grid';
+  readonly normalFlipped: boolean;
+}
+
 export interface ConstructionGraph {
   readonly vertices: ReadonlyMap<Id, Vertex>;
   readonly edges: ReadonlyMap<Id, Edge>;
+  readonly surfaces: ReadonlyMap<Id, Surface>;
 }
 
 export interface EntityRef {
-  kind: 'vertex' | 'edge';
+  kind: 'vertex' | 'edge' | 'surface';
   id: Id;
 }
 
 export type Endpoint = { kind: 'vertex'; id: Id } | { kind: 'point'; position: Vec3 };
-export type MoveTarget = { kind: 'vertex'; id: Id } | { kind: 'handle'; id: Id; handle: Handle };
+export type MoveTarget = { kind: 'vertex'; id: Id } | { kind: 'handle'; id: Id; handle: Handle }
+  | { kind: 'guide'; id: Id; edgeId: Id; t: GuideT };

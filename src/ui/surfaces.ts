@@ -1,0 +1,306 @@
+import { buildSurface, sharedEdgeSamples, surfaceAdjacency } from '../core/surfaces.ts';
+import type { SurfaceGuideView, SurfaceMesh } from '../core/surfaces.ts';
+import { edgeCurve } from '../core/graph.ts';
+import { evaluateCurve, interpolate } from '../core/curves.ts';
+import type { ConstructionGraph, EntityRef, GuideT, Id, MoveTarget, SurfaceShape, Vec3 } from '../core/model.ts';
+import { add, scale, sub } from '../core/vector.ts';
+import type { Command, createDocument } from '../project/document.ts';
+import type { DisplayMode, SurfacePaint } from '../view/generated-mesh.ts';
+
+type GuideTarget = Extract<MoveTarget, { kind: 'guide' }>;
+type SurfaceCommand = Extract<Command, { type: 'create-surface' | 'update-surface' }>;
+type Preview = ReturnType<ReturnType<typeof createDocument>['preview']>;
+type Drag = { target: MoveTarget; position: Vec3 };
+
+const guideLabel: Record<GuideT, string> = { 0: 'Start', 0.5: 'Midpoint', 1: 'End' };
+const surfaceColors = [0xee9bd9, 0xe9c16c];
+
+function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
+const name = (id: Id) => `${id.startsWith('s') ? 'Surface' : 'Edge'} ${id.slice(1)}`;
+const textError = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+export function createSurfaceEditor(
+  model: ReturnType<typeof createDocument>,
+  commit: (command: Command, message: string) => boolean,
+  redraw: () => void,
+  refreshGizmo: () => void,
+  unit: () => { name: string; scale: number },
+) {
+  const create = get<HTMLButtonElement>('create-surface');
+  const section = get('surface-section');
+  const form = get<HTMLFormElement>('surface-form');
+  const apply = get<HTMLButtonElement>('surface-apply');
+  const cancel = get<HTMLButtonElement>('surface-cancel');
+  const shape = get<HTMLSelectElement>('surface-shape');
+  const flip = get<HTMLInputElement>('surface-flip');
+  const guideForm = get<HTMLFormElement>('surface-guide-form');
+  const guideEdge = get<HTMLSelectElement>('surface-guide-edge');
+  const guideT = get<HTMLSelectElement>('surface-guide-t');
+  const display = get<HTMLSelectElement>('display-mode');
+  const showGuides = get<HTMLInputElement>('show-guides');
+  const showRibbon = get<HTMLInputElement>('show-guide-preview');
+  const meshes = new WeakMap<ConstructionGraph, ReadonlyMap<Id, SurfaceMesh>>();
+
+  let selected: EntityRef | null = null;
+  let contour: readonly Id[] = [];
+  let revision: ConstructionGraph | undefined;
+  let activeGuide: GuideTarget | null = null;
+  let creating = false;
+  let contourError = '';
+  let previewError = '';
+  let preview: Preview | undefined;
+  let draft: SurfaceCommand | null = null;
+  let previousDrag: Drag | null = null;
+  let dragGraph: ConstructionGraph | undefined;
+
+  function meshMap(graph: ConstructionGraph) {
+    let existing = meshes.get(graph);
+    if (!existing) {
+      const sampleEdge = sharedEdgeSamples(graph);
+      existing = new Map([...graph.surfaces.values()].map(surface => [surface.id, buildSurface(graph, surface, sampleEdge)]));
+      meshes.set(graph, existing);
+    }
+    return existing;
+  }
+
+  function surface() {
+    return selected?.kind === 'surface' ? model.graph.surfaces.get(selected.id) : undefined;
+  }
+
+  function guideOptions() {
+    const id = surface()?.id;
+    return id ? meshMap(model.graph).get(id)!.guides.filter(item => item.edgeId === guideEdge.value) : [];
+  }
+
+  function readGuide() {
+    return guideOptions().find(item => item.t === Number(guideT.value));
+  }
+
+  function showGuideDetails() {
+    const guide = readGuide();
+    if (!guide) return;
+    const units = unit();
+    for (const [index, axis] of ['x', 'y', 'z'].entries()) {
+      const input = guideForm.elements.namedItem(axis) as HTMLInputElement;
+      input.value = String(Number((guide.offset[index] * units.scale).toPrecision(12)));
+    }
+    get('surface-guide-state').textContent = `${guide.custom ? 'Custom' : 'Auto'} · Transverse ${Number((guide.transverse * units.scale).toPrecision(4))} ${units.name}`;
+    guideForm.querySelector('.surface-guide-units')!.textContent = `Offset (${units.name})`;
+    const options = guideOptions();
+    get<HTMLButtonElement>('surface-guide-add').disabled = options.some(item => item.t === 0.5);
+    get<HTMLButtonElement>('surface-guide-reset').disabled = options.every(item => !item.custom);
+  }
+
+  function updateGuideOptions() {
+    const patch = surface();
+    if (!patch) return;
+    const chosenEdge = activeGuide?.edgeId ?? guideEdge.value;
+    guideEdge.replaceChildren(...patch.boundary.map(entry => new Option(name(entry.edgeId), entry.edgeId)));
+    if (patch.boundary.some(entry => entry.edgeId === chosenEdge)) guideEdge.value = chosenEdge;
+    const previous = activeGuide?.t ?? Number(guideT.value);
+    const options = guideOptions();
+    guideT.replaceChildren(...options.map(item => new Option(guideLabel[item.t], String(item.t))));
+    if (options.some(item => item.t === previous)) guideT.value = String(previous);
+    else if (activeGuide) activeGuide = { ...activeGuide, t: Number(guideT.value) as GuideT };
+    showGuideDetails();
+  }
+
+  function showPanel() {
+    const patch = surface();
+    section.hidden = !creating && !patch;
+    get('contour-status').hidden = contour.length === 0 || !!draft;
+    if (section.hidden) return;
+    const rendered = preview?.selection && preview.graph.surfaces.get(preview.selection.id);
+    get('surface-title').textContent = creating ? 'Surface preview' : name(patch!.id);
+    const entries = rendered?.boundary.map(entry => entry.edgeId) ?? patch?.boundary.map(entry => entry.edgeId) ?? contour;
+    get('surface-boundary').textContent = entries.map(name).join(' → ');
+    get('surface-quads').textContent = previewError ? 'Grid' : 'Grid · 4 quads';
+    get('surface-error').textContent = previewError;
+    get('surface-error').hidden = !previewError;
+    apply.disabled = !preview;
+    cancel.disabled = !draft;
+    guideForm.hidden = !patch || !!draft;
+    if (!guideForm.hidden) updateGuideOptions();
+  }
+
+  function clearDraft() {
+    creating = false;
+    draft = null;
+    preview = undefined;
+    previewError = '';
+    shape.value = surface()?.shape ?? 'flat';
+    flip.checked = surface()?.normalFlipped ?? false;
+  }
+
+  function updateDraft() {
+    const patch = surface();
+    const settings = { shape: shape.value as SurfaceShape, normalFlipped: flip.checked };
+    draft = creating ? { type: 'create-surface', edges: contour, ...settings } :
+      patch && (patch.shape !== settings.shape || patch.normalFlipped !== settings.normalFlipped) ? { type: 'update-surface', id: patch.id, ...settings } : null;
+    preview = undefined;
+    previewError = '';
+    if (draft) {
+      try { preview = model.preview(draft); }
+      catch (error) { previewError = textError(error); }
+    }
+    showPanel();
+    refreshGizmo();
+    redraw();
+  }
+
+  function refresh(entity: EntityRef | null, edges: readonly Id[]) {
+    const changed = revision !== model.graph || selected?.id !== entity?.id || contour !== edges;
+    if (selected?.id !== entity?.id) activeGuide = null;
+    selected = entity;
+    contour = edges;
+    if (changed) {
+      revision = model.graph;
+      clearDraft();
+      contourError = '';
+      if (edges.length >= 4) {
+        try { model.preview({ type: 'create-surface', edges, shape: 'guided', normalFlipped: false }); }
+        catch (error) { contourError = textError(error); }
+      }
+    }
+    const all = surfaceAdjacency(model.graph);
+    get<HTMLOutputElement>('surface-count').value = String(model.graph.surfaces.size);
+    const adjacent = entity?.kind === 'edge' ? all.get(entity.id) ?? [] : [];
+    get<HTMLOutputElement>('edge-occupancy').value = `${adjacent.length}/2`;
+    get('edge-surfaces').replaceChildren(...adjacent.map(patch => {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.openSurface = patch.id;
+      button.textContent = name(patch.id);
+      item.append(button);
+      return item;
+    }));
+    create.disabled = !!draft || edges.length !== 4 || !!contourError;
+    const status = get('contour-status');
+    status.textContent = contourError || (edges.length === 4 ? 'Closed contour ready for preview.' : `${edges.length}/4 boundary edges · Shift-click to extend`);
+    status.classList.toggle('error', Boolean(contourError));
+    showPanel();
+  }
+
+  function locateGuide(target: GuideTarget) {
+    return meshMap(model.graph).get(target.id)?.guides.find(item => item.edgeId === target.edgeId && item.t === target.t);
+  }
+
+  function focusGuide(target: GuideTarget) {
+    activeGuide = target;
+    updateGuideOptions();
+    refreshGizmo();
+    redraw();
+  }
+
+  function editCommand(target: MoveTarget, position: Vec3): Command | undefined {
+    if (target.kind === 'vertex') return { type: 'move-vertex', id: target.id, position };
+    if (target.kind === 'handle') return { type: 'edit-bezier-handle', id: target.id, handle: target.handle, position };
+    const base = locateGuide(target)?.base;
+    if (base) return { type: 'edit-guide', id: target.id, edgeId: target.edgeId, t: target.t, offset: sub(position, base) };
+  }
+
+  function ribbon(graph: ConstructionGraph, id: Id, color: number, guides: readonly SurfaceGuideView[]): SurfacePaint['ribbons'] {
+    const patch = graph.surfaces.get(id)!;
+    return patch.boundary.flatMap(entry => {
+      const side = guides.filter(guide => guide.edgeId === entry.edgeId);
+      if (side.length < 2) return [];
+      const curve = edgeCurve(graph, graph.edges.get(entry.edgeId)!);
+      const points = Array.from({ length: 17 }, (_, i) => {
+        const t = i / 16;
+        const start = side.length === 3 && t > 0.5 ? side[1] : side[0];
+        const end = side.length === 3 && t <= 0.5 ? side[1] : side.at(-1)!;
+        const offset = interpolate(start.offset, end.offset, (t - start.t) / (end.t - start.t));
+        const base = evaluateCurve(curve, entry.reversed ? 1 - t : t);
+        return [base, add(base, scale(offset, 0.55))] as const;
+      });
+      return [{ points, color }];
+    });
+  }
+
+  function paint(moving: Drag | null): SurfacePaint {
+    if (moving !== previousDrag) {
+      previousDrag = moving;
+      dragGraph = undefined;
+      if (moving && model.graph.surfaces.size) {
+        const command = editCommand(moving.target, moving.position);
+        try { if (command) dragGraph = model.preview(command).graph; }
+        catch { /* Keep the last valid document visible until the user releases the drag. */ }
+      }
+    }
+    const graph = dragGraph ?? preview?.graph ?? model.graph;
+    const collection = meshMap(graph);
+    const ids = selected?.kind === 'surface' ? [selected.id] : selected?.kind === 'edge' ?
+      (surfaceAdjacency(model.graph).get(selected.id) ?? []).map(patch => patch.id) : [];
+    const mode = display.value as DisplayMode;
+    const sides = !draft && mode !== 'surface' && (showGuides.checked || showRibbon.checked) ? ids.map((id, index) => ({
+      id, color: surfaceColors[index % surfaceColors.length],
+      guides: (collection.get(id)?.guides ?? []).filter(guide => selected?.kind !== 'edge' || guide.edgeId === selected.id),
+    })) : [];
+    const guides = showGuides.checked ? sides.flatMap(side => side.guides.map(guide => ({ ...guide, surfaceId: side.id, color: side.color }))) : [];
+    const ribbons = showRibbon.checked ? sides.flatMap(side => ribbon(graph, side.id, side.color, side.guides)) : [];
+    return { meshes: collection, previewId: preview?.selection?.id ?? null, selectedId: selected?.kind === 'surface' ? selected.id : null,
+      mode, guides, ribbons, activeGuide };
+  }
+
+  function cancelPreview() {
+    if (!draft) return false;
+    clearDraft();
+    refresh(selected, contour);
+    refreshGizmo();
+    redraw();
+    return true;
+  }
+
+  create.addEventListener('click', () => {
+    creating = true;
+    shape.value = 'flat';
+    flip.checked = false;
+    create.disabled = true;
+    updateDraft();
+  });
+  for (const control of [shape, flip]) control.addEventListener('change', updateDraft);
+  cancel.addEventListener('click', cancelPreview);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (draft && preview) commit(draft, creating ? 'Surface created.' : 'Surface updated.');
+  });
+  function focusOption() {
+    const patch = surface();
+    const guide = readGuide();
+    if (patch && guide) focusGuide({ kind: 'guide', id: patch.id, edgeId: guide.edgeId, t: guide.t });
+  }
+  guideEdge.addEventListener('change', () => {
+    activeGuide = null;
+    updateGuideOptions();
+    focusOption();
+  });
+  guideT.addEventListener('change', focusOption);
+  guideForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const patch = surface(), guide = readGuide();
+    if (!patch || !guide) return;
+    const values = ['x', 'y', 'z'].map(axis => (guideForm.elements.namedItem(axis) as HTMLInputElement).valueAsNumber / unit().scale);
+    commit({ type: 'edit-guide', id: patch.id, edgeId: guide.edgeId, t: guide.t, offset: [values[0], values[1], values[2]] }, 'Surface direction updated.');
+  });
+  get('surface-guide-add').addEventListener('click', () => {
+    const patch = surface();
+    if (patch && commit({ type: 'add-mid-guide', id: patch.id, edgeId: guideEdge.value }, 'Midpoint guide added.')) {
+      focusGuide({ kind: 'guide', id: patch.id, edgeId: guideEdge.value, t: 0.5 });
+    }
+  });
+  get('surface-guide-reset').addEventListener('click', () => {
+    const patch = surface();
+    if (patch) commit({ type: 'reset-guide', id: patch.id, edgeId: guideEdge.value }, 'Boundary guides reset to Auto.');
+  });
+  display.addEventListener('change', () => { refreshGizmo(); redraw(); });
+  showGuides.addEventListener('change', () => { refreshGizmo(); redraw(); });
+  showRibbon.addEventListener('change', redraw);
+
+  return {
+    refresh, paint, cancelPreview, focusGuide, locateGuide, editCommand,
+    get previewId() { return preview?.selection?.id ?? null; },
+    get target() { return showGuides.checked && display.value !== 'surface' && !draft && activeGuide?.id === selected?.id ? activeGuide : null; },
+    get contourColor() { return contourError ? 0xff7878 : contour.length === 4 ? 0x79e0a5 : 0x89c2ff; },
+  };
+}

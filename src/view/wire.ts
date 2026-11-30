@@ -14,6 +14,8 @@ export interface FrameworkPaint {
   draftPath: readonly Vec3[];
   activeHandle: Handle | null;
   moving: { target: MoveTarget; position: Vec3 } | null;
+  contour: ReadonlySet<Id>;
+  contourColor: number;
 }
 
 const edgeColor = new Color(0x96a9b9);
@@ -80,7 +82,9 @@ export function createWire() {
 
   function update(graph: ConstructionGraph, paint: FrameworkPaint) {
     const positionOf = (id: Id) => paint.moving?.target.kind === 'vertex' && paint.moving.target.id === id ? paint.moving.position : graph.vertices.get(id)!.position;
+    const boundaryColor = new Color(paint.contourColor);
     const colorOf = (kind: EntityRef['kind'], id: Id, normal: Color) => {
+      if (kind === 'edge' && paint.contour.has(id)) return boundaryColor;
       if (paint.selection?.kind === kind && paint.selection.id === id) return selectedColor;
       if (paint.hover?.kind === kind && paint.hover.id === id) return hoverColor;
       return normal;

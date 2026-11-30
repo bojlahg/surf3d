@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import type { ConstructionGraph, MoveTarget, Vec3 } from '../core/model.ts';
+import type { ConstructionGraph, Id, MoveTarget, Vec3 } from '../core/model.ts';
 import { chooseWorkplane, workplaneAxis } from '../tools/plane-snap.ts';
 import type { ScreenPoint, Workplane } from '../tools/plane-snap.ts';
 import { createWorkplaneGrid } from './workplane.ts';
@@ -12,6 +12,8 @@ import { createWire } from './wire.ts';
 import type { FrameworkPaint } from './wire.ts';
 import { createFly } from './fly.ts';
 import { createWorldAxes } from './axes.ts';
+import { createSurfaceView } from './generated-mesh.ts';
+import type { SurfacePaint } from './generated-mesh.ts';
 import { views } from './views.ts';
 import type { View } from './views.ts';
 export type PlaneMode = Workplane | 'auto';
@@ -32,6 +34,7 @@ export function createViewport(container: HTMLElement) {
   const scene = new Scene();
   const workplane = createWorkplaneGrid();
   const wire = createWire();
+  const surfaces = createSurfaceView();
   const axes = createWorldAxes(2.5);
   const origin = new Mesh(new SphereGeometry(0.026), new MeshBasicMaterial({ color: 0xf4f5f7 }));
   const perspective = new PerspectiveCamera(45, 1, 0.01, 2000);
@@ -42,7 +45,7 @@ export function createViewport(container: HTMLElement) {
   const transform = new TransformControls(camera, canvas);
   const handle = new Object3D();
   transform.setSize(0.75);
-  scene.add(workplane.guides, axes, origin, wire.group, handle, transform.getHelper());
+  scene.add(workplane.guides, axes, origin, surfaces.group, wire.group, handle, transform.getHelper());
 
   let planeMode: PlaneMode = 'auto';
   let activePlane: Workplane = 'XY';
@@ -168,6 +171,11 @@ export function createViewport(container: HTMLElement) {
     return { x: (projected.x + 1) * canvas.clientWidth / 2, y: (1 - projected.y) * canvas.clientHeight / 2 };
   }
 
+  function aimRay(point: ScreenPoint) {
+    const cursor = new Vector2(2 * point.x / canvas.clientWidth - 1, 1 - 2 * point.y / canvas.clientHeight);
+    raycaster.setFromCamera(cursor, camera);
+  }
+
   transform.addEventListener('change', requestDraw);
   transform.addEventListener('dragging-changed', () => { orbit.enabled = !transform.dragging; });
   transform.addEventListener('objectChange', () => {
@@ -235,9 +243,12 @@ export function createViewport(container: HTMLElement) {
       return { x: event.clientX - rect.left, y: event.clientY - rect.top };
     },
     castRay(point: ScreenPoint) {
-      const cursor = new Vector2(2 * point.x / canvas.clientWidth - 1, 1 - 2 * point.y / canvas.clientHeight);
-      raycaster.setFromCamera(cursor, camera);
+      aimRay(point);
       return { origin: raycaster.ray.origin.toArray(), direction: raycaster.ray.direction.toArray() };
+    },
+    pickSurface(point: ScreenPoint, previewId: Id | null) {
+      aimRay(point);
+      return surfaces.pick(raycaster, previewId);
     },
     project(position: Vec3) { return projectVector(new Vector3(...position)); },
     projectSegment(start: Vec3, end: Vec3): [ScreenPoint, ScreenPoint] | null {
@@ -253,6 +264,10 @@ export function createViewport(container: HTMLElement) {
       return first && last ? [first, last] : null;
     },
     paint(graph: ConstructionGraph, state: FrameworkPaint) { wire.update(graph, state); },
+    paintSurfaces(state: SurfacePaint, showFramework: boolean) {
+      wire.group.visible = showFramework;
+      surfaces.update(state);
+    },
     showMoveHandle(target: MoveTarget | null, position?: Vec3) {
       moveTarget = target;
       if (target && position) {
