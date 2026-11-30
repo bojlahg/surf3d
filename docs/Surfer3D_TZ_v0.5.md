@@ -255,14 +255,14 @@ Workplane Sketch is an optional workspace for drawing vertices, segments, and sp
 - The default plane selection within Workplane Sketch is `Auto`. In Perspective, choose the plane most parallel to the screen by maximizing `abs(dot(viewDirection, planeNormal))`. Looking along Y chooses `XZ`, along Z chooses `XY`, and along X chooses `YZ`. Use the absolute direction score for either side of an axis.
 - Avoid flickering near diagonal camera angles using hysteresis: change planes only when a candidate's score exceeds the current plane's score by at least `0.10` (lock this value down in tests). On an initial tie, use a deterministic priority order.
 - In the six axis-aligned views, `Auto` follows the current view's plane. Use `Auto | XY | XZ | YZ` to choose between automatic selection and a fixed plane.
-- Rotating the camera changes the plane **only for future input**. Existing vertices and edges are never projected or moved automatically.
+- In `Auto`, the plane switches during camera rotation as soon as the hysteresis threshold is crossed. The new plane applies to subsequent drawing input and preserves the existing framework coordinates.
 
 #### 5.4.2 Moving the plane with the mouse wheel
 
 - In `Vertex`, `Line`, and `Bezier` tools, ordinary `Wheel` moves **only the active plane** along its normal in quantized increments of `gridStep`. Model geometry does not move.
 - `Wheel up` means one step **toward the viewer**; `Wheel down` means one step **away from the viewer**. Depending on which side of the axial plane the viewer is on, the signed world-axis offset may increase or decrease. Fast scrolling should move by a proportional number of discrete steps. Normalize wheel events for `deltaMode` and touchpads; do not interpret an arbitrary browser wheel event as hundreds of meters.
 - In `Select`, `Move`, `Surface`, and other modes, `Wheel` keeps the usual camera zoom. In drawing mode `Ctrl+Wheel` (or `Cmd+Wheel` on macOS) zooms without moving the plane. No special meaning is required for `Shift+Wheel`.
-- Do not change the active `XY/XZ/YZ` plane while a mouse button is held or a point is being dragged. Wheel-based offset changes are blocked until the gesture ends. Between the two clicks used to create a line or spline, plane movement **is allowed**, so an edge's endpoints may lie on different planes.
+- Keep the plane fixed during drawing and geometry drag gestures. Block wheel-driven offset changes during drawing, geometry drags, and camera drags. The plane can move between the two clicks that create a line or spline, so its endpoints can lie on different planes.
 - Display the current plane and offset near the viewport/cursor, e.g. `XY · Z=+0.50 m`, `XZ · Y=0.00 m`, or `YZ · X=-0.20 m`, along with `Step=0.10 m`. Changing the grid step affects only future movement increments; never silently reset the current offset `d`.
 - Allow numerical editing of `d` and a `Reset Plane to 0` button in a compact workplane panel. Plane movement changes workspace state, **not model geometry**, and therefore must not pollute model Undo/Redo history.
 
@@ -653,12 +653,12 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 ### A0. Workplane Sketch, origin, and snapping while drawing
 
 1. Open an empty scene and switch to Workplane Sketch. World X/Y/Z axes intersect at `(0,0,0)`. The Front view selects `XY` with `Z=0`, Top selects `XZ` with `Y=0`, and Left selects `YZ` with `X=0`.
-2. Rotate the camera slowly near the XY/XZ selection boundary. The plane **does not flicker** and changes only after the hysteresis threshold is crossed. When manually locked to `XY`, camera rotation does not change it.
+2. Rotate the camera slowly near the XY/XZ selection boundary. The plane stays stable near the boundary and switches while the orbit button is still held once the hysteresis threshold is crossed. Verify that the new plane displays its own offset. Repeat with `XY` locked and verify that the plane stays on `XY`.
 3. Select `Line`; use the wheel to offset `XY` to `+0.50 m` with `Step=0.10 m` (wheel direction depends on which side the camera occupies). The viewport displays `XY · Z=+0.50 m`, zero-coordinate axis lines, the world-origin marker, and a dashed segment showing the offset to the current plane.
 4. Place a vertex at `(0.20, 0.30, 0.50)`; it is highlighted as lying on the current plane. Move the plane to `Z=0.60`. The vertex remains at `Z=0.50`, **is no longer highlighted**, and **cannot be snapped to**, even if it lies under the cursor in screen space.
 5. Move the plane back to `Z=0.50`. The vertex is highlighted again and captures snapping within 10 px. A new edge references the original Vertex ID rather than creating an overlapping point.
 6. Verify priority `Vertex > Grid > Plane`, highlighting of multiple on-plane vertices, choosing the nearest on-screen target, independent offsets of all three axial planes, and visibility of zero lines.
-7. While dragging, attempt to rotate the camera and spin the wheel. The active plane neither switches type nor jumps in depth until the gesture ends. Auto mode resumes afterward.
+7. While drawing or dragging a point, attempt to rotate the camera and scroll. Verify that the plane and its offset stay fixed until the gesture ends. While orbiting, verify that the wheel leaves each plane's stored offset intact.
 8. In `Select`, the wheel zooms; in `Line`, it moves the plane; `Ctrl+Wheel` in `Line` zooms. Undo restores model edits but does not step backward through workplane scrolling.
 9. Automated tests cover Auto plane selection for ±X/±Y/±Z directions, hysteresis, ray/plane intersection, wheel-delta normalization, geometric snap filtering, and Vertex ID reuse.
 

@@ -64,6 +64,7 @@ export function createViewport(container: HTMLElement) {
   let orbitRadius = 8;
   let flightOrbit: OrbitControls | undefined;
   let navigationActive = false;
+  const modelGesture = () => transform.dragging || (pointerHeld && !orbitGesture);
   const fly = createFly(perspective, canvas, requestDraw, active => {
     if (active) {
       flightOrbit = orbit;
@@ -76,7 +77,7 @@ export function createViewport(container: HTMLElement) {
       orbit.enabled = !transform.dragging;
       transform.enabled = true;
     }
-  }, () => navigationActive && activeView === 'perspective' && !transform.dragging && (!pointerHeld || orbitGesture));
+  }, () => navigationActive && activeView === 'perspective' && !modelGesture());
 
   const locked = () => orbitGesture || pointerHeld || transform.dragging;
 
@@ -88,7 +89,11 @@ export function createViewport(container: HTMLElement) {
       if (container.clientWidth === 0 || container.clientHeight === 0) return;
       const movingCamera = fly.advance(now, orbit.target);
       camera.updateMatrixWorld();
-      if (!locked()) activePlane = planeMode === 'auto' ? chooseWorkplane(camera.getWorldDirection(direction), activePlane) : planeMode;
+      if (planeMode === 'auto') {
+        if (!modelGesture()) activePlane = chooseWorkplane(camera.getWorldDirection(direction), activePlane);
+      } else if (!locked()) {
+        activePlane = planeMode;
+      }
       const offset = offsets[activePlane];
       const gridKey = `${activePlane}:${offset}:${gridStep}:${gridVisible}`;
       if (gridKey !== paintedGrid) {
