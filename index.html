@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Surfer3D</title>
+    <link rel="stylesheet" href="/src/ui/workspace.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <h1>Surfer3D</h1>
+      <div class="view-controls">
+        <label for="camera">View</label>
+        <select id="camera">
+          <option value="perspective">Perspective</option>
+          <option value="front">Front</option>
+          <option value="right">Right</option>
+          <option value="top">Top</option>
+        </select>
+        <label for="plane">Workplane</label>
+        <select id="plane">
+          <option value="auto">Auto</option>
+          <option value="XY">XY</option>
+          <option value="XZ">XZ</option>
+          <option value="YZ">YZ</option>
+        </select>
+        <label class="grid-control"><input type="checkbox" id="grid" checked /> Grid</label>
+        <button type="button" id="frame-origin" title="Home or F">Frame origin</button>
+      </div>
+    </header>
+    <main class="workspace">
+      <details class="panel" open>
+        <summary>Outline</summary>
+        <p>Empty scene</p>
+      </details>
+      <section id="viewport" class="viewport" aria-label="3D viewport" tabindex="0">
+        <output id="plane-status" aria-live="polite" class="plane-status"></output>
+        <div id="viewport-error" class="viewport-error" role="alert" hidden>
+          The 3D viewport needs a browser with WebGL2 and hardware acceleration enabled.
+        </div>
+        <div class="axis-legend" aria-label="World axes">
+          <span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span>
+        </div>
+      </section>
+      <details class="panel" open>
+        <summary>Inspector</summary>
+        <p>No selection</p>
+      </details>
+    </main>
+    <footer>Right-drag to orbit · Middle-drag to pan · Scroll to zoom</footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
