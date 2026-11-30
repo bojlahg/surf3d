@@ -58,7 +58,7 @@ Create a closed hard-surface object from framework edges, assign precise dimensi
 - A standard four-view workspace with **Top, Left, Front, and Perspective** as the default.
 - An optional **Workplane Sketch** workspace for drawing on the active `XY/XZ/YZ` plane with camera-based plane selection and mouse-wheel depth changes.
 - In Workplane Sketch, persistent zero references, plane and offset labels such as `XY · Z=+0.50 m`, and highlighting of vertices on the active plane. `Vertex Snap` considers those vertices within a spatial tolerance and takes priority over `Grid Snap`.
-- FPS-style fly navigation in Perspective in both workspaces, with mouse look, `W/A/S/D`, world-Y movement on `Q/E`, and speed modifiers on `Shift` and `Ctrl`.
+- FPS-style fly navigation in Perspective in both workspaces, with mouse look, `W/A/S/D`, and world-Y movement on `Q/E`.
 - Measure and numerically edit straight-edge length and vertex coordinates.
 - Select a closed contour, validate it, and use `Create Surface`.
 - Surfaces with **3–6 construction boundary edges**, without holes inside the contour.
@@ -181,7 +181,6 @@ While preparing a surface, its contour is highlighted. The preview must not repl
 | `N` | Show/hide Inspector |
 | `W/A/S/D` in Fly | Move forward, left, backward, or right relative to the camera heading |
 | `Q/E` in Fly | Move down/up along world Y |
-| Hold `Shift` / `Ctrl` in Fly | Move faster / slower |
 
 Shortcuts are fixed and documented in the MVP; no shortcut-remapping editor is needed.
 
@@ -189,7 +188,7 @@ Shortcuts are fixed and documented in the MVP; no shortcut-remapping editor is n
 
 Offer a `Fly` control for the active Perspective viewport in either workspace. Use mouse look while Fly is active and release mouse capture on `Esc` or when switching views or workspaces. Outside Fly, use the regular orbit, pan, and editing controls.
 
-`W/S` move forward and backward along the camera's horizontal heading. `A/D` strafe left and right. `Q` descends along world Y and `E` ascends along world Y, regardless of camera pitch. Holding `Shift` increases movement speed and holding `Ctrl` reduces it for precise movement. Releasing the modifier restores normal speed. Handle movement keys only while the Perspective viewport owns Fly input. Clear held keys on focus loss so the camera stops moving.
+`W/S` move forward and backward along the camera's horizontal heading. `A/D` strafe left and right. `Q` descends along world Y and `E` ascends along world Y, regardless of camera pitch. Fly uses one movement speed in the MVP. Handle movement keys only while the Perspective viewport owns Fly input. Clear held keys on focus loss so the camera stops moving.
 
 ---
 
@@ -666,7 +665,7 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 
 1. Open the app and verify that Top, Left, Front, and Perspective appear together. Create a vertex in an orthographic pane and verify that all four views display it. Maximize Perspective and return to the four-view layout.
 2. In a Standard orthographic pane, select `Line` and scroll. Verify that the view zooms and placement stays on the same drawing plane. Switch to Workplane Sketch and verify that scrolling with `Line` selected moves its active plane. Switch back and confirm that the vertex retains its coordinates and ID.
-3. Enable `Fly` in Standard Perspective and verify mouse look and `W/A/S/D` movement relative to camera heading. Tilt the camera, then verify that `Q` and `E` move only along world Y. Over equal intervals, verify faster travel with `Shift` and slower travel with `Ctrl`. Repeat in Workplane Sketch Perspective.
+3. Enable `Fly` in Standard Perspective and verify mouse look and `W/A/S/D` movement relative to camera heading. Tilt the camera, then verify that `Q` and `E` move only along world Y. Repeat in Workplane Sketch Perspective.
 4. Press `Esc`, switch views, or move focus away while flying. Verify that held keys stop moving the camera and that the Fly controls are available when Perspective is active. Verify that camera navigation preserves model geometry and edit history.
 
 ### A. Precise box framework
@@ -764,7 +763,7 @@ The MVP is complete when:
 - [ ] The browser can build a measurable framework using shared vertices, straight edges, and Bézier curves.
 - [ ] In Wire mode, all lines, points, and controls are legible even before any surfaces exist.
 - [ ] The app opens in the Standard workspace with synchronized Top, Left, Front, and Perspective panes. The wheel zooms in Standard, and the user can switch to Workplane Sketch.
-- [ ] In either Perspective view, Fly supports mouse look, horizontal `W/A/S/D`, world-Y `Q/E`, faster movement with `Shift`, and slower movement with `Ctrl`.
+- [ ] In either Perspective view, Fly supports mouse look, horizontal `W/A/S/D`, and world-Y `Q/E` at one movement speed.
 - [ ] In Workplane Sketch, Auto selects `XY/XZ/YZ` from the camera orientation without flicker. While drawing, the wheel moves the plane in grid steps and `Ctrl+Wheel` zooms. Existing framework geometry remains fixed.
 - [ ] In Workplane Sketch, world-zero axes and the zero-offset level are distinguishable, and the current plane and offset are labeled. On-plane vertices are highlighted, Vertex Snap uses a geometric tolerance, and the original Vertex ID is reused.
 - [ ] An edge **without surfaces** has no Surface Handles. Creating the first patch introduces its own guides; a second patch introduces independent guides. Editing them does not change the construction edge; deleting a patch deletes only its own guides.
