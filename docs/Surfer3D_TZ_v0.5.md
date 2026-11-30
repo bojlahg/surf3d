@@ -22,7 +22,7 @@ Surfer3D is an editor in which the user first constructs a model as a **3D frame
 5. Once the surface exists, gain access to **additional handles along its boundaries**. Use them to control the direction in which the surface leaves its construction edges, and set the surface shape: flat, guided, convex, or concave.
 6. Choose a **quad-topology rule** and inspect the result.
 7. Edit the original framework if necessary. Existing surfaces update automatically.
-8. Save the parametric project or export the generated mesh as GLB.
+8. Save the parametric project as S3D or export the generated mesh as FBX, GLB, OBJ, or PLY.
 
 ### Core principle
 
@@ -66,8 +66,8 @@ Create a closed hard-surface object from framework edges, assign precise dimensi
 - Three basic quad-topology strategies: `Minimal`, `Radial`, `Grid`; `Grid` applies only to four-sided contours.
 - Translucent preview and quad-mesh wire overlay.
 - Automatic regeneration after source edits.
-- Undo/Redo; New/Open/Save As; native `.surfer3d` project format.
-- `.glb` geometry export for inspection and use in Unity/Blender.
+- Undo/Redo, New/Open/Save As, and the native `.s3d` project format.
+- FBX, GLB, OBJ, and PLY mesh export.
 - Debug/Release builds and Windows `.cmd` scripts following the ed3d approach.
 - Automated tests of the geometry core.
 
@@ -115,7 +115,7 @@ Base npm commands: `npm run dev`, `npm run typecheck`, `npm run test`, `npm run 
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────┐
-│ Surfer3D   New  Open  Save  Undo  Redo  Export GLB   [Workspace] [Units]           │
+│ Surfer3D   New  Open  Save  Undo  Redo  Export Mesh  [Workspace] [Units]           │
 ├────────────────────────────────────────────────────────────────────────────────────┤
 │ Select   Vertex   Line   Bezier   Move   Connect   Create Surface   Delete         │
 ├────────────────┬───────────────────────────────────────────────┬───────────────────┤
@@ -509,17 +509,17 @@ type Surface = {
   };
   topology: 'minimal' | 'radial' | 'grid';
   normalFlipped: boolean;
+  minimalPartition?: [number, number, number, number][] | null;
 };
 
 type Document = {
-  schemaVersion: 3;
-  projectId: Id;
-  name: string;
-  units: 'm' | 'cm' | 'mm'; // display only
-  vertices: Vertex[];
-  edges: Edge[];
+  format: 'Surfer3D';
+  version: 1;
+  project: { id: Id; name: string; units: 'm' | 'cm' | 'mm' };
+  construction: { vertices: Vertex[]; edges: Edge[] };
   surfaces: Surface[];
   componentRefinement: Record<Id, 0 | 1 | 2>;
+  nextIds?: { vertex: number; edge: number; surface: number };
 };
 ```
 
@@ -555,13 +555,13 @@ for (const [edgeId, users] of adjacentSurfaceIds) {
 }
 ```
 
-The code above shows only the minimum counting logic. A separate validator must also reject repeated edges within one boundary, missing references, and unclosed cycles. The implementation may cache the index, but must rebuild/validate it atomically before committing an operation. **Never store this cache in `.surfer3d` as a source of truth.**
+The code above shows only the minimum counting logic. A separate validator must also reject repeated edges within one boundary, missing references, and unclosed cycles. The implementation may cache the index, but must rebuild/validate it atomically before committing an operation. **Never store this cache in `.s3d` as a source of truth.**
 
 ### Document operations
 
 - Commands: `AddVertex`, `MoveVertex`, `AddEdge`, `EditBezierHandle`, `SetSurfaceDirectionHandle`, `AddSurfaceMidGuide`, `ResetSurfaceDirectionToAuto`, `MergeVertices`, `DeleteEntity`, `CreateSurface`, `UpdateSurfaceSettings`. It must be impossible to call `SetSurfaceDirectionHandle` without an existing owning Surface.
 - Workspace layout, active pane, camera and Fly controls, active axial plane, its three offsets `d`, grid step, and snap highlighting belong to workspace state. Updating them leaves the document and its Undo/Redo history intact.
-- Save `.surfer3d` as standard versioned JSON, without a dependency on browser IndexedDB.
+- Save `.s3d` as UTF-8 versioned JSON for local file storage.
 - `Open` validates references, types, values, and the `<= 2` invariant for all edges. It must not partially load a damaged document.
 - `CreateSurface`, boundary changes, `MergeVertices`, deletion/restoration of objects, and Undo/Redo must preserve all constraints or roll back the entire operation. Deleting one of two surfaces frees an adjacency slot on the edge.
 - The project must reopen after a page reload without losing curves, guides, patch parameters, or topology selections.
@@ -591,7 +591,7 @@ surfer3d/
 │   │   └── validate.ts           # geometric and topological errors
 │   ├── project/
 │   │   ├── document.ts           # commands, revisions, Undo/Redo
-│   │   └── file.ts               # .surfer3d JSON read/write
+│   │   └── file.ts               # S3D JSON read/write
 │   ├── view/
 │   │   ├── viewport.ts           # Three.js, cameras, rendering
 │   │   ├── workplane.ts          # XY/XZ/YZ grids, zero axes, offset preview
@@ -605,7 +605,7 @@ surfer3d/
 │   │   ├── plane-snap.ts         # ray→plane, snap filter, wheel offset, Auto plane
 │   │   └── surface-tool.ts       # cycle selection and patch preview
 │   ├── io/
-│   │   └── glb-export.ts         # GLB export from generated mesh only
+│   │   └── mesh-export.ts        # Mesh export format selection
 │   └── ui/
 │       ├── workspace.ts
 │       ├── inspector.ts
@@ -633,17 +633,19 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 
 ### Native project
 
-- `New`, `Open .surfer3d`, `Save Project` / `Save As` (the browser downloads a file).
+- `New`, `Open .s3d`, and `Save Project` / `Save As` (the browser downloads a file).
 - Save the framework, Bézier handles, **only user-defined `surfaceGuide` values belonging to existing patches**, shape/topology settings, display units, and global refinement settings. Recompute Auto directions when loading.
-- Version 3 writes component refinement under the lowest surface ID string in each connected group. It may also store entity counters and Minimal partition indices. These retain reserved IDs and the selected layout across sessions.
+- S3D version 1 identifies files with `"format": "Surfer3D"` and `"version": 1`. The metadata, construction vertices and edges, and patch parameters use the JSON structure in §10. Geometry coordinates and offsets use meters. The `units` field controls display.
+- Component refinement is keyed by the lowest surface ID string in each connected group. Optional entity counters preserve reserved IDs. Optional Minimal partition indices preserve the selected layout. An explicit null partition records the triangular fallback.
 - Show an `Unsaved` marker after changes and a standard unsaved-changes warning on page close/reload where supported by the browser.
-- The JSON format is versioned. Migrations from previous versions are not required in the MVP, but unknown versions must be rejected with a clear explanation.
+- Open also reads legacy `.surfer3d` files with `schemaVersion: 3`. Saving a reopened legacy file writes S3D version 1. Reject unknown versions with a clear explanation.
 
-### GLB
+### Mesh export
 
 - Export **generated surfaces only**. Construction lines and helpers are not exported as polygons.
 - Geometry only; UVs, textures, and material slots are not required. One neutral material is acceptable.
-- Three.js `GLTFExporter` triangulates quads for output. Do not claim that GLB preserves the original quad face structure.
+- Binary FBX 7.4, text OBJ, and binary little-endian PLY retain quad polygons. Three.js `GLTFExporter` writes triangles for GLB. All four formats carry normals.
+- Each connected component uses a shared local mesh origin for FBX and GLB and stores its offset in node transforms. OBJ stores world positions as decimal text. PLY stores world positions as 64-bit values and normals as 32-bit values.
 - Use meters and the Three.js/glTF coordinate convention (Y-up). Verify orientation and scale on a simple test cube imported into Unity.
 - Export must not modify the open project document.
 - If any patch is invalid, list the errors and do not silently export partially corrupted geometry as if the operation succeeded.
@@ -720,12 +722,12 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 5. Delete one of the two patches. Occupancy returns to `1/2`, allowing a new second patch. The remaining surface and its guides are unchanged.
 6. Create a vertex with 6–8 incident construction edges and several patches, while keeping every edge at `<= 2/2`: the document is valid, and there is no artificial Vertex-degree limit.
 7. Create two distinct shells meeting at one vertex but sharing no edges. Although `edge <= 2` holds, diagnostics must distinguish this `Non-manifold vertex` from a normal high-valence vertex.
-8. Attempt to load a `.surfer3d` file where three Surfaces reference the same Edge. Reject the load entirely, reporting the Edge ID and conflicting Surface IDs.
+8. Attempt to load a `.s3d` file where three Surfaces reference the same Edge. Reject the load entirely, reporting the Edge ID and conflicting Surface IDs.
 
 ### F. Project reliability
 
 1. Perform at least 20 operations, followed by 10 Undo and 10 Redo actions. Verify IDs and references.
-2. Save `.surfer3d`, reload the page, and reopen it. Parameters, coordinates, and surfaces match the saved state.
+2. Save `.s3d`, reload the page, and reopen it. Parameters, coordinates, and surfaces match the saved state. Open a legacy version 3 `.surfer3d` file and save it as S3D.
 3. Export GLB, open it in an independent viewer and Unity. Orientation and scale are correct; there are no NaNs or missing surfaces.
 
 ### G. Negative cases
@@ -753,7 +755,7 @@ Boundary assembly from edges selected in any order, graph validation, `Create Su
 `Radial` and constrained `Minimal`, shared boundary subdivisions, convex/concave and Bulge, **two independent guide sets on shared edges**, T-junction/degenerate-geometry validation. **Deliverable:** different contour types close with quads, and their topology rules can be switched.
 
 **E04 — Complete functional MVP**  
-Undo/Redo, complete Inspector, `.surfer3d` save/load, GLB export, tests, Debug/Release, and README with startup commands and known limitations. **Deliverable:** create, save, reopen, edit, and export an object.
+Undo/Redo, complete Inspector, S3D save/load, mesh export, tests, Debug/Release, and README with startup commands and known limitations. **Deliverable:** create, save, reopen, edit, and export an object.
 
 At every stage the agent must leave the project runnable. A new stage is not accepted until the previous stage's scenario passes manual reproduction and automated tests.
 

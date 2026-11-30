@@ -13,10 +13,16 @@
         <div class="project-controls" aria-label="Project">
           <button type="button" id="project-new">New</button>
           <button type="button" id="project-open">Open</button>
-          <input type="file" id="project-file" accept=".surfer3d,application/json" hidden />
+          <input type="file" id="project-file" accept=".s3d,.surfer3d,application/json" hidden />
           <button type="button" id="project-save">Save Project</button>
           <button type="button" id="project-save-as">Save As</button>
-          <button type="button" id="project-export" disabled>Export GLB</button>
+          <select id="mesh-format" aria-label="Mesh export format">
+            <option value="fbx">FBX</option>
+            <option value="glb" selected>GLB</option>
+            <option value="obj">OBJ</option>
+            <option value="ply">PLY</option>
+          </select>
+          <button type="button" id="project-export" disabled>Export Mesh</button>
           <output id="project-name" aria-label="Project name">Untitled</output>
           <span id="project-unsaved" role="status" hidden>Unsaved</span>
         </div>

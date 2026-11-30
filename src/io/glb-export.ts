@@ -1,14 +1,11 @@
 import { Group, Mesh, MeshStandardMaterial } from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { validateGraph } from '../core/graph.ts';
 import type { ConstructionGraph } from '../core/model.ts';
-import { generateSurfaceMeshes } from '../core/surfaces.ts';
 import { createSurfaceGeometry } from '../view/surface-geometry.ts';
+import { exportSurfaces } from './mesh-data.ts';
 
 export async function exportGlb(graph: ConstructionGraph, name: string): Promise<ArrayBuffer> {
-  validateGraph(graph);
-  const patches = generateSurfaceMeshes(graph);
-  if (!patches.size) throw new Error('Create at least one surface before exporting GLB.');
+  const patches = exportSurfaces(graph);
   const output = new Group();
   output.name = name;
   const material = new MeshStandardMaterial({ color: 0x8b919a, roughness: 0.72, metalness: 0 });

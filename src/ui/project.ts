@@ -1,8 +1,9 @@
 import { emptyGraph } from '../project/document.ts';
 import type { createDocument } from '../project/document.ts';
-import { parseProject, serializeProject } from '../project/file.ts';
+import { parseProject, projectExtension, serializeProject } from '../project/file.ts';
 import type { ProjectFile } from '../project/file.ts';
 import type { Unit } from '../core/model.ts';
+import type { MeshFormat } from '../io/mesh-export.ts';
 
 function download(data: Blob, filename: string) {
   const url = URL.createObjectURL(data);
@@ -34,6 +35,7 @@ export function createProjectActions(
   const newButton = document.querySelector<HTMLButtonElement>('#project-new')!;
   const openButton = document.querySelector<HTMLButtonElement>('#project-open')!;
   const exportButton = document.querySelector<HTMLButtonElement>('#project-export')!;
+  const formatSelect = document.querySelector<HTMLSelectElement>('#mesh-format')!;
   const fileInput = document.querySelector<HTMLInputElement>('#project-file')!;
   const nameOutput = document.querySelector<HTMLOutputElement>('#project-name')!;
   const marker = document.querySelector<HTMLElement>('#project-unsaved')!;
@@ -60,6 +62,7 @@ export function createProjectActions(
     else window.addEventListener('beforeunload', warnBeforeUnload);
     newButton.disabled = openButton.disabled = opening;
     exportButton.disabled = exporting || model.graph.surfaces.size === 0;
+    formatSelect.disabled = exporting;
   }
 
   function snapshot(): ProjectFile {
@@ -83,14 +86,14 @@ export function createProjectActions(
   function save(saveAs = false) {
     const proposed = saveAs ? window.prompt('Save project as', name) : name;
     if (proposed === null) return;
-    const nextName = proposed.trim().replace(/\.surfer3d$/i, '').trim();
+    const nextName = proposed.trim().replace(/\.(s3d|surfer3d)$/i, '').trim();
     if (!nextName) {
       notify('Enter a project name.', true);
       return;
     }
     const project = { ...snapshot(), name: nextName };
     try {
-      const target = filename(nextName, 'surfer3d');
+      const target = filename(nextName, projectExtension);
       download(new Blob([serializeProject(project)], { type: 'application/json' }), target);
       name = nextName;
       cleanGraph = project.graph;
@@ -131,15 +134,16 @@ export function createProjectActions(
   exportButton.addEventListener('click', async () => {
     if (exporting) return;
     const project = snapshot();
+    const format = formatSelect.value as MeshFormat;
     exporting = true;
     refresh();
     try {
-      const { exportGlb } = await import('../io/glb-export.ts');
-      const data = await exportGlb(project.graph, project.name);
-      const target = filename(project.name, 'glb');
-      download(new Blob([data], { type: 'model/gltf-binary' }), target);
+      const { exportMesh } = await import('../io/mesh-export.ts');
+      const data = await exportMesh(project.graph, project.name, format);
+      const target = filename(project.name, format);
+      download(data, target);
       notify(`Exported ${target}.`);
-    } catch (error) { notify(`GLB export failed. ${errorText(error)}`, true); }
+    } catch (error) { notify(`${format.toUpperCase()} export failed. ${errorText(error)}`, true); }
     finally {
       exporting = false;
       refresh();

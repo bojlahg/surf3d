@@ -4,7 +4,10 @@ import { surfaceComponents, validateSurfaces } from '../core/surfaces.ts';
 import { nextEntityCounters } from './document.ts';
 import type { EntityCounters } from './document.ts';
 
-const schemaVersion = 3;
+export const projectExtension = 's3d';
+const format = 'Surfer3D';
+const version = 1;
+const legacyVersion = 3;
 
 export interface ProjectFile {
   readonly projectId: Id;
@@ -156,8 +159,17 @@ export function parseProject(source: string): ProjectFile {
   let value: unknown;
   try { value = JSON.parse(source.replace(/^\uFEFF/, '')); }
   catch { throw new Error('The project file is not valid JSON.'); }
-  const raw = record(value, 'Project');
-  if (raw.schemaVersion !== schemaVersion) throw new Error(`Unsupported project version. Expected schemaVersion ${schemaVersion}.`);
+  const file = record(value, 'Project');
+  let raw = file;
+  if (file.format !== undefined) {
+    if (file.format !== format) throw new Error('Unrecognized project format. Open a Surfer3D project file.');
+    if (file.version !== version) throw new Error(`Unsupported S3D project version. Expected version ${version}.`);
+    const project = record(file.project, 'Project metadata');
+    const construction = record(file.construction, 'Construction');
+    raw = { ...file, projectId: project.id, name: project.name, units: project.units, vertices: construction.vertices, edges: construction.edges };
+  } else if (file.schemaVersion !== legacyVersion) {
+    throw new Error(`Unsupported project version. Open an S3D version ${version} or a legacy .surfer3d version ${legacyVersion} file.`);
+  }
   const projectId = text(raw.projectId, 'Project ID');
   const name = text(raw.name, 'Project name');
   const units = choice(raw.units, ['m', 'cm', 'mm'], 'Display units');
@@ -195,7 +207,8 @@ export function serializeProject(project: ProjectFile): string {
     topology: surface.topology, normalFlipped: surface.normalFlipped, minimalPartition: surface.minimalPartition,
   }));
   const value = {
-    schemaVersion, projectId, name, units, vertices: [...graph.vertices.values()], edges: [...graph.edges.values()],
+    format, version, project: { id: projectId, name, units },
+    construction: { vertices: [...graph.vertices.values()], edges: [...graph.edges.values()] },
     surfaces, componentRefinement, nextIds,
   };
   return `${JSON.stringify(value, null, 2)}\n`;

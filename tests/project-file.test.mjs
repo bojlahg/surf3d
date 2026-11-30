@@ -40,11 +40,12 @@ function sampleProject() {
   return { document, save, shared, third };
 }
 
-test('version 3 round trip retains parametric geometry, custom guides, units, and reserved IDs', () => {
+test('S3D version 1 round trip retains parametric geometry, custom guides, units, and reserved IDs', () => {
   const { document, save, shared } = sampleProject();
   const source = save();
   const raw = JSON.parse(source);
-  assert.equal(raw.schemaVersion, 3);
+  assert.equal(raw.format, 'Surfer3D');
+  assert.equal(raw.version, 1);
   assert.deepEqual(raw.componentRefinement, { s1: 1 });
   for (const patch of raw.surfaces) {
     assert.equal(patch.boundary.filter(entry => 'surfaceGuide' in entry).length, 1);
@@ -52,8 +53,8 @@ test('version 3 round trip retains parametric geometry, custom guides, units, an
   }
   assert.equal('meshes' in raw, false);
   const loaded = parseProject(source);
-  assert.equal(loaded.projectId, raw.projectId);
-  assert.equal(loaded.name, raw.name);
+  assert.equal(loaded.projectId, raw.project.id);
+  assert.equal(loaded.name, raw.project.name);
   assert.equal(loaded.units, 'cm');
   assert.deepEqual(loaded.graph, document.graph);
   assert.deepEqual(loaded.nextIds, document.nextIds);
@@ -67,6 +68,17 @@ test('version 3 round trip retains parametric geometry, custom guides, units, an
   assert.deepEqual(reopened.graph, loaded.graph);
 });
 
+test('a legacy .surfer3d project opens with the same data and saves in S3D', () => {
+  const { save } = sampleProject();
+  const { project, construction, surfaces, componentRefinement, nextIds } = JSON.parse(save());
+  const legacy = { schemaVersion: 3, projectId: project.id, name: project.name, units: project.units,
+    ...construction, surfaces, componentRefinement, nextIds };
+  const restored = parseProject(JSON.stringify(legacy));
+  assert.deepEqual(restored, parseProject(save()));
+  assert.equal(serializeProject(restored), save());
+  assert.throws(() => parseProject(JSON.stringify({ ...legacy, schemaVersion: 4 })), /Unsupported project version/);
+});
+
 test('opening rejects damaged references, values, component settings, and a third surface', () => {
   const { document, save, shared, third } = sampleProject();
   const before = document.graph;
@@ -78,10 +90,11 @@ test('opening rejects damaged references, values, component settings, and a thir
     assert.equal(document.canUndo, true);
   };
   assert.throws(() => parseProject('{'), /valid JSON/);
-  reject(project => { project.schemaVersion = 4; }, /Unsupported project version/);
-  reject(project => { project.vertices[0].position[0] = '0'; }, /finite number/);
-  reject(project => { project.vertices.push(project.vertices[0]); }, /Duplicate entity ID v1/);
-  reject(project => { project.edges[0].startVertexId = 'v200'; }, /Edge e1 refers to missing vertex v200/);
+  reject(project => { project.version = 2; }, /Unsupported S3D project version/);
+  reject(project => { project.format = 'Other'; }, /Unrecognized project format/);
+  reject(project => { project.construction.vertices[0].position[0] = '0'; }, /finite number/);
+  reject(project => { project.construction.vertices.push(project.construction.vertices[0]); }, /Duplicate entity ID v1/);
+  reject(project => { project.construction.edges[0].startVertexId = 'v200'; }, /Edge e1 refers to missing vertex v200/);
   reject(project => { project.surfaces[0].boundary[0].edgeId = 'e200'; }, /Surface s1 refers to missing edge e200/);
   reject(project => {
     const side = project.surfaces[0].boundary.find(entry => entry.edgeId === shared);

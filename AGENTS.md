@@ -17,7 +17,7 @@
 - Use strict TypeScript, Vite, and Three.js with WebGL2. Keep the interface in HTML, CSS, and TypeScript. Process assets locally and pin dependencies with the lockfile.
 - Keep construction vertices, edges, and surface parameters as the source of truth. Give them stable IDs and regenerate derived meshes from that data. Keep the geometry core independent of Three.js and the DOM.
 - Validate document edits before committing undoable commands. Enforce the two-surface limit for each construction edge. Keep surface direction handles on the individual surface boundary, with an independent set for each adjacent surface.
-- Keep workplane and camera state separate from the document and its Undo/Redo history. Export GLB from generated geometry and save the parametric document in `.surfer3d` files.
+- Keep workplane and camera state separate from the document and its Undo/Redo history. Save parametric projects as `.s3d`, read legacy `.surfer3d` projects, and export FBX, GLB, OBJ, and PLY from generated geometry.
 
 ## Documentation and verification
 

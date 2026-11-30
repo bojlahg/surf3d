@@ -56,17 +56,17 @@ The Outline checkboxes control edge and surface visibility in the workspace. Dra
 
 ## Projects and export
 
-1. Use **New** to start an empty project. **Save Project** downloads the current project as a `.surfer3d` file. **Save As** asks for a new project name and downloads a file under that name.
-2. Use **Open** to reopen a saved `.surfer3d` file after a page reload or in another session. A file restores construction IDs, curves, custom guides, shape and topology settings, display units, and shared refinement. A successful open starts a fresh Undo/Redo history.
-3. Use **Export GLB** to download the generated surfaces in meters with Y up. Each connected component uses one shared mesh origin and keeps its world placement in node transforms. The file contains triangles and their normals. Use `.surfer3d` to continue editing the frame and quad layout.
+1. Use **New** to start an empty project. **Save Project** downloads a native `.s3d` file. **Save As** asks for a project name before downloading.
+2. Use **Open** to restore a project from `.s3d` or from a legacy version 3 `.surfer3d` file. Opening restores construction IDs, curves, custom guides, surface settings, display units, and shared refinement. It starts a fresh Undo/Redo history.
+3. Select **FBX**, **GLB**, **OBJ**, or **PLY**, then use **Export Mesh**. Each format exports the generated surfaces with normals in meters and with Y up. FBX, OBJ, and PLY store quads. GLB stores triangles. Use `.s3d` to continue editing the frame and patch parameters.
 
 The **Unsaved** indicator tracks edits and display-unit changes since the last save. **New** and **Open** ask before discarding edits, and supported browsers warn before a dirty page closes or reloads. Open checks the full document before replacing the current model.
 
-For a scale and orientation check, close the `2 × 1 × 0.5 m` box with six Grid patches. Save, reload, open, edit a vertex, and undo the edit. Export GLB and verify six surface meshes and the three axis lengths in a glTF viewer. In Unity, import the GLB using the [glTFast editor importer](https://docs.unity3d.com/Packages/com.unity.cloud.gltfast@6.12/manual/ImportEditor.html).
+For a scale and orientation check, close the `2 × 1 × 0.5 m` box with six Grid patches. Save, reload, open, edit a vertex, and undo the edit. Export the mesh and check its three axis lengths. Unity imports FBX directly and can import GLB with [glTFast](https://docs.unity3d.com/Packages/com.unity.cloud.gltfast@6.12/manual/ImportEditor.html). When importing OBJ or PLY, use one meter per unit and Y up wherever the importer offers those settings.
 
 ## MVP limitations
 
 - Surface creation accepts one simple loop of 3–6 edges. Grid needs four sides. Minimal depends on the quality of the shared samples.
 - Transverse guides provide local shape control. Smooth tangent or curvature continuity across a seam requires manual adjustment.
-- Open shells can be exported. The Outline reports open surface edges. GLB uses one neutral material and excludes construction geometry, textures, UVs, and editor helpers.
-- **Open** accepts native version 3 projects. Mesh import and project-format migrations are outside the MVP.
+- Open shells can be exported. The Outline reports open surface edges. Mesh export includes generated faces and normals. GLB adds one neutral material.
+- **Open** supports S3D version 1 and legacy `.surfer3d` version 3. Mesh import is outside the MVP.
