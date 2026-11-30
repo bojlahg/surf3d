@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { distance, edgePositions } from '../src/core/graph.ts';
+import { distance, edgeCurve, edgePositions } from '../src/core/graph.ts';
+import { buildSurface } from '../src/core/surfaces.ts';
+import { add } from '../src/core/vector.ts';
 import { createDocument } from '../src/project/document.ts';
 
 const existing = id => ({ kind: 'vertex', id });
@@ -71,6 +73,46 @@ test('setting edge length moves the end and updates other edges sharing that ver
   const before = document.graph;
   assert.throws(() => document.dispatch({ type: 'move-vertex', id: c, position: [2, 0, 0] }), /positive length/);
   assert.equal(document.graph, before);
+});
+
+test('translating vertices previews and commits one validated edit with a shared displacement', () => {
+  const document = createDocument();
+  const a = vertex(document, [0, 0, 0]), b = vertex(document, [2, 0, 0]);
+  const c = vertex(document, [2, 0, 2]), d = vertex(document, [0, 0, 2]);
+  const fixed = vertex(document, [4, 0, 0]);
+  const curved = document.dispatch({ type: 'add-edge', start: existing(c), end: existing(d), controls: [[1.5, 0, 2.25], [0.5, 0, 2.25]] }).id;
+  const boundary = [line(document, existing(a), existing(b)), line(document, existing(b), existing(c)), curved, line(document, existing(d), existing(a))];
+  const surface = document.dispatch({ type: 'create-surface', edges: boundary, shape: 'flat', normalFlipped: false }).id;
+  document.replace(document.graph, document.nextIds);
+  const before = document.graph;
+  const counters = document.nextIds;
+  assert.throws(() => document.dispatch({ type: 'translate-vertices', ids: [a, c], delta: [0, 1, 0] }), /coplanar/);
+  assert.throws(() => document.dispatch({ type: 'translate-vertices', ids: [a, 'missing'], delta: [2, 0, 0] }), /no longer exists/);
+  assert.equal(document.graph, before);
+  assert.equal(document.canUndo, false);
+
+  // Moving the first vertex alone by this displacement would collapse its edge.
+  const delta = [2, 0, 0];
+  const command = { type: 'translate-vertices', ids: [a, b, c, d, a], delta };
+  const preview = document.preview(command).graph;
+  const patch = buildSurface(before, before.surfaces.get(surface));
+  const movedPatch = buildSurface(preview, preview.surfaces.get(surface));
+  assert.deepEqual(movedPatch.vertices, patch.vertices.map(point => add(point, delta)));
+  assert.deepEqual(movedPatch.quads, patch.quads);
+  assert.deepEqual(edgeCurve(preview, preview.edges.get(curved)), edgeCurve(before, before.edges.get(curved)).map(point => add(point, delta)));
+  assert.equal(preview.vertices.get(fixed), before.vertices.get(fixed));
+  assert.equal(document.graph, before);
+  assert.equal(document.canUndo, false);
+
+  document.dispatch(command);
+  const moved = document.graph;
+  assert.deepEqual(moved, preview);
+  assert.deepEqual(document.nextIds, counters);
+  assert.equal(document.undo(), true);
+  assert.equal(document.graph, before);
+  assert.equal(document.canUndo, false);
+  assert.equal(document.redo(), true);
+  assert.equal(document.graph, moved);
 });
 
 test('merging and deleting update all incident references in one undo step', () => {

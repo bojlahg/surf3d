@@ -21,6 +21,7 @@ export interface SurfacePaint {
 
 export function createSurfaceView() {
   const group = new Group();
+  const content = new Group();
   const patches = new Group();
   const guides = new Group();
   const fills = new Map<Id, Mesh<BufferGeometry, MeshLambertMaterial>>();
@@ -35,7 +36,8 @@ export function createSurfaceView() {
   ribbons.renderOrder = 4;
   const keyLight = new DirectionalLight(0xffffff, 1.15);
   keyLight.position.set(3, 6, 4);
-  group.add(patches, wire, guides, keyLight, new HemisphereLight(0xe1ecff, 0x8399ac, 1.15));
+  content.add(patches, wire, guides);
+  group.add(content, keyLight, new HemisphereLight(0xe1ecff, 0x8399ac, 1.15));
   let lastMeshes: ReadonlyMap<Id, SurfaceMesh> | undefined;
 
   function update(paint: SurfacePaint, selection: ReadonlyMap<Id, EntityRef>) {
@@ -135,5 +137,5 @@ export function createSurfaceView() {
     return selection;
   }
 
-  return { group, update, pick };
+  return { group, update, pick, setOffset(offset: Vec3) { content.position.set(...offset); } };
 }

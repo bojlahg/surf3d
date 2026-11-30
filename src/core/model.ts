@@ -58,5 +58,6 @@ export interface EntityRef {
 }
 
 export type Endpoint = { kind: 'vertex'; id: Id } | { kind: 'point'; position: Vec3 };
-export type MoveTarget = { kind: 'vertex'; id: Id } | { kind: 'handle'; id: Id; handle: Handle }
+export type MoveTarget = { kind: 'vertex'; id: Id } | { kind: 'vertices'; ids: ReadonlySet<Id>; pivot: Vec3 }
+  | { kind: 'handle'; id: Id; handle: Handle }
   | { kind: 'guide'; id: Id; edgeId: Id; t: GuideT };

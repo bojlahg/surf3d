@@ -4,6 +4,7 @@ import { dependentSurfaces, surfaceAdjacency, vertexSurfaceInfo } from '../core/
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { centroid } from '../core/surface-topology.ts';
 import type { ConstructionGraph, Endpoint, EntityRef, Handle, Id, MoveTarget, Unit, Vec3, Vertex } from '../core/model.ts';
+import { sub } from '../core/vector.ts';
 import { createDocument } from '../project/document.ts';
 import type { Command } from '../project/document.ts';
 import {
@@ -35,7 +36,7 @@ const defaultStatus: Record<Tool, string> = {
   vertex: 'Click to place a vertex or enter coordinates.',
   line: 'Pick the start of a line.',
   bezier: 'Pick the start of a Bézier edge.',
-  move: 'Select a vertex and drag a move handle or enter coordinates.',
+  move: 'Drag a move handle to translate the selected vertices.',
   connect: 'Pick two existing vertices to connect.',
 };
 
@@ -260,6 +261,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   function targetPosition(target: MoveTarget): Vec3 | undefined {
     if (target.kind === 'vertex') return model.graph.vertices.get(target.id)?.position;
+    if (target.kind === 'vertices') return target.pivot;
     if (target.kind === 'guide') return surfaceEditor.locateGuide(target)?.position;
     const edge = model.graph.edges.get(target.id);
     if (edge?.curve !== 'cubicBezier') return;
@@ -268,7 +270,13 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   function refreshGizmo() {
     let target: MoveTarget | null = null;
-    if (tool === 'move' && selected?.kind === 'vertex') target = { kind: 'vertex', id: selected.id };
+    if (tool === 'move') {
+      if (selected?.kind === 'vertex') target = { kind: 'vertex', id: selected.id };
+      else {
+        const ids = [...selection.values()].filter(entity => entity.kind === 'vertex').map(entity => entity.id);
+        if (ids.length) target = { kind: 'vertices', ids: new Set(ids), pivot: centroid(ids.map(id => vertexPosition(model.graph, id))) };
+      }
+    }
     if (!drawing() && tool !== 'connect' && selected?.kind === 'edge' && activeHandle && !hiddenEdges.has(selected.id)) {
       target = { kind: 'handle', id: selected.id, handle: activeHandle };
     }
@@ -300,7 +308,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   function apply(command: Command, message: string): boolean {
     try {
       const next = model.dispatch(command);
-      storeSelection(new Map(next ? [[next.id, next]] : []));
+      if (command.type !== 'translate-vertices') storeSelection(new Map(next ? [[next.id, next]] : []));
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), true);
       view.requestDraw();
@@ -442,14 +450,19 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       pointerStatus.value = proposal ? `${proposal.position.map(value => format(value * unitScale[unit])).join(', ')} ${unit} · ${proposal.source}${pendingPosition ? ` · ${measure(distance(pendingPosition, proposal.position))}` : ''}` : '';
     }
 
-    const patches = surfaceEditor.paint(moving);
+    // A whole-model translation can reuse the generated geometry until the edit is committed.
+    const offset = moving?.target.kind === 'vertices' && moving.target.ids.size === model.graph.vertices.size
+      ? sub(moving.position, moving.target.pivot) : null;
+    const previewMove = offset ? null : moving;
+    camera.setModelOffset(offset);
+    const patches = surfaceEditor.paint(previewMove);
     const showFramework = frameworkVisible();
-    const key = JSON.stringify([hover?.id, snap?.key, draftPoints, draftPath, moving, activeHandle, visibilityRevision, showFramework,
+    const key = JSON.stringify([hover?.id, snap?.key, draftPoints, draftPath, previewMove, activeHandle, visibilityRevision, showFramework,
       surfaceEditor.contourColor, patches.mode, patches.previewId, patches.activeGuide, patches.ribbons.length,
       patches.guides.map(guide => [guide.surfaceId, guide.edgeId, guide.t])]);
     const frame = frames.get(target);
     if (frame?.graph !== model.graph || frame.surfaces !== patches.meshes || frame.selection !== selection || frame.key !== key) {
-      camera.paint(model.graph, { selection, hover, snapIds: snap?.ids ?? new Set(), draftPoints, draftPath, moving, activeHandle, hiddenEdges,
+      camera.paint(model.graph, { selection, hover, snapIds: snap?.ids ?? new Set(), draftPoints, draftPath, moving: previewMove, activeHandle, hiddenEdges,
         contour: new Set(contour.length > 1 ? contour : []), contourColor: surfaceEditor.contourColor });
       camera.paintSurfaces(patches, showFramework, selection);
       frames.set(target, { graph: model.graph, surfaces: patches.meshes, selection, key });
@@ -549,7 +562,6 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     if (view.transforming) view.cancelMove();
     if (!(redo ? model.redo() : model.undo())) return;
     start = null;
-    storeSelection(new Map(selected ? [[selected.id, selected]] : []));
     refreshPanels();
     notify(redo ? 'Edit redone.' : 'Edit undone.');
   }
@@ -565,6 +577,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   function resetWorkspace(projectUnits: Unit) {
     view.stopFly();
+    view.cancelMove();
     storeSelection(new Map());
     cancelPress();
     moving = pointer = null;
@@ -698,7 +711,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
         const current = targetPosition(target);
         if (position && current && !samePoint(current, position)) {
           const command = surfaceEditor.editCommand(target, position);
-          if (!command || !apply(command, target.kind === 'vertex' ? 'Vertex moved.' : target.kind === 'handle' ? 'Bézier handle moved.' : 'Surface direction updated.')) refreshPanels();
+          const message = target.kind === 'vertices' ? 'Selected vertices moved.' : target.kind === 'vertex' ? 'Vertex moved.' :
+            target.kind === 'handle' ? 'Bézier handle moved.' : 'Surface direction updated.';
+          if (!command || !apply(command, message)) refreshPanels();
         } else refreshPanels();
       },
     });
@@ -872,7 +887,11 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     } else if (!moved && event.target === view.canvas) activate(point, mode);
   });
   document.addEventListener('pointercancel', event => { if (down?.id === event.pointerId) cancelPress(); });
-  window.addEventListener('blur', cancelPress);
+  window.addEventListener('blur', () => {
+    cancelPress();
+    view.cancelMove();
+    view.setHeld(false);
+  });
   document.addEventListener('keydown', event => {
     const key = event.key.toLowerCase();
     const viewportFocus = event.target === pane.container || event.target === document.body || (view.flying && event.target === flyButton);

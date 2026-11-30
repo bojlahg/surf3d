@@ -173,7 +173,7 @@ While preparing a surface, its contour is highlighted. The preview must not repl
 | Command | Action |
 |---|---|
 | `1` / `2` / `3` | Vertex / Edge / Surface selection |
-| `G` | Move selected vertex (gizmo or numeric input) |
+| `G` | Move the selected vertices with one gizmo |
 | `Esc` | Exit Fly when active or cancel the current unfinished tool |
 | `Enter` | Confirm edit/creation |
 | `Delete` | Delete selection, with confirmation for affected patches |
@@ -203,6 +203,7 @@ In `Select`, left-drag a screen rectangle to replace the selection. `Shift` adds
 - `Add Vertex`: click in a Standard orthographic pane, click on the active plane in Workplane Sketch, or enter coordinates.
 - Internal coordinates use meters (`number` / double precision in JavaScript logic); display units can be m/cm/mm, with meters as the default.
 - Selected vertex: editable `X`, `Y`, `Z` fields and a conventional move gizmo.
+- For multiple selected vertices, place one move gizmo at their centroid. Translate every selected vertex by the same world-space offset. Validate the resulting framework and surfaces as one edit and record one Undo step per completed drag.
 - Numeric input must support precise positioning regardless of camera orientation.
 - Vertices have stable IDs independent of GPU buffer indices.
 
@@ -561,7 +562,7 @@ The code above shows only the minimum counting logic. A separate validator must 
 
 ### Document operations
 
-- Commands: `AddVertex`, `MoveVertex`, `AddEdge`, `EditBezierHandle`, `SetSurfaceDirectionHandle`, `AddSurfaceMidGuide`, `ResetSurfaceDirectionToAuto`, `MergeVertices`, `DeleteEntity`, `CreateSurface`, `UpdateSurfaceSettings`. It must be impossible to call `SetSurfaceDirectionHandle` without an existing owning Surface.
+- Commands: `AddVertex`, `MoveVertex`, `TranslateVertices`, `AddEdge`, `EditBezierHandle`, `SetSurfaceDirectionHandle`, `AddSurfaceMidGuide`, `ResetSurfaceDirectionToAuto`, `MergeVertices`, `DeleteEntity`, `CreateSurface`, `UpdateSurfaceSettings`. It must be impossible to call `SetSurfaceDirectionHandle` without an existing owning Surface.
 - Workspace layout, active pane, camera and Fly controls, active axial plane, its three offsets `d`, grid step, and snap highlighting belong to workspace state. Updating them leaves the document and its Undo/Redo history intact.
 - Save `.s3d` as UTF-8 versioned JSON for local file storage.
 - `Open` validates references, types, values, and the `<= 2` invariant for all edges. It must not partially load a damaged document.

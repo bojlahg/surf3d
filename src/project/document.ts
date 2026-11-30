@@ -1,6 +1,7 @@
 import { distance, edgePositions, validateGraph, vertexPosition } from '../core/graph.ts';
 import { buildSurface, defaultTopology, dependentSurfaces, orderBoundary, surfaceComponent, validateSurfaces } from '../core/surfaces.ts';
 import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, Refinement, Surface, SurfaceShape, SurfaceTopology, Vec3, Vertex } from '../core/model.ts';
+import { add } from '../core/vector.ts';
 
 type SurfaceSettings = {
   shape: SurfaceShape;
@@ -34,6 +35,7 @@ export function nextEntityCounters(graph: ConstructionGraph, saved?: EntityCount
 export type Command =
   | { type: 'add-vertex'; position: Vec3 }
   | { type: 'move-vertex'; id: Id; position: Vec3 }
+  | { type: 'translate-vertices'; ids: readonly Id[]; delta: Vec3 }
   | { type: 'add-edge'; start: Endpoint; end: Endpoint; controls?: readonly [Vec3, Vec3] }
   | { type: 'edit-bezier-handle'; id: Id; handle: Handle; position: Vec3 }
   | { type: 'set-edge-length'; id: Id; length: number }
@@ -115,6 +117,14 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
       vertexPosition(draft, command.id);
       draft.vertices.set(command.id, { id: command.id, position: [...command.position] });
       return { kind: 'vertex', id: command.id };
+    }
+    case 'translate-vertices': {
+      if (!command.ids.length) throw new Error('Select vertices to move.');
+      for (const id of new Set(command.ids)) {
+        const position = add(vertexPosition(draft, id), command.delta);
+        draft.vertices.set(id, { id, position });
+      }
+      return null;
     }
     case 'add-edge': {
       const startVertexId = resolveEndpoint(draft, command.start);

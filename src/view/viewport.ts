@@ -25,6 +25,7 @@ interface ViewportEvents {
 }
 
 interface MovePlane { point: Vec3; normal: Vec3 }
+const modelOrigin: Vec3 = [0, 0, 0];
 
 export function createViewport(container: HTMLElement) {
   const canvas = document.createElement('canvas');
@@ -281,6 +282,11 @@ export function createViewport(container: HTMLElement) {
     paintSurfaces(state: SurfacePaint, showFramework: boolean, selection: ReadonlyMap<Id, EntityRef>) {
       wire.group.visible = showFramework;
       surfaces.update(state, selection);
+    },
+    setModelOffset(offset: Vec3 | null) {
+      const position = offset ?? modelOrigin;
+      wire.group.position.set(...position);
+      surfaces.setOffset(position);
     },
     showMoveHandle(target: MoveTarget | null, position?: Vec3, plane?: MovePlane) {
       moveTarget = target;

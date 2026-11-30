@@ -252,6 +252,7 @@ export function createSurfaceEditor(
 
   function editCommand(target: MoveTarget, position: Vec3): Command | undefined {
     if (target.kind === 'vertex') return { type: 'move-vertex', id: target.id, position };
+    if (target.kind === 'vertices') return { type: 'translate-vertices', ids: [...target.ids], delta: sub(position, target.pivot) };
     if (target.kind === 'handle') return { type: 'edit-bezier-handle', id: target.id, handle: target.handle, position };
     const base = locateGuide(target)?.base;
     if (base) return { type: 'edit-guide', id: target.id, edgeId: target.edgeId, t: target.t, offset: sub(position, base) };

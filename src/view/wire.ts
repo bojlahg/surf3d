@@ -5,6 +5,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { sampleCurve } from '../core/curves.ts';
 import { edgeCurve } from '../core/graph.ts';
 import type { ConstructionGraph, EntityRef, Handle, Id, MoveTarget, Vec3 } from '../core/model.ts';
+import { add, sub } from '../core/vector.ts';
 
 export interface FrameworkPaint {
   selection: ReadonlyMap<Id, EntityRef>;
@@ -82,7 +83,13 @@ export function createWire() {
   for (const object of group.children) object.visible = false;
 
   function update(graph: ConstructionGraph, paint: FrameworkPaint) {
-    const positionOf = (id: Id) => paint.moving?.target.kind === 'vertex' && paint.moving.target.id === id ? paint.moving.position : graph.vertices.get(id)!.position;
+    const { moving } = paint;
+    const shift = moving?.target.kind === 'vertices' ? sub(moving.position, moving.target.pivot) : undefined;
+    const positionOf = (id: Id) => {
+      if (moving?.target.kind === 'vertex' && moving.target.id === id) return moving.position;
+      const position = graph.vertices.get(id)!.position;
+      return shift && moving?.target.kind === 'vertices' && moving.target.ids.has(id) ? add(position, shift) : position;
+    };
     const boundaryColor = new Color(paint.contourColor);
     const colorOf = (kind: EntityRef['kind'], id: Id, normal: Color) => {
       if (kind === 'edge' && paint.contour.has(id)) return boundaryColor;
@@ -99,7 +106,6 @@ export function createWire() {
       if (paint.hiddenEdges.has(edge.id)) continue;
       let points = edgeCurve(graph, edge, positionOf);
       if (points.length === 4) {
-        const moving = paint.moving;
         if (moving?.target.kind === 'handle' && moving.target.id === edge.id) {
           points = [points[0], moving.target.handle === 'start' ? moving.position : points[1], moving.target.handle === 'end' ? moving.position : points[2], points[3]];
         }
