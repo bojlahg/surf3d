@@ -1,6 +1,7 @@
 export type Id = string;
 export type Vec3 = readonly [number, number, number];
 export type Quad = readonly [number, number, number, number];
+export type Unit = 'm' | 'cm' | 'mm';
 
 export interface Vertex {
   readonly id: Id;

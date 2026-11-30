@@ -16,6 +16,7 @@ export interface FrameworkPaint {
   moving: { target: MoveTarget; position: Vec3 } | null;
   contour: ReadonlySet<Id>;
   contourColor: number;
+  hiddenEdges: ReadonlySet<Id>;
 }
 
 const edgeColor = new Color(0x96a9b9);
@@ -95,6 +96,7 @@ export function createWire() {
     let handlePositions: Vec3[] = [];
     let guidePositions: number[] = [];
     for (const edge of graph.edges.values()) {
+      if (paint.hiddenEdges.has(edge.id)) continue;
       let points = edgeCurve(graph, edge, positionOf);
       if (points.length === 4) {
         const moving = paint.moving;

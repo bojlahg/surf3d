@@ -1,0 +1,202 @@
+import { validateGraph } from '../core/graph.ts';
+import type { ConstructionGraph, DirectedEdge, Edge, GuideSample, Id, Quad, Refinement, Surface, Unit, Vec3, Vertex } from '../core/model.ts';
+import { surfaceComponents, validateSurfaces } from '../core/surfaces.ts';
+import { nextEntityCounters } from './document.ts';
+import type { EntityCounters } from './document.ts';
+
+const schemaVersion = 3;
+
+export interface ProjectFile {
+  readonly projectId: Id;
+  readonly name: string;
+  readonly units: Unit;
+  readonly graph: ConstructionGraph;
+  readonly nextIds: EntityCounters;
+}
+
+function record(value: unknown, field: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${field} must be an object.`);
+  return value as Record<string, unknown>;
+}
+
+function list(value: unknown, field: string): unknown[] {
+  if (!Array.isArray(value)) throw new Error(`${field} must be an array.`);
+  return value;
+}
+
+function text(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !value.trim()) throw new Error(`${field} must be nonempty text.`);
+  return value;
+}
+
+function choice<T extends string | number | boolean>(value: unknown, options: readonly T[], field: string): T {
+  const option = options.find(candidate => candidate === value);
+  if (option === undefined) throw new Error(`${field} must be one of ${options.join(', ')}.`);
+  return option;
+}
+
+function finite(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${field} must be a finite number.`);
+  return value;
+}
+
+function vector(value: unknown, field: string): Vec3 {
+  const coordinates = list(value, field);
+  if (coordinates.length !== 3) throw new Error(`${field} must contain three coordinates.`);
+  const [x, y, z] = coordinates.map(item => finite(item, field));
+  return [x, y, z];
+}
+
+function entityId(value: unknown, kind: 'v' | 'e' | 's', field: string): Id {
+  const id = text(value, field);
+  const number = id.slice(1);
+  if (id[0] !== kind || !/^[1-9][0-9]*$/.test(number) || !Number.isSafeInteger(Number(number))) {
+    throw new Error(`${field} must be a ${kind}-prefixed entity ID with a positive safe integer.`);
+  }
+  return id;
+}
+
+function entities<T extends { id: Id }>(value: unknown, field: string, parse: (item: Record<string, unknown>) => T) {
+  const result = new Map<Id, T>();
+  for (const [index, raw] of list(value, field).entries()) {
+    const entity = parse(record(raw, `${field}[${index}]`));
+    if (result.has(entity.id)) throw new Error(`Duplicate entity ID ${entity.id}.`);
+    result.set(entity.id, entity);
+  }
+  return result;
+}
+
+function readVertex(raw: Record<string, unknown>): Vertex {
+  const id = entityId(raw.id, 'v', 'Vertex ID');
+  return { id, position: vector(raw.position, `Vertex ${id} position`) };
+}
+
+function readEdge(raw: Record<string, unknown>, vertices: ReadonlyMap<Id, Vertex>): Edge {
+  const id = entityId(raw.id, 'e', 'Edge ID');
+  const startVertexId = entityId(raw.startVertexId, 'v', `Edge ${id} start vertex`);
+  const endVertexId = entityId(raw.endVertexId, 'v', `Edge ${id} end vertex`);
+  for (const vertex of [startVertexId, endVertexId]) {
+    if (!vertices.has(vertex)) throw new Error(`Edge ${id} refers to missing vertex ${vertex}.`);
+  }
+  const curve = choice(raw.curve, ['line', 'cubicBezier'], `Edge ${id} curve`);
+  const endpoints = { id, startVertexId, endVertexId };
+  if (curve === 'line') {
+    if (raw.controlFromStart !== undefined || raw.controlFromEnd !== undefined) throw new Error(`Line ${id} cannot have Bézier handles.`);
+    return { ...endpoints, curve };
+  }
+  return {
+    ...endpoints, curve,
+    controlFromStart: vector(raw.controlFromStart, `Edge ${id} start handle`),
+    controlFromEnd: vector(raw.controlFromEnd, `Edge ${id} end handle`),
+  };
+}
+
+function readBoundary(value: unknown, id: Id, edges: ReadonlyMap<Id, Edge>): DirectedEdge[] {
+  return list(value, `Surface ${id} boundary`).map(item => {
+    const raw = record(item, `Surface ${id} boundary entry`);
+    const edgeId = entityId(raw.edgeId, 'e', `Surface ${id} boundary edge`);
+    if (!edges.has(edgeId)) throw new Error(`Surface ${id} refers to missing edge ${edgeId}.`);
+    const entry = { edgeId, reversed: choice(raw.reversed, [true, false], `Surface ${id}, edge ${edgeId} reversed`) };
+    if (raw.surfaceGuide === undefined) return entry;
+    const field = `Surface ${id}, edge ${edgeId} guide`;
+    const guide = record(raw.surfaceGuide, field);
+    const surfaceGuide: GuideSample[] = list(guide.samples, `${field} samples`).map(sample => {
+      const point = record(sample, field);
+      return { t: choice(point.t, [0, 0.5, 1], `${field} parameter`), offset: vector(point.offset, `${field} offset`) };
+    });
+    return { ...entry, surfaceGuide };
+  });
+}
+
+function readPartition(value: unknown, surface: Surface): readonly Quad[] | null {
+  const field = `Surface ${surface.id} Minimal partition`;
+  if (surface.topology !== 'minimal') throw new Error(`${field} requires Minimal topology.`);
+  if (value === null && surface.boundary.length === 3) return null;
+  return list(value, field).map(quad => {
+    const indices = list(quad, field);
+    if (indices.length !== 4 || new Set(indices).size !== 4) throw new Error(`${field} needs four distinct sample indices per quad.`);
+    const [a, b, c, d] = indices.map(index => {
+      if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= surface.boundary.length * 2) {
+        throw new Error(`${field} refers to an invalid boundary sample index.`);
+      }
+      return index;
+    });
+    return [a, b, c, d];
+  });
+}
+
+function readSurface(raw: Record<string, unknown>, edges: ReadonlyMap<Id, Edge>): Surface {
+  const id = entityId(raw.id, 's', 'Surface ID');
+  const shape = record(raw.shape, `Surface ${id} shape`);
+  const surface: Surface = {
+    id, boundary: readBoundary(raw.boundary, id, edges), refinement: 0,
+    topology: choice(raw.topology, ['minimal', 'radial', 'grid'], `Surface ${id} topology`),
+    shape: choice(shape.mode, ['flat', 'guided', 'convex', 'concave'], `Surface ${id} shape mode`),
+    bulge: finite(shape.bulgeMeters, `Surface ${id} bulge`),
+    normalFlipped: choice(raw.normalFlipped, [true, false], `Surface ${id} normalFlipped`),
+  };
+  return raw.minimalPartition === undefined ? surface : { ...surface, minimalPartition: readPartition(raw.minimalPartition, surface) };
+}
+
+function applyRefinement(graph: ConstructionGraph, surfaces: Map<Id, Surface>, value: unknown) {
+  const levels = new Map<Id, Refinement>();
+  for (const [id, raw] of Object.entries(record(value, 'Component refinement'))) {
+    if (!surfaces.has(id)) throw new Error(`Component refinement refers to missing surface ${id}.`);
+    levels.set(id, choice(raw, [0, 1, 2], `Component ${id} refinement`));
+  }
+  for (const component of surfaceComponents(graph)) {
+    const keys = component.filter(surface => levels.has(surface.id));
+    if (keys.length !== 1) throw new Error(`The component containing ${component[0].id} needs exactly one refinement level.`);
+    const refinement = levels.get(keys[0].id)!;
+    for (const surface of component) surfaces.set(surface.id, { ...surface, refinement });
+  }
+}
+
+export function parseProject(source: string): ProjectFile {
+  let value: unknown;
+  try { value = JSON.parse(source.replace(/^\uFEFF/, '')); }
+  catch { throw new Error('The project file is not valid JSON.'); }
+  const raw = record(value, 'Project');
+  if (raw.schemaVersion !== schemaVersion) throw new Error(`Unsupported project version. Expected schemaVersion ${schemaVersion}.`);
+  const projectId = text(raw.projectId, 'Project ID');
+  const name = text(raw.name, 'Project name');
+  const units = choice(raw.units, ['m', 'cm', 'mm'], 'Display units');
+  const vertices = entities(raw.vertices, 'Vertices', readVertex);
+  const edges = entities(raw.edges, 'Edges', item => readEdge(item, vertices));
+  const surfaces = entities(raw.surfaces, 'Surfaces', item => readSurface(item, edges));
+  const graph = { vertices, edges, surfaces };
+  applyRefinement(graph, surfaces, raw.componentRefinement);
+  validateGraph(graph);
+  for (const [id, minimalPartition] of validateSurfaces(graph)) {
+    const surface = surfaces.get(id)!;
+    if (surface.minimalPartition !== undefined) throw new Error(`Surface ${id} has an invalid saved Minimal partition.`);
+    surfaces.set(id, { ...surface, minimalPartition });
+  }
+  const counters = raw.nextIds === undefined ? undefined : record(raw.nextIds, 'Entity counters');
+  const nextIds = nextEntityCounters(graph, counters && {
+    vertex: finite(counters.vertex, 'Next vertex ID'),
+    edge: finite(counters.edge, 'Next edge ID'),
+    surface: finite(counters.surface, 'Next surface ID'),
+  });
+  return { projectId, name, units, graph, nextIds };
+}
+
+export function serializeProject(project: ProjectFile): string {
+  const { projectId, name, units, graph, nextIds } = project;
+  const componentRefinement = Object.fromEntries(surfaceComponents(graph).map(component => [
+    component.map(surface => surface.id).sort()[0], component[0].refinement,
+  ]));
+  const surfaces = [...graph.surfaces.values()].map(surface => ({
+    id: surface.id,
+    boundary: surface.boundary.map(({ edgeId, reversed, surfaceGuide }) => ({
+      edgeId, reversed, surfaceGuide: surfaceGuide && { samples: surfaceGuide },
+    })),
+    shape: { mode: surface.shape, bulgeMeters: surface.bulge },
+    topology: surface.topology, normalFlipped: surface.normalFlipped, minimalPartition: surface.minimalPartition,
+  }));
+  const value = {
+    schemaVersion, projectId, name, units, vertices: [...graph.vertices.values()], edges: [...graph.edges.values()],
+    surfaces, componentRefinement, nextIds,
+  };
+  return `${JSON.stringify(value, null, 2)}\n`;
+}

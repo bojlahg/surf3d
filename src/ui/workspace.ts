@@ -1,9 +1,9 @@
 import { curveLength, evaluateCurve, interpolate, sampleCurve } from '../core/curves.ts';
 import { distance, edgeCurve, geometryEpsilon, vertexPosition } from '../core/graph.ts';
-import { dependentSurfaces, surfaceFanCount } from '../core/surfaces.ts';
+import { dependentSurfaces, surfaceAdjacency, vertexSurfaceInfo } from '../core/surfaces.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { centroid } from '../core/surface-topology.ts';
-import type { ConstructionGraph, Endpoint, EntityRef, Handle, Id, MoveTarget, Vec3, Vertex } from '../core/model.ts';
+import type { ConstructionGraph, Endpoint, EntityRef, Handle, Id, MoveTarget, Unit, Vec3, Vertex } from '../core/model.ts';
 import { createDocument } from '../project/document.ts';
 import type { Command } from '../project/document.ts';
 import {
@@ -15,9 +15,10 @@ import type { createViewport, PlaneMode } from '../view/viewport.ts';
 import { views } from '../view/views.ts';
 import type { View } from '../view/views.ts';
 import { createSurfaceEditor, shapeLabel } from './surfaces.ts';
+import { createProjectActions } from './project.ts';
+import { setupSidePanels } from './panels.ts';
 
 type Tool = 'select' | 'vertex' | 'line' | 'bezier' | 'move' | 'connect';
-type Unit = 'm' | 'cm' | 'mm';
 type Viewport = NonNullable<ReturnType<typeof createViewport>>;
 interface Proposal { endpoint: Endpoint; position: Vec3; source: string }
 interface Pane { container: HTMLElement; viewport: Viewport; dimension: HTMLOutputElement }
@@ -106,6 +107,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   let wheelPlane = view.plane;
   let snapCache: { graph: ConstructionGraph; key: string; vertices: Vertex[]; ids: Set<Id> } | undefined;
   const frames = new Map<Pane, { graph: ConstructionGraph; surfaces: ReadonlyMap<Id, SurfaceMesh>; key: string }>();
+  const hiddenEdges = new Set<Id>();
+  const hiddenSurfaces = new Set<Id>();
+  let visibilityRevision = 0;
 
   const drawing = () => tool === 'vertex' || tool === 'line' || tool === 'bezier';
   const measure = (value: number) => `${format(value * unitScale[unit])} ${unit}`;
@@ -113,7 +117,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const lengthOf = (id: Id) => curveLength(edgeCurve(model.graph, model.graph.edges.get(id)!));
   const drawingPlane = () => pane === sketch ? view.plane : views[view.kind].plane;
   const depth = () => pane === sketch ? view.offset : 0;
-  const surfaceEditor = createSurfaceEditor(model, apply, requestDraw, refreshGizmo, () => ({ name: unit, scale: unitScale[unit] }));
+  const surfaceEditor = createSurfaceEditor(model, apply, requestDraw, refreshGizmo, () => ({ name: unit, scale: unitScale[unit] }), hiddenSurfaces);
+  const project = createProjectActions(model, () => unit, resetWorkspace, notify);
 
   function requestDraw() {
     for (const candidate of panes) candidate.viewport.requestDraw();
@@ -144,6 +149,23 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     info.textContent = detail;
     button.append(info);
     item.append(button);
+    if (entity.kind !== 'vertex') {
+      const hidden = entity.kind === 'edge' ? hiddenEdges : hiddenSurfaces;
+      const visibility = document.createElement('input');
+      visibility.type = 'checkbox';
+      visibility.checked = !hidden.has(entity.id);
+      visibility.setAttribute('aria-label', `Show ${title(entity)}`);
+      visibility.title = visibility.getAttribute('aria-label')!;
+      visibility.addEventListener('change', () => {
+        if (visibility.checked) hidden.delete(entity.id);
+        else hidden.add(entity.id);
+        visibilityRevision++;
+        refreshGizmo();
+        requestDraw();
+      });
+      item.classList.add('with-visibility');
+      item.prepend(visibility);
+    }
     return item;
   }
 
@@ -155,6 +177,10 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     get<HTMLOutputElement>('vertex-count').value = String(graph.vertices.size);
     get<HTMLOutputElement>('edge-count').value = String(graph.edges.size);
     get('empty-scene').hidden = graph.vertices.size > 0;
+    const openEdges = [...surfaceAdjacency(graph).values()].filter(surfaces => surfaces.length === 1).length;
+    const meshStatus = get('mesh-status');
+    meshStatus.hidden = graph.surfaces.size === 0;
+    meshStatus.textContent = openEdges ? `Open shell · ${openEdges} boundary ${openEdges === 1 ? 'edge' : 'edges'}` : 'No open surface edges';
     vertexList.replaceChildren(...Array.from(graph.vertices.values(), entity => listItem({ kind: 'vertex', id: entity.id }, entity.position.map(value => format(value * unitScale[unit])).join(', '))));
     edgeList.replaceChildren(...Array.from(graph.edges.values(), entity => listItem({ kind: 'edge', id: entity.id }, measure(lengthOf(entity.id)))));
     surfaceList.replaceChildren(...Array.from(graph.surfaces.values(), entity => listItem({ kind: 'surface', id: entity.id }, shapeLabel[entity.shape])));
@@ -165,6 +191,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     addForm.hidden = tool !== 'vertex';
     undoButton.disabled = !model.canUndo;
     redoButton.disabled = !model.canRedo;
+    project.refresh();
 
     if (vertex) {
       get('vertex-title').textContent = `${title({ kind: 'vertex', id: vertex.id })} · ${unit}`;
@@ -174,7 +201,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
         if (candidate.startVertexId === vertex.id || candidate.endVertexId === vertex.id) degree++;
       }
       get<HTMLOutputElement>('vertex-degree').value = String(degree);
-      const fans = surfaceFanCount(graph, vertex.id);
+      const { fans, incident } = vertexSurfaceInfo(graph, vertex.id);
+      get<HTMLOutputElement>('vertex-surface-count').value = String(incident);
       const warning = get('vertex-surface-warning');
       warning.textContent = fans > 1 ? `Non-manifold vertex · ${fans} disconnected surface fans` : '';
       warning.hidden = fans <= 1;
@@ -215,7 +243,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   function refreshGizmo() {
     let target: MoveTarget | null = null;
     if (tool === 'move' && selected?.kind === 'vertex') target = { kind: 'vertex', id: selected.id };
-    if (!drawing() && tool !== 'connect' && selected?.kind === 'edge' && activeHandle) target = { kind: 'handle', id: selected.id, handle: activeHandle };
+    if (!drawing() && tool !== 'connect' && selected?.kind === 'edge' && activeHandle && !hiddenEdges.has(selected.id)) {
+      target = { kind: 'handle', id: selected.id, handle: activeHandle };
+    }
     if (!drawing() && tool !== 'connect' && surfaceEditor.target) target = surfaceEditor.target;
     const position = target ? targetPosition(target) : undefined;
     for (const candidate of panes) {
@@ -302,12 +332,12 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       if (id) return { kind: 'vertex', id };
     }
     if (tool === 'select' && (boundary || filter === 'all' || filter === 'edge')) {
-      const id = pickEdge(model.graph, point, view.projectSegment);
+      const id = pickEdge(model.graph, point, view.projectSegment, hiddenEdges);
       if (id) return { kind: 'edge', id };
     }
     if (!boundary && tool === 'select' && (filter === 'all' || filter === 'surface')) {
       const id = view.pickSurface(point, surfaceEditor.previewId);
-      if (id) return { kind: 'surface', id };
+      if (id && !hiddenSurfaces.has(id)) return { kind: 'surface', id };
     }
     return null;
   }
@@ -360,14 +390,15 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     }
 
     const patches = surfaceEditor.paint(moving);
-    const key = JSON.stringify([selected?.id, hover?.id, snap?.key, draftPoints, draftPath, moving, activeHandle,
+    const key = JSON.stringify([selected?.id, hover?.id, snap?.key, draftPoints, draftPath, moving, activeHandle, visibilityRevision,
       contour, surfaceEditor.contourColor, patches.mode, patches.previewId, patches.activeGuide, patches.ribbons.length,
       patches.guides.map(guide => [guide.surfaceId, guide.edgeId, guide.t])]);
     const frame = frames.get(target);
     if (frame?.graph !== model.graph || frame.surfaces !== patches.meshes || frame.key !== key) {
-      camera.paint(model.graph, { selection: selected, hover, snapIds: snap?.ids ?? new Set(), draftPoints, draftPath, moving, activeHandle,
+      camera.paint(model.graph, { selection: selected, hover, snapIds: snap?.ids ?? new Set(), draftPoints, draftPath, moving, activeHandle, hiddenEdges,
         contour: new Set(contour.length > 1 ? contour : []), contourColor: surfaceEditor.contourColor });
-      camera.paintSurfaces(patches, !patches.meshes.size || patches.mode !== 'surface' || drawing() || tool === 'move' || contour.length > 0);
+      const hasVisiblePatch = [...patches.meshes.keys()].some(id => !hiddenSurfaces.has(id));
+      camera.paintSurfaces(patches, !hasVisiblePatch || patches.mode !== 'surface' || drawing() || tool === 'move' || contour.length > 0);
       frames.set(target, { graph: model.graph, surfaces: patches.meshes, key });
     }
 
@@ -405,7 +436,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   function pickHandle(point: ScreenPoint): Handle | null {
-    if (selected?.kind !== 'edge') return null;
+    if (selected?.kind !== 'edge' || hiddenEdges.has(selected.id)) return null;
     const candidates = (['start', 'end'] as const).flatMap(handle => {
       const position = targetPosition({ kind: 'handle', id: selected!.id, handle });
       const p = position && view.project(position);
@@ -467,6 +498,27 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     contour = [];
     refreshPanels();
     notify(redo ? 'Edit redone.' : 'Edit undone.');
+  }
+
+  function setUnit(next: Unit) {
+    const from = unitScale[unit];
+    unit = next;
+    unitSelect.value = unit;
+    for (const input of coordinateInputs(addForm)) {
+      input.value = String(input.valueAsNumber / from * unitScale[unit]);
+    }
+  }
+
+  function resetWorkspace(projectUnits: Unit) {
+    view.stopFly();
+    selected = null;
+    contour = [];
+    activeHandle = null;
+    moving = pointer = down = null;
+    hiddenEdges.clear();
+    hiddenSurfaces.clear();
+    setUnit(projectUnits);
+    switchTool('select');
   }
 
   function deleteSelection() {
@@ -585,9 +637,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   planeSelect.addEventListener('change', () => sketch.viewport.setPlaneMode(planeSelect.value as PlaneMode));
   flyButton.addEventListener('click', () => view.toggleFly());
   unitSelect.addEventListener('change', () => {
-    const from = unitScale[unit];
-    unit = unitSelect.value as Unit;
-    for (const input of coordinateInputs(addForm)) input.value = String(input.valueAsNumber / from * unitScale[unit]);
+    setUnit(unitSelect.value as Unit);
     refreshPanels();
   });
   offsetInput.addEventListener('change', () => {
@@ -769,6 +819,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   sketch.viewport.setPlaneMode(planeSelect.value as PlaneMode);
   for (const candidate of panes) candidate.viewport.setGrid(gridStep, showGrid.checked);
   setWorkspace();
+  setupSidePanels(get('workspace'));
   refreshPanels();
   notify();
 }

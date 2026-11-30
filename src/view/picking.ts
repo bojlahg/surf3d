@@ -11,10 +11,11 @@ function segmentDistance(point: ScreenPoint, start: ScreenPoint, end: ScreenPoin
   return Math.hypot(point.x - start.x - dx * fraction, point.y - start.y - dy * fraction);
 }
 
-export function pickEdge(graph: ConstructionGraph, pointer: ScreenPoint, project: (start: Vec3, end: Vec3) => [ScreenPoint, ScreenPoint] | null): Id | null {
+export function pickEdge(graph: ConstructionGraph, pointer: ScreenPoint, project: (start: Vec3, end: Vec3) => [ScreenPoint, ScreenPoint] | null, hidden?: ReadonlySet<Id>): Id | null {
   let closest: Id | null = null;
   let best = 7;
   for (const edge of graph.edges.values()) {
+    if (hidden?.has(edge.id)) continue;
     const points = sampleCurve(edgeCurve(graph, edge));
     for (let i = 1; i < points.length; i++) {
       const segment = project(points[i - 1], points[i]);

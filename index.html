@@ -10,6 +10,16 @@
     <header class="app-header">
       <div class="toolbar">
         <h1>Surfer3D</h1>
+        <div class="project-controls" aria-label="Project">
+          <button type="button" id="project-new">New</button>
+          <button type="button" id="project-open">Open</button>
+          <input type="file" id="project-file" accept=".surfer3d,application/json" hidden />
+          <button type="button" id="project-save">Save Project</button>
+          <button type="button" id="project-save-as">Save As</button>
+          <button type="button" id="project-export" disabled>Export GLB</button>
+          <output id="project-name" aria-label="Project name">Untitled</output>
+          <span id="project-unsaved" role="status" hidden>Unsaved</span>
+        </div>
         <div class="view-controls">
           <label for="workspace-mode">Workspace</label>
           <select id="workspace-mode">
@@ -76,8 +86,8 @@
         </div>
       </div>
     </header>
-    <main class="workspace">
-      <details class="panel outline" open>
+    <main class="workspace" id="workspace">
+      <details class="panel outline" id="outline" open>
         <summary>Outline</summary>
         <div class="panel-body">
           <h2>Vertices <output id="vertex-count">0</output></h2>
@@ -86,9 +96,11 @@
           <ul id="edge-list" class="entity-list"></ul>
           <h2>Surfaces <output id="surface-count">0</output></h2>
           <ul id="surface-list" class="entity-list"></ul>
+          <p id="mesh-status" hidden></p>
           <p id="empty-scene">Empty scene</p>
         </div>
       </details>
+      <div class="panel-divider" role="separator" aria-orientation="vertical" aria-label="Resize Outline" aria-controls="outline" tabindex="0"></div>
       <div class="viewport-stack">
       <div id="standard-views" class="standard-views" aria-label="Standard viewports"></div>
       <template id="standard-pane">
@@ -110,6 +122,7 @@
         The 3D viewport requires WebGL2. Enable hardware acceleration and reload the page.
       </div>
       </div>
+      <div class="panel-divider" role="separator" aria-orientation="vertical" aria-label="Resize Inspector" aria-controls="inspector" tabindex="0"></div>
       <details class="panel inspector" id="inspector" open>
         <summary>Inspector</summary>
         <div class="panel-body">
@@ -127,6 +140,7 @@
               <button type="submit">Apply position</button>
             </form>
             <p>Incident edges <output id="vertex-degree"></output></p>
+            <p>Incident surfaces <output id="vertex-surface-count">0</output></p>
             <form id="merge-form">
               <label for="merge-target">Merge into</label>
               <select id="merge-target" required></select>
@@ -156,7 +170,7 @@
                 <button type="submit">Apply handle</button>
               </form>
             </div>
-            <p>Adjacent surfaces <output id="edge-occupancy">0/2</output></p>
+            <p>Adjacent surfaces <output id="edge-occupancy">0/2</output> · <output id="edge-surface-status">Free</output></p>
             <ul id="edge-surfaces" class="entity-list"></ul>
           </section>
           <section id="surface-section" hidden>
@@ -194,6 +208,7 @@
               <label for="surface-guide-t">Handle</label>
               <select id="surface-guide-t"></select>
               <output id="surface-guide-state"></output>
+              <output id="surface-guide-direction"></output>
               <label class="surface-guide-units" for="surface-guide-x">Offset</label>
               <div class="xyz">
                 <label>X <input id="surface-guide-x" name="x" type="number" step="any" required /></label>

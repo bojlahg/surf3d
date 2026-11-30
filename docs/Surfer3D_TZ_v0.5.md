@@ -635,6 +635,7 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 
 - `New`, `Open .surfer3d`, `Save Project` / `Save As` (the browser downloads a file).
 - Save the framework, Bézier handles, **only user-defined `surfaceGuide` values belonging to existing patches**, shape/topology settings, display units, and global refinement settings. Recompute Auto directions when loading.
+- Version 3 writes component refinement under the lowest surface ID string in each connected group. It may also store entity counters and Minimal partition indices. These retain reserved IDs and the selected layout across sessions.
 - Show an `Unsaved` marker after changes and a standard unsaved-changes warning on page close/reload where supported by the browser.
 - The JSON format is versioned. Migrations from previous versions are not required in the MVP, but unknown versions must be rejected with a clear explanation.
 
@@ -776,9 +777,9 @@ The MVP is complete when:
 - [ ] Each construction edge belongs to no more than two Surfaces. A third is blocked in both the UI and core. Deleting a Surface frees the edge without changing the remaining one.
 - [ ] Vertices with arbitrary numbers of incident edges and patches work correctly, without valence limits. Diagnostics distinguish over-occupied edges from non-manifold vertices.
 - [ ] Editing a construction edge updates every dependent surface.
-- [ ] Save/load preserves the source document, not merely a triangulated mesh.
-- [ ] GLB export is validated in Unity.
-- [ ] Undo/Redo and invalid-geometry diagnostics work.
+- [x] Save/load preserves the parametric source document.
+- [x] GLB export is validated in Unity.
+- [x] Undo/Redo and invalid-geometry diagnostics work.
 - [ ] The project is independent of ed3d/AssetFixer and does not include its unrelated subsystems.
 
 **End-state target:** A user can construct a precise low-poly hard-surface shell across the four standard views. Workplane Sketch gives them camera-based plane selection, wheel-driven depth placement, and on-plane snapping. Perspective Fly helps them inspect the model in either workspace. They can create surfaces from closed contours, edit each surface's direction along shared edges, and choose a quad layout.

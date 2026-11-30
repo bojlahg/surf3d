@@ -13,6 +13,7 @@ export interface SurfaceGuideView {
   base: Vec3;
   position: Vec3;
   offset: Vec3;
+  direction: Vec3;
   custom: boolean;
   transverse: number;
 }
@@ -50,8 +51,7 @@ export function surfaceAdjacency(graph: ConstructionGraph) {
   return users;
 }
 
-export function surfaceComponent(graph: ConstructionGraph, id: Id): Surface[] {
-  const adjacency = surfaceAdjacency(graph);
+export function surfaceComponent(graph: ConstructionGraph, id: Id, adjacency = surfaceAdjacency(graph)): Surface[] {
   const first = graph.surfaces.get(id);
   if (!first) return [];
   const component = new Map([[id, first]]);
@@ -68,7 +68,19 @@ export function surfaceComponent(graph: ConstructionGraph, id: Id): Surface[] {
   return queue;
 }
 
-export function surfaceFanCount(graph: ConstructionGraph, vertexId: Id): number {
+export function surfaceComponents(graph: ConstructionGraph): Surface[][] {
+  const adjacency = surfaceAdjacency(graph);
+  const remaining = new Set(graph.surfaces.keys());
+  const components: Surface[][] = [];
+  for (const id of remaining) {
+    const component = surfaceComponent(graph, id, adjacency);
+    for (const surface of component) remaining.delete(surface.id);
+    components.push(component);
+  }
+  return components;
+}
+
+export function vertexSurfaceInfo(graph: ConstructionGraph, vertexId: Id) {
   const incident = new Map<Id, Id[]>();
   for (const surface of graph.surfaces.values()) {
     const edges = surface.boundary.filter(entry => edgeEnds(graph, entry).includes(vertexId));
@@ -83,7 +95,7 @@ export function surfaceFanCount(graph: ConstructionGraph, vertexId: Id): number 
     const combined = new Set(owners.flatMap(id => [...(groups.get(id) ?? [id])]));
     for (const id of combined) groups.set(id, combined);
   }
-  return new Set(groups.values()).size;
+  return { incident: groups.size, fans: new Set(groups.values()).size };
 }
 
 export function defaultTopology(edgeCount: number): SurfaceTopology {
@@ -331,7 +343,10 @@ export function buildSurface(graph: ConstructionGraph, surface: Surface, sampleE
         const delta = sub(transverse(offset, direction), automatic);
         deltas.set(t, delta);
       }
-      guides.push({ edgeId: side.entry.edgeId, t, base, offset, position, transverse: across, custom: !!sample });
+      guides.push({
+        edgeId: side.entry.edgeId, t, base, offset, position,
+        direction: normalize(transverse(offset, direction)), transverse: across, custom: !!sample,
+      });
     }
     const correction = (t: number) => {
       if (!deltas.size) return zero;
@@ -397,21 +412,36 @@ function transverse(offset: Vec3, tangent: Vec3): Vec3 {
   return sub(offset, scale(tangent, dot(tangent, offset)));
 }
 
-export function validateSurfaces(graph: ConstructionGraph) {
+export function generateSurfaceMeshes(graph: ConstructionGraph) {
+  const errors: string[] = [];
   for (const [edgeId, surfaces] of surfaceAdjacency(graph)) {
-    if (surfaces.length > 2) throw new Error(`Edge ${edgeId} already has two adjacent surfaces.`);
-    if (surfaces.length === 2 && surfaces[0].refinement !== surfaces[1].refinement) {
-      throw new Error(`Surfaces sharing edge ${edgeId} need matching refinement.`);
+    const ids = [...new Set(surfaces.map(surface => surface.id))];
+    if (ids.length > 2) {
+      errors.push(`Edge ${edgeId} already has two adjacent surfaces and cannot accept another (${ids.join(', ')}).`);
+    } else if (new Set(surfaces.map(surface => surface.refinement)).size > 1) {
+      errors.push(`Surfaces sharing edge ${edgeId} need matching refinement.`);
     }
   }
   const signatures = new Set<string>();
-  const partitions = new Map<Id, readonly Quad[] | null | undefined>();
+  const meshes = new Map<Id, SurfaceMesh>();
   const sampleEdge = sharedEdgeSamples(graph);
   for (const surface of graph.surfaces.values()) {
     const signature = JSON.stringify(surface.boundary.map(entry => entry.edgeId).sort());
-    if (signatures.has(signature)) throw new Error('This contour already has a surface.');
+    if (signatures.has(signature)) errors.push(`Surface ${surface.id}: This contour already has a surface.`);
     signatures.add(signature);
-    const mesh = buildSurface(graph, surface, sampleEdge);
+    try { meshes.set(surface.id, buildSurface(graph, surface, sampleEdge)); }
+    catch (error) {
+      errors.push(`Surface ${surface.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (errors.length) throw new Error(errors.join('\n'));
+  return meshes;
+}
+
+export function validateSurfaces(graph: ConstructionGraph) {
+  const partitions = new Map<Id, readonly Quad[] | null | undefined>();
+  for (const [id, mesh] of generateSurfaceMeshes(graph)) {
+    const surface = graph.surfaces.get(id)!;
     if (mesh.minimalPartition !== surface.minimalPartition) partitions.set(surface.id, mesh.minimalPartition);
   }
   return partitions;

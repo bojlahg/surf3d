@@ -10,6 +10,27 @@ type SurfaceSettings = {
   refinement?: Refinement;
 };
 
+export interface EntityCounters { vertex: number; edge: number; surface: number }
+
+export function emptyGraph(): ConstructionGraph {
+  return { vertices: new Map(), edges: new Map(), surfaces: new Map() };
+}
+
+export function nextEntityCounters(graph: ConstructionGraph, saved?: EntityCounters): EntityCounters {
+  function next(ids: Iterable<Id>, stored?: number) {
+    let minimum = 1;
+    for (const id of ids) minimum = Math.max(minimum, Number(id.slice(1)) + 1);
+    const value = stored ?? minimum;
+    if (!Number.isSafeInteger(value) || value < minimum) throw new Error('Project entity counters must follow the existing IDs.');
+    return value;
+  }
+  return {
+    vertex: next(graph.vertices.keys(), saved?.vertex),
+    edge: next(graph.edges.keys(), saved?.edge),
+    surface: next(graph.surfaces.keys(), saved?.surface),
+  };
+}
+
 export type Command =
   | { type: 'add-vertex'; position: Vec3 }
   | { type: 'move-vertex'; id: Id; position: Vec3 }
@@ -32,8 +53,13 @@ interface DraftGraph {
   nextSurface: number;
 }
 
+function allocateId(draft: DraftGraph, counter: 'nextVertex' | 'nextEdge' | 'nextSurface', prefix: 'v' | 'e' | 's'): Id {
+  if (draft[counter] >= Number.MAX_SAFE_INTEGER) throw new Error('This project has exhausted its entity IDs.');
+  return `${prefix}${draft[counter]++}`;
+}
+
 function addVertex(draft: DraftGraph, position: Vec3): Id {
-  const id = `v${draft.nextVertex++}`;
+  const id = allocateId(draft, 'nextVertex', 'v');
   draft.vertices.set(id, { id, position: [...position] });
   return id;
 }
@@ -93,7 +119,7 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
     case 'add-edge': {
       const startVertexId = resolveEndpoint(draft, command.start);
       const endVertexId = resolveEndpoint(draft, command.end);
-      const id = `e${draft.nextEdge++}`;
+      const id = allocateId(draft, 'nextEdge', 'e');
       const endpoints = { id, startVertexId, endVertexId };
       const edge: Edge = command.controls ? {
         ...endpoints,
@@ -145,7 +171,7 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
     }
     case 'create-surface': {
       const boundary = orderBoundary(draft, command.edges);
-      const id = `s${draft.nextSurface++}`;
+      const id = allocateId(draft, 'nextSurface', 's');
       draft.surfaces.set(id, {
         id, boundary, shape: command.shape, normalFlipped: command.normalFlipped,
         topology: command.topology ?? defaultTopology(boundary.length), bulge: command.bulge ?? 0, refinement: 0,
@@ -188,7 +214,7 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
 }
 
 export function createDocument() {
-  let graph: ConstructionGraph = { vertices: new Map(), edges: new Map(), surfaces: new Map() };
+  let graph = emptyGraph();
   let nextVertex = 1;
   let nextEdge = 1;
   let nextSurface = 1;
@@ -207,8 +233,23 @@ export function createDocument() {
 
   return {
     get graph() { return graph; },
+    get nextIds(): EntityCounters { return { vertex: nextVertex, edge: nextEdge, surface: nextSurface }; },
     get canUndo() { return past.length > 0; },
     get canRedo() { return future.length > 0; },
+    replace(source: ConstructionGraph, counters?: EntityCounters) {
+      const next = nextEntityCounters(source, counters);
+      validateGraph(source);
+      const surfaces = new Map(source.surfaces);
+      for (const [id, minimalPartition] of validateSurfaces(source)) {
+        surfaces.set(id, { ...surfaces.get(id)!, minimalPartition });
+      }
+      graph = { vertices: new Map(source.vertices), edges: new Map(source.edges), surfaces };
+      nextVertex = next.vertex;
+      nextEdge = next.edge;
+      nextSurface = next.surface;
+      past.length = 0;
+      future.length = 0;
+    },
     preview(command: Command) {
       const { draft, selection } = prepare(command);
       return { graph: { vertices: draft.vertices, edges: draft.edges, surfaces: draft.surfaces }, selection };

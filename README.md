@@ -51,3 +51,22 @@ Set **Refinement** to 0, 1, or 2 for base, double, or quadruple resolution along
 Select a surface or one of its boundary edges to show its direction handles. Select a handle in the viewport or choose its boundary edge and position in the Inspector. Use the gizmo or enter an offset, add a midpoint guide, or reset the edge's guides to Auto. Apply **Guided** to the surface to use directions that leave its plane. A shared edge keeps the same shape on both patches while each patch uses its own directions.
 
 Select a shared edge to see its two adjacent patches and both guide sets. Use **Display** to switch between the framework, surface fill, and quad overlay. **Guide preview** shows how a patch leaves its boundary. Undo and Redo restore surface settings and guides with the rest of the model history.
+
+The Outline checkboxes control edge and surface visibility in the workspace. Drag the dividers to resize the side panels, or focus a divider and use the left and right arrows. The browser remembers panel sizes and collapsed states locally.
+
+## Projects and export
+
+1. Use **New** to start an empty project. **Save Project** downloads the current project as a `.surfer3d` file. **Save As** asks for a new project name and downloads a file under that name.
+2. Use **Open** to reopen a saved `.surfer3d` file after a page reload or in another session. A file restores construction IDs, curves, custom guides, shape and topology settings, display units, and shared refinement. A successful open starts a fresh Undo/Redo history.
+3. Use **Export GLB** to download the generated surfaces in meters with Y up. The file contains triangles and their normals. Use `.surfer3d` to continue editing the frame and quad layout.
+
+The **Unsaved** indicator tracks edits and display-unit changes since the last save. **New** and **Open** ask before discarding edits, and supported browsers warn before a dirty page closes or reloads. Open checks the full document before replacing the current model.
+
+For a scale and orientation check, close the `2 × 1 × 0.5 m` box with six Grid patches. Save, reload, open, edit a vertex, and undo the edit. Export GLB and verify six surface meshes and the three axis lengths in a glTF viewer. In Unity, import the GLB using the [glTFast editor importer](https://docs.unity3d.com/Packages/com.unity.cloud.gltfast@6.12/manual/ImportEditor.html).
+
+## MVP limitations
+
+- Surface creation accepts one simple loop of 3–6 edges. Grid needs four sides. Minimal depends on the quality of the shared samples.
+- Transverse guides provide local shape control. Smooth tangent or curvature continuity across a seam requires manual adjustment.
+- Open shells can be exported. The Outline reports open surface edges. GLB uses one neutral material and excludes construction geometry, textures, UVs, and editor helpers.
+- **Open** accepts native version 3 projects. Mesh import and project-format migrations are outside the MVP.

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { evaluateCurve, interpolate } from '../src/core/curves.ts';
 import { edgeCurve } from '../src/core/graph.ts';
 import { bulgeFalloff, distanceBulgeFalloff } from '../src/core/surface-mesh.ts';
-import { buildSurface, sharedEdgeSamples, surfaceAdjacency, surfaceFanCount } from '../src/core/surfaces.ts';
+import { buildSurface, sharedEdgeSamples, surfaceAdjacency, vertexSurfaceInfo } from '../src/core/surfaces.ts';
 import { createDocument } from '../src/project/document.ts';
 
 const vertex = id => ({ kind: 'vertex', id });
@@ -334,7 +334,7 @@ test('a high-valence vertex can have one connected fan or multiple disconnected 
   const points = Array.from({ length: 6 }, (_, i) => [Math.cos(Math.PI * i / 3), Math.sin(Math.PI * i / 3), 0]);
   const f = fixture([[0, 0, 0], ...points, [0, 2, 1], [1, 2, 1]]);
   for (let i = 0; i < 6; i++) f.create(f.cycle([0, i + 1, (i + 1) % 6 + 1]));
-  assert.equal(surfaceFanCount(f.document.graph, f.vertices[0]), 1);
+  assert.deepEqual(vertexSurfaceInfo(f.document.graph, f.vertices[0]), { incident: 6, fans: 1 });
   f.create(f.cycle([0, 7, 8]));
-  assert.equal(surfaceFanCount(f.document.graph, f.vertices[0]), 2);
+  assert.deepEqual(vertexSurfaceInfo(f.document.graph, f.vertices[0]), { incident: 7, fans: 2 });
 });

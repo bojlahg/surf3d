@@ -5,11 +5,13 @@ import {
 import type { Intersection, Raycaster } from 'three';
 import type { Id, MoveTarget, Vec3 } from '../core/model.ts';
 import type { SurfaceGuideView, SurfaceMesh } from '../core/surfaces.ts';
+import { createSurfaceGeometry } from './surface-geometry.ts';
 
 export type DisplayMode = 'wire' | 'surface' | 'overlay';
 
 export interface SurfacePaint {
   meshes: ReadonlyMap<Id, SurfaceMesh>;
+  hidden: ReadonlySet<Id>;
   previewId: Id | null;
   selectedId: Id | null;
   mode: DisplayMode;
@@ -46,10 +48,7 @@ export function createSurfaceView() {
       fills.clear();
       patches.clear();
       for (const [id, data] of paint.meshes) {
-        const geometry = new BufferGeometry()
-          .setAttribute('position', new Float32BufferAttribute(data.vertices.flat(), 3))
-          .setIndex(data.quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]));
-        geometry.computeVertexNormals();
+        const geometry = createSurfaceGeometry(data);
         const mesh = new Mesh(geometry, new MeshLambertMaterial({ side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
         fills.set(id, mesh);
         patches.add(mesh);
@@ -60,13 +59,13 @@ export function createSurfaceView() {
     const linePositions: number[] = [];
     for (const [id, mesh] of fills) {
       const preview = id === paint.previewId;
-      mesh.visible = paint.mode !== 'wire' || preview;
+      mesh.visible = preview || (paint.mode !== 'wire' && !paint.hidden.has(id));
       mesh.material.color.setHex(preview ? 0x62d4bf : id === paint.selectedId ? 0x688caa : 0x435869);
       mesh.material.transparent = preview;
       mesh.material.opacity = preview ? 0.55 : 1;
       mesh.material.depthWrite = !preview;
       mesh.renderOrder = preview ? 1 : 0;
-      if (paint.mode !== 'overlay' && !preview) continue;
+      if (!mesh.visible || (paint.mode !== 'overlay' && !preview)) continue;
       const data = paint.meshes.get(id)!;
       const drawn = new Set<number>();
       for (const quad of data.quads) {
