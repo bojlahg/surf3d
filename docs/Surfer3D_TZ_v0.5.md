@@ -5,7 +5,7 @@
 **Status:** Specification for the first functional version.  
 **Change in v0.3:** Surface direction handles belong to the boundaries of specific surfaces and appear only when those surfaces are created. Two surfaces sharing an edge have independent pairs of handles; the spline itself retains separate shape handles.  
 **Change in v0.4:** Formal graph invariant: **each construction edge may belong to no more than two surfaces**, regardless of their shapes or topology templates. **There is no imposed limit on the number of edges or surfaces incident to a vertex.** Edge-occupancy validation, `0/2–2/2` indicators, diagnostics for ambiguous vertex topology, and acceptance tests were added.  
-**Change in v0.5:** Sketching the framework on an axial `XY/XZ/YZ` workplane automatically selected from the camera direction. In drawing mode, the mouse wheel moves the plane along its normal in grid increments. World-zero axes and the zero-offset level are always indicated. Highlighting and Vertex Snap apply only to points on the active plane (within a geometric tolerance). Plane switching uses hysteresis, and the plane is locked during an interaction gesture.  
+**Change in v0.5:** The editor opens in a standard four-view workspace with Top, Left, Front, and Perspective panes. The optional Workplane Sketch workspace supports camera-based selection of an axial `XY/XZ/YZ` plane, wheel-driven depth changes, and snapping to vertices on the active plane. Perspective supports FPS-style fly navigation in both workspaces.\
 **Application architecture reference:** [KOLHOZNIKI/ed3d](https://github.com/KOLHOZNIKI/ed3d) (the application inside the repository is called AssetFixer).  
 **Important:** Surfer3D is a **separate project in its own repository**. It is not an AssetFixer mode, fork, or module.
 
@@ -55,10 +55,10 @@ Create a closed hard-surface object from framework edges, assign precise dimensi
 - The guides of the **at most two** patches sharing an edge are independent. Deleting a patch removes only its guides. Display options for handles and short guide-preview ribbons.
 - Construction-edge occupancy (`0/2`, `1/2`, `2/2`) shown in the Inspector. An edge at `2/2` cannot be used by another surface.
 - No arbitrary hard-coded limit on construction-vertex degree (number of incident edges) or the number of incident patches.
-- Drawing points and edges on the **active axial workplane** `XY/XZ/YZ`, automatically selected from camera orientation; mouse-wheel plane offset in Draw Mode.
-- Persistent zero-axis and zero-offset indicators, labels such as `XY · Z=+0.50 m`, and highlighting of vertices on the active plane.
-- `Vertex Snap` only to vertices on the active plane within a spatial tolerance, followed by `Grid Snap`.
-- Perspective and Front/Right/Top orthographic views.
+- A standard four-view workspace with **Top, Left, Front, and Perspective** as the default.
+- An optional **Workplane Sketch** workspace for drawing on the active `XY/XZ/YZ` plane with camera-based plane selection and mouse-wheel depth changes.
+- In Workplane Sketch, persistent zero references, plane and offset labels such as `XY · Z=+0.50 m`, and highlighting of vertices on the active plane. `Vertex Snap` considers those vertices within a spatial tolerance and takes priority over `Grid Snap`.
+- FPS-style fly navigation in Perspective in both workspaces, with mouse look, `W/A/S/D`, world-Y movement on `Q/E`, and speed modifiers on `Shift` and `Ctrl`.
 - Measure and numerically edit straight-edge length and vertex coordinates.
 - Select a closed contour, validate it, and use `Create Surface`.
 - Surfaces with **3–6 construction boundary edges**, without holes inside the contour.
@@ -97,8 +97,8 @@ Adopt the useful technical decisions already implemented in `ed3d` in a new repo
 | Build | Vite, npm, lockfile |
 | 3D | Three.js + WebGL2 |
 | UI | Plain HTML/CSS/TypeScript; no mandatory large UI framework |
-| Layout | Dark workspace, main 3D viewport, entity list on the left, Inspector on the right |
-| Camera | Right-drag to orbit, middle-drag to pan; `F` frames selection. In drawing tools the wheel shifts the active plane; otherwise it zooms. `Ctrl+Wheel` zooms even while drawing |
+| Layout | Dark workspace with a default four-view layout and an optional single-view Workplane Sketch layout. The entity list is on the left and the Inspector is on the right |
+| Camera | Right-drag to orbit, middle-drag to pan, and `F` to frame the selection. Perspective can switch to Fly in both workspaces. The wheel zooms in the standard workspace and moves the active plane during Workplane Sketch drawing. `Ctrl+Wheel` zooms while sketching |
 | History | Undo/Redo commands with sequential document revisions |
 | Files | Local browser file reading/saving |
 | Windows builds | `build-debug.cmd`, `build-release.cmd`, `run.cmd [debug\|release]` |
@@ -115,25 +115,27 @@ Base npm commands: `npm run dev`, `npm run typecheck`, `npm run test`, `npm run 
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────┐
-│ Surfer3D   New  Open  Save  Undo  Redo  Export GLB   [Plane: Auto] [Snap] [Units] │
+│ Surfer3D   New  Open  Save  Undo  Redo  Export GLB   [Workspace] [Units]           │
 ├────────────────────────────────────────────────────────────────────────────────────┤
-│ Select   Vertex   Line   Bezier   Move   Connect   Create Surface   Delete        │
+│ Select   Vertex   Line   Bezier   Move   Connect   Create Surface   Delete         │
 ├────────────────┬───────────────────────────────────────────────┬───────────────────┤
-│ Outline        │                                               │ Inspector         │
-│ Vertices       │                3D VIEWPORT                    │ Selected Vertex   │
-│ Edges          │                                               │ X  Y  Z           │
-│ Surfaces       │        Framework / patches / quad overlay     │ Selected Edge     │
-│                │                                               │ Length / Handles  │
-│                │                                               │ Surface Handles   │
-│                │                                               │ Selected Surface  │
-│                │                                               │ Shape / Topology  │
+│ Outline        │ Top                    │ Left                 │ Inspector         │
+│ Vertices       │                        │                      │ Selected Vertex   │
+│ Edges          │                        │                      │ X  Y  Z           │
+│ Surfaces       ├────────────────────────┼──────────────────────┤ Selected Edge     │
+│                │ Front                  │ Perspective          │ Length / Handles  │
+│                │                        │                      │ Surface Handles   │
+│                │                        │                      │ Selected Surface  │
+│                │                        │                      │ Shape / Topology  │
 ├────────────────┴───────────────────────────────────────────────┴───────────────────┤
-│ [Perspective/Top/Front/Right] [XY · Z=+0.50 m] [Grid 0.10]  Status / Errors     │
+│ Status / Errors                                                                    │
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 - Left panel: edge and surface list with stable IDs, default names (`Edge 12`, `Surface 3`), visibility, and selection.
-- Center: a single 3D viewport. **When no surfaces exist, display a clear construction framework**, not an empty gray solid.
+- **Standard workspace:** Show all four synchronized views of the same model. Top looks from `+Y` onto `XZ`, Left looks from `−X` onto `YZ`, and Front looks from `+Z` onto `XY`. These three views are orthographic. Users can activate a pane, maximize it, and return to the four-view layout. Use the fixed view-aligned planes for drawing in the orthographic panes. The wheel zooms the active view, including while a drawing tool is selected.
+- **Workplane Sketch:** Provide an explicit workspace switch that opens a single viewport with the camera selector, workplane controls, and depth status. Use the placement and snapping rules in §5.4. Both workspaces share the model and its edit history.
+- Show the construction framework clearly in every view, including before any surfaces exist.
 - Right panel: **properties of the current selection only**, without a complicated multi-tab Inspector.
 - Side panels can be resized and collapsed; UI preferences are stored locally.
 
@@ -149,9 +151,9 @@ Base npm commands: `npm run dev`, `npm run typecheck`, `npm run test`, `npm run 
 - The selected Edge Inspector shows `Adjacent surfaces: 0/2`, `1/2`, or `2/2`, linked Surface IDs, and status `Free / Boundary / Shared`. The Vertex Inspector shows actual degree and incident-patch count, without an upper cap.
 - A `Guide preview` toggle displays a short translucent ribbon beside an **existing** surface. It visualizes the local tangent direction and is not exported mesh geometry.
 - Three visible handles near one endpoint of a Bézier edge (one longitudinal and two transverse) are a special case where that edge already has two surfaces. An interior node of a composite spline may need two longitudinal handles; the data model must not impose an artificial three-handle limit.
-- Show grid and world XYZ axes, with a grid toggle. The active workplane must be visually distinguishable from the zero references.
-- Highlight the two zero-coordinate lines on the active plane (for example, `X=0` and `Y=0` on XY); also show the world origin `(0,0,0)` and the plane's offset from the world-zero level along its normal.
-- In drawing mode, highlight on-plane vertices as snapping targets. Off-plane vertices remain visible but do not capture the pointer.
+- Show grid and world XYZ axes, with a grid toggle. In Workplane Sketch, distinguish the active workplane from the zero references.
+- In Workplane Sketch, highlight the two zero-coordinate lines on the active plane, for example `X=0` and `Y=0` on XY. Show the world origin `(0,0,0)` and the plane's offset along its normal.
+- When drawing in Workplane Sketch, highlight on-plane vertices as snapping targets. Keep off-plane vertices visible and restrict snapping to the highlighted set.
 - Show compact dimension labels for selected edges; hide unselected measurements to reduce clutter.
 - Provide `X-ray` visibility for occluded edges. When patches exist, edges hidden behind them may be dimmed; in `Wire`, surfaces do not occlude the framework.
 - Curve highlighting and picking must work on their discretized on-screen representation.
@@ -171,14 +173,23 @@ While preparing a surface, its contour is highlighted. The preview must not repl
 |---|---|
 | `1` / `2` / `3` | Vertex / Edge / Surface selection |
 | `G` | Move selected vertex (gizmo or numeric input) |
-| `Esc` | Cancel the current unfinished tool |
+| `Esc` | Exit Fly when active or cancel the current unfinished tool |
 | `Enter` | Confirm edit/creation |
 | `Delete` | Delete selection, with confirmation for affected patches |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo |
 | `F` | Frame selection |
 | `N` | Show/hide Inspector |
+| `W/A/S/D` in Fly | Move forward, left, backward, or right relative to the camera heading |
+| `Q/E` in Fly | Move down/up along world Y |
+| Hold `Shift` / `Ctrl` in Fly | Move faster / slower |
 
 Shortcuts are fixed and documented in the MVP; no shortcut-remapping editor is needed.
+
+### 4.5 Perspective fly navigation
+
+Offer a `Fly` control for the active Perspective viewport in either workspace. Use mouse look while Fly is active and release mouse capture on `Esc` or when switching views or workspaces. Outside Fly, use the regular orbit, pan, and editing controls.
+
+`W/S` move forward and backward along the camera's horizontal heading. `A/D` strafe left and right. `Q` descends along world Y and `E` ascends along world Y, regardless of camera pitch. Holding `Shift` increases movement speed and holding `Ctrl` reduces it for precise movement. Releasing the modifier restores normal speed. Handle movement keys only while the Perspective viewport owns Fly input. Clear held keys on focus loss so the camera stops moving.
 
 ---
 
@@ -186,7 +197,7 @@ Shortcuts are fixed and documented in the MVP; no shortcut-remapping editor is n
 
 ### 5.1 Vertices
 
-- `Add Vertex`: click on the active workplane or enter coordinates.
+- `Add Vertex`: click in a Standard orthographic pane, click on the active plane in Workplane Sketch, or enter coordinates.
 - Internal coordinates use meters (`number` / double precision in JavaScript logic); display units can be m/cm/mm, with meters as the default.
 - Selected vertex: editable `X`, `Y`, `Z` fields and a conventional move gizmo.
 - Numeric input must support precise positioning regardless of camera orientation.
@@ -231,9 +242,9 @@ For a fixed edge `E(t)` and a particular patch `S`, a handle defines `D_S(t)` re
 
 **MVP limitation:** This controls local patch behavior near a boundary, not universal G1/G2 continuity. If the resulting mesh is too coarse, guide changes must affect the generated surface through suitable `Refinement`. Never display a seemingly functional handle that leaves exported geometry unchanged.
 
-### 5.4 Automatic workplane and snapping
+### 5.4 Workplane Sketch
 
-**Goal:** Draw vertices, segments, and splines directly in a perspective 3D viewport without manually entering a third coordinate for every point. The workplane is **not** project geometry or a Surface Direction Handle. It only determines where new points are placed.
+Workplane Sketch is an optional workspace for drawing vertices, segments, and splines directly in a 3D viewport. Its active plane determines where new points are placed. The Standard workspace uses the orthographic drawing planes and camera controls in §4.1.
 
 #### 5.4.1 Three axial planes
 
@@ -241,9 +252,9 @@ For a fixed edge `E(t)` and a particular patch `S`, a handle defines `D_S(t)` re
 - `XZ`: `Y=d`; normal is world Y; grid runs along X and Z.
 - `YZ`: `X=d`; normal is world X; grid runs along Y and Z.
 - `d` is a **signed offset along the plane's world-axis normal, measured in meters**. Initially it is `0` for each plane. Switching planes preserves each plane's own offset during the current session.
-- Default selection mode: `Auto`. In perspective, choose the plane most parallel to the screen by maximizing `abs(dot(viewDirection, planeNormal))`. Looking along Y chooses `XZ`; along Z chooses `XY`; along X chooses `YZ`. Ignore the sign of the view direction.
+- The default plane selection within Workplane Sketch is `Auto`. In Perspective, choose the plane most parallel to the screen by maximizing `abs(dot(viewDirection, planeNormal))`. Looking along Y chooses `XZ`, along Z chooses `XY`, and along X chooses `YZ`. Use the absolute direction score for either side of an axis.
 - Avoid flickering near diagonal camera angles using hysteresis: change planes only when a candidate's score exceeds the current plane's score by at least `0.10` (lock this value down in tests). On an initial tie, use a deterministic priority order.
-- In `Top/Front/Right`, the active plane matches the orthographic view unless an explicit `XY/XZ/YZ` manual lock is enabled. A simple `Auto | XY | XZ | YZ` selector is sufficient; arbitrary custom workplanes are not required.
+- In `Top`, `Left`, and `Front`, `Auto` follows the orthographic view. Use `Auto | XY | XZ | YZ` to choose between automatic selection and a fixed plane.
 - Rotating the camera changes the plane **only for future input**. Existing vertices and edges are never projected or moved automatically.
 
 #### 5.4.2 Moving the plane with the mouse wheel
@@ -548,7 +559,7 @@ The code above shows only the minimum counting logic. A separate validator must 
 ### Document operations
 
 - Commands: `AddVertex`, `MoveVertex`, `AddEdge`, `EditBezierHandle`, `SetSurfaceDirectionHandle`, `AddSurfaceMidGuide`, `ResetSurfaceDirectionToAuto`, `MergeVertices`, `DeleteEntity`, `CreateSurface`, `UpdateSurfaceSettings`. It must be impossible to call `SetSurfaceDirectionHandle` without an existing owning Surface.
-- The active axial plane, its three offsets `d`, grid step, camera, and snap highlighting are **workspace state**, not `Document` geometric entities. Updating them does not change `schemaVersion=3`, affect surfaces, or enter model Undo/Redo.
+- Workspace layout, active pane, camera and Fly controls, active axial plane, its three offsets `d`, grid step, and snap highlighting belong to workspace state. Updating them leaves the document and its Undo/Redo history intact.
 - Save `.surfer3d` as standard versioned JSON, without a dependency on browser IndexedDB.
 - `Open` validates references, types, values, and the `<= 2` invariant for all edges. It must not partially load a damaged document.
 - `CreateSurface`, boundary changes, `MergeVertices`, deletion/restoration of objects, and Undo/Redo must preserve all constraints or roll back the entire operation. Deleting one of two surfaces frees an adjacency slot on the edge.
@@ -639,9 +650,9 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 
 ## 13. Acceptance scenarios
 
-### A0. Workplanes, origin, and snapping while drawing
+### A0. Workplane Sketch, origin, and snapping while drawing
 
-1. Open an empty scene. World X/Y/Z axes intersect at `(0,0,0)`. When viewing along Z, the active plane is `XY` with `Z=0`; along Y it is `XZ` with `Y=0`; along X it is `YZ` with `X=0`.
+1. Open an empty scene and switch to Workplane Sketch. World X/Y/Z axes intersect at `(0,0,0)`. The Front view selects `XY` with `Z=0`, Top selects `XZ` with `Y=0`, and Left selects `YZ` with `X=0`.
 2. Rotate the camera slowly near the XY/XZ selection boundary. The plane **does not flicker** and changes only after the hysteresis threshold is crossed. When manually locked to `XY`, camera rotation does not change it.
 3. Select `Line`; use the wheel to offset `XY` to `+0.50 m` with `Step=0.10 m` (wheel direction depends on which side the camera occupies). The viewport displays `XY · Z=+0.50 m`, zero-coordinate axis lines, the world-origin marker, and a dashed segment showing the offset to the current plane.
 4. Place a vertex at `(0.20, 0.30, 0.50)`; it is highlighted as lying on the current plane. Move the plane to `Z=0.60`. The vertex remains at `Z=0.50`, **is no longer highlighted**, and **cannot be snapped to**, even if it lies under the cursor in screen space.
@@ -651,11 +662,18 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 8. In `Select`, the wheel zooms; in `Line`, it moves the plane; `Ctrl+Wheel` in `Line` zooms. Undo restores model edits but does not step backward through workplane scrolling.
 9. Automated tests cover Auto plane selection for ±X/±Y/±Z directions, hysteresis, ray/plane intersection, wheel-delta normalization, geometric snap filtering, and Vertex ID reuse.
 
+### A1. Standard views and Perspective fly navigation
+
+1. Open the app and verify that Top, Left, Front, and Perspective appear together. Create a vertex in an orthographic pane and verify that all four views display it. Maximize Perspective and return to the four-view layout.
+2. In a Standard orthographic pane, select `Line` and scroll. Verify that the view zooms and placement stays on the same drawing plane. Switch to Workplane Sketch and verify that scrolling with `Line` selected moves its active plane. Switch back and confirm that the vertex retains its coordinates and ID.
+3. Enable `Fly` in Standard Perspective and verify mouse look and `W/A/S/D` movement relative to camera heading. Tilt the camera, then verify that `Q` and `E` move only along world Y. Over equal intervals, verify faster travel with `Shift` and slower travel with `Ctrl`. Repeat in Workplane Sketch Perspective.
+4. Press `Esc`, switch views, or move focus away while flying. Verify that held keys stop moving the camera and that the Fly controls are available when Perspective is active. Verify that camera navigation preserves model geometry and edit history.
+
 ### A. Precise box framework
 
 1. Create 8 vertices with specified coordinates and connect them with 12 straight edges.
 2. Make a box measuring `2.0 × 1.0 × 0.5 m`.
-3. Switch between Front/Right/Top/Perspective; dimensions and shared vertices remain correct.
+3. Inspect the framework in Top, Left, Front, and Perspective, then switch workspaces. Verify that dimensions and shared vertex IDs remain correct.
 4. Create six `Flat` surfaces, each from a four-edge contour.
 5. Obtain a visually closed, topologically coherent shell. Select `Grid` and inspect the generated mesh.
 6. Change dimensions by moving selected construction vertices: all dependent surfaces update without gaps.
@@ -721,10 +739,10 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 ## 14. Implementation sequence: short, complete iterations
 
 **E00 — Launch and project skeleton**  
-Vite/TypeScript/Three.js, empty viewport, cameras, world origin and axes, active `XY/XZ/YZ` grid, camera-based Auto selection with hysteresis, well-rendered framework lines, basic UI shell styled similarly to ed3d, Windows scripts. **Deliverable:** the app launches, and the active workplane is clearly visible as the camera rotates.
+Vite/TypeScript/Three.js, an empty viewport, camera primitives, the world origin and axes, the `XY/XZ/YZ` grid with camera-based Auto selection, readable framework lines, a basic UI shell styled similarly to ed3d, and Windows scripts. **Deliverable:** the app launches and clearly shows the active workplane as the camera rotates.
 
 **E01 — Graph editing**  
-Vertices, straight and Bézier edges, gizmos, numerical XYZ input, wheel-driven workplane movement in grid increments, `Plane/offset` status, zero lines, highlighting and snapping **only to vertices on the active plane**, picking; **no Surface Handles before surfaces exist**. **Deliverable:** construct a dimensionally accurate wireframe cube and a curved closed contour, placing points at different depths without entering every coordinate manually.
+Make the standard four-view workspace the default. Add the Workplane Sketch switch and Perspective Fly controls in both workspaces. Implement vertices, straight and Bézier edges, gizmos, numeric XYZ input, and picking. In Workplane Sketch, support wheel-driven plane offsets in grid increments, plane and offset status, zero lines, and snapping to vertices on the active plane. **Deliverable:** construct a dimensionally accurate wireframe box and a curved closed contour, verify both drawing workflows, and pass the Fly navigation checks in §13 A1.
 
 **E02 — Closed contours and surfaces**  
 Ordered edge selection, graph validation, `Create Surface`, `Flat/Guided`, four-sided Coons/Grid, automatic creation/display of per-Surface handles, preview, and manual editing of guide directions. **Deliverable:** the cube acquires planar surfaces that follow the framework; when switched to `Guided`, handles of a specific patch alter its shape without moving its boundary.
@@ -745,8 +763,10 @@ The MVP is complete when:
 
 - [ ] The browser can build a measurable framework using shared vertices, straight edges, and Bézier curves.
 - [ ] In Wire mode, all lines, points, and controls are legible even before any surfaces exist.
-- [ ] In perspective, Auto selects XY/XZ/YZ from the camera orientation without flicker. In Draw Mode the wheel moves the plane in grid steps, while `Ctrl+Wheel` zooms. Existing framework geometry remains fixed.
-- [ ] World-zero axes and the zero-offset level are distinguishable; the current plane and offset are labeled. On-plane vertices are highlighted, Vertex Snap is restricted to them within a geometric tolerance, and the original Vertex ID is reused.
+- [ ] The app opens in the Standard workspace with synchronized Top, Left, Front, and Perspective panes. The wheel zooms in Standard, and the user can switch to Workplane Sketch.
+- [ ] In either Perspective view, Fly supports mouse look, horizontal `W/A/S/D`, world-Y `Q/E`, faster movement with `Shift`, and slower movement with `Ctrl`.
+- [ ] In Workplane Sketch, Auto selects `XY/XZ/YZ` from the camera orientation without flicker. While drawing, the wheel moves the plane in grid steps and `Ctrl+Wheel` zooms. Existing framework geometry remains fixed.
+- [ ] In Workplane Sketch, world-zero axes and the zero-offset level are distinguishable, and the current plane and offset are labeled. On-plane vertices are highlighted, Vertex Snap uses a geometric tolerance, and the original Vertex ID is reused.
 - [ ] An edge **without surfaces** has no Surface Handles. Creating the first patch introduces its own guides; a second patch introduces independent guides. Editing them does not change the construction edge; deleting a patch deletes only its own guides.
 - [ ] A closed contour of 3–6 edges can be explicitly selected and converted into a validated surface.
 - [ ] `Flat/Guided/Convex/Concave` alters surface shape in supported modes without altering the construction boundary. `Bulge` preserves configured boundary directions.
@@ -760,7 +780,7 @@ The MVP is complete when:
 - [ ] Undo/Redo and invalid-geometry diagnostics work.
 - [ ] The project is independent of ed3d/AssetFixer and does not include its unrelated subsystems.
 
-**End-state target:** A user can construct a simple low-poly hard-surface shell using precise lines; rotate the camera to switch quickly between XY/XZ/YZ workplanes; place new vertices at the correct depth by scrolling; snap only to vertices on the active plane; then create surfaces from closed contours, independently control how each adjacent surface departs from a shared edge, and choose a quad layout **without manually modeling polygons**.
+**End-state target:** A user can construct a precise low-poly hard-surface shell across the four standard views. Workplane Sketch gives them camera-based plane selection, wheel-driven depth placement, and on-plane snapping. Perspective Fly helps them inspect the model in either workspace. They can create surfaces from closed contours, edit each surface's direction along shared edges, and choose a quad layout.
 
 ---
 
