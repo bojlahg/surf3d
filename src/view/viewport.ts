@@ -1,8 +1,7 @@
 import {
-  AxesHelper, Mesh, MeshBasicMaterial, MOUSE, Object3D, OrthographicCamera, PerspectiveCamera,
+  Mesh, MeshBasicMaterial, MOUSE, Object3D, OrthographicCamera, PerspectiveCamera,
   Raycaster, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer,
 } from 'three';
-import type { LineBasicMaterial } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { ConstructionGraph, MoveTarget, Vec3 } from '../core/model.ts';
@@ -12,6 +11,7 @@ import { createWorkplaneGrid } from './workplane.ts';
 import { createWire } from './wire.ts';
 import type { FrameworkPaint } from './wire.ts';
 import { createFly } from './fly.ts';
+import { createWorldAxes } from './axes.ts';
 import { views } from './views.ts';
 import type { View } from './views.ts';
 export type PlaneMode = Workplane | 'auto';
@@ -32,10 +32,7 @@ export function createViewport(container: HTMLElement) {
   const scene = new Scene();
   const workplane = createWorkplaneGrid();
   const wire = createWire();
-  const axes = new AxesHelper(2.5);
-  axes.setColors(0xf98992, 0x99d9a0, 0x8ebffc);
-  (axes.material as LineBasicMaterial).depthTest = false;
-  axes.renderOrder = 1;
+  const axes = createWorldAxes(2.5);
   const origin = new Mesh(new SphereGeometry(0.026), new MeshBasicMaterial({ color: 0xf4f5f7 }));
   const perspective = new PerspectiveCamera(45, 1, 0.01, 2000);
   const orthographic = new OrthographicCamera(-4, 4, 4, -4, 0.01, 2000);

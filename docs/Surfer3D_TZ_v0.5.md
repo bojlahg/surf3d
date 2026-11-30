@@ -152,7 +152,7 @@ Base npm commands: `npm run dev`, `npm run typecheck`, `npm run test`, `npm run 
 - The selected Edge Inspector shows `Adjacent surfaces: 0/2`, `1/2`, or `2/2`, linked Surface IDs, and status `Free / Boundary / Shared`. The Vertex Inspector shows actual degree and incident-patch count, without an upper cap.
 - A `Guide preview` toggle displays a short translucent ribbon beside an **existing** surface. It visualizes the local tangent direction and is not exported mesh geometry.
 - Three visible handles near one endpoint of a Bézier edge (one longitudinal and two transverse) are a special case where that edge already has two surfaces. An interior node of a composite spline may need two longitudinal handles; the data model must not impose an artificial three-handle limit.
-- Show grid and world XYZ axes, with a grid toggle. In Workplane Sketch, distinguish the active workplane from the zero references.
+- Show grid and world XYZ axes, with a grid toggle. Draw positive axes as solid lines and their negative halves as dashed lines in the same respective colors. In Workplane Sketch, distinguish the active workplane from the zero references.
 - In Workplane Sketch, highlight the two zero-coordinate lines on the active plane, for example `X=0` and `Y=0` on XY. Show the world origin `(0,0,0)` and the plane's offset along its normal.
 - When drawing in Workplane Sketch, highlight on-plane vertices as snapping targets. Keep off-plane vertices visible and restrict snapping to the highlighted set.
 - Show compact dimension labels for selected edges; hide unselected measurements to reduce clutter.
@@ -652,7 +652,7 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 
 ### A0. Workplane Sketch, origin, and snapping while drawing
 
-1. Open an empty scene and switch to Workplane Sketch. World X/Y/Z axes intersect at `(0,0,0)`. The Front view selects `XY` with `Z=0`, Top selects `XZ` with `Y=0`, and Left selects `YZ` with `X=0`.
+1. Open an empty scene and switch to Workplane Sketch. Verify that the X/Y/Z axes intersect at `(0,0,0)` and their negative halves are dashed in the respective axis colors. The Front view selects `XY` with `Z=0`, Top selects `XZ` with `Y=0`, and Left selects `YZ` with `X=0`.
 2. Rotate the camera slowly near the XY/XZ selection boundary. The plane stays stable near the boundary and switches while the orbit button is still held once the hysteresis threshold is crossed. Verify that the new plane displays its own offset. Repeat with `XY` locked and verify that the plane stays on `XY`.
 3. Select `Line`; use the wheel to offset `XY` to `+0.50 m` with `Step=0.10 m` (wheel direction depends on which side the camera occupies). The viewport displays `XY · Z=+0.50 m`, zero-coordinate axis lines, the world-origin marker, and a dashed segment showing the offset to the current plane.
 4. Place a vertex at `(0.20, 0.30, 0.50)`; it is highlighted as lying on the current plane. Move the plane to `Z=0.60`. The vertex remains at `Z=0.50`, **is no longer highlighted**, and **cannot be snapped to**, even if it lies under the cursor in screen space.
