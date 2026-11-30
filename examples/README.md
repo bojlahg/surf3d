@@ -2,6 +2,8 @@
 
 Choose **Open** in Surfer3D and select a `.s3d` file. Click a viewport name to maximize it. Use **Surface** to see the silhouette, **Overlay** to see the generated quads, or **Wire** to inspect the construction edges.
 
+## Starter models
+
 | Project | What to look for |
 | --- | --- |
 | [Nautilus Vent](01-nautilus-vent.s3d) | A tapering spiral duct with two open ends. Start in Top to see the changing radius, then orbit in Perspective to look down the wider opening. |
@@ -15,4 +17,14 @@ Choose **Open** in Surfer3D and select a `.s3d` file. Click a viewport name to m
 | [Paper Lantern](09-paper-lantern.s3d) | A closed lantern built from offset hexagonal rings. Use Surface for the folds and Overlay for the triangular Radial patches. |
 | [Split Seed Pod](10-split-seed-pod.s3d) | Three separate seed husks with curved ridges and paired convex patches. Try changing the bulge on one half of a husk. |
 
-All ten designs were created for this repository from original construction geometry. The files contain no third-party assets, so no third-party redistribution permission is required.
+## Geometry showcase
+
+| Project | What to look for |
+| --- | --- |
+| [Trefoil Reactor](11-trefoil-reactor.s3d) | A closed Bézier tube that passes over and under itself in a trefoil knot. Start in Top to follow the three crossings, then orbit to see the clearance between strands. |
+| [Möbius Monolith](12-mobius-monolith.s3d) | A solid band with a half-twist. Follow one broad face around the loop to see it become the reverse face. Change **Refinement** on any patch to retessellate the entire connected band. |
+| [Aurora Canopy](13-aurora-canopy.s3d) | A double-skin roof with three through-openings and continuous rims. Compare Top and Perspective, then orbit underneath to inspect the lower skin. |
+| [Crown Turbine](14-crown-turbine.s3d) | Eight swept vanes, a stepped hub, and a closed shroud. The ten shells have assembly clearances. Use **Overlay** and select a vane patch to inspect its pitch and shared edges. |
+| [Aster Descent Module](15-aster-descent-module.s3d) | A crew capsule, docking collar, engine bell, and three landing assemblies. Orbit below to see the bell's inner wall and the separate footpads. |
+
+All designs were created for this repository from original construction geometry. The files contain no third-party assets, so no third-party redistribution permission is required.
