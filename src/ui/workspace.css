@@ -37,7 +37,7 @@ h1 {
   font-weight: 650;
 }
 
-.view-controls, .tool-strip, .tool-buttons, .workplane-controls, .history {
+.view-controls, .tool-strip, .tool-buttons, .workplane-controls, .history, .inline-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -48,8 +48,9 @@ h1 {
 .tool-buttons, .history { gap: 0.3rem; }
 .view-controls > label, .workplane-controls > label { color: var(--muted); }
 .view-controls > select { margin-right: 0.45rem; }
-.workplane-controls > input { width: 4.8rem; }
+.workplane-controls input[type='number'] { width: 4.8rem; }
 .workplane-controls label:has(input) { display: flex; align-items: center; gap: 0.2rem; }
+.inline-controls[hidden] { display: none; }
 
 select, button, input[type='number'] {
   border: 1px solid #414e5d;
@@ -122,6 +123,19 @@ button:disabled { opacity: 0.48; }
   background: radial-gradient(ellipse at center, #242f3b, #151b24 80%);
 }
 
+.viewport-stack { position: relative; min-width: 0; min-height: 0; display: grid; }
+.standard-views { display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--border); }
+.standard-views[hidden] { display: none; }
+.standard-views.maximized { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.standard-views .viewport { border: 0; }
+.viewport[data-active='true'] { outline: 1px solid #6baa9f; outline-offset: -1px; }
+.pane-bar { position: absolute; z-index: 1; inset: 0.55rem 0.6rem auto; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+.pane-name, .pane-expand { padding: 0.2rem 0.4rem; border-radius: 4px; background: #181f27; font-size: 0.78rem; }
+.pane-name { color: var(--muted); }
+.viewport[data-active='true'] .pane-name { color: var(--accent); }
+.pane-expand { pointer-events: auto; }
+#handle-form { margin-top: 0.65rem; }
+
 .viewport:focus-visible { outline-offset: -3px; }
 .viewport canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 
@@ -167,6 +181,6 @@ footer {
 
 @media (max-width: 680px) {
   .workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(22rem, 1fr) auto; }
-  .viewport { grid-area: 1 / 1 / 2 / -1; border: 0; }
+  .viewport-stack { grid-area: 1 / 1 / 2 / -1; }
   .panel { border-top: 1px solid var(--border); }
 }

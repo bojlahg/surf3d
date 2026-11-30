@@ -22,12 +22,16 @@ npm run dev
 
 The Windows scripts install locked dependencies on a fresh checkout. `run.cmd` builds the requested version when its output is missing. Rebuild it to pick up source changes. Press **Ctrl+C** to stop the server.
 
-## Straight-edge framework
+## Framework editing
 
-Use the **View** menu to switch between Perspective, Front, Right, and Top. Right-drag to orbit in perspective, middle-drag to pan, and scroll to zoom. **Frame origin** resets the camera in the current view. `Home` and `F` do the same when the viewport has focus.
+The **Standard** workspace opens with synchronized Top, Left, Front, and Perspective views. Click a pane to activate it. Use **Maximize** and **Restore** to switch between one view and the four-pane layout. Draw in the orthographic panes, middle-drag to pan, and scroll to zoom. Right-drag in Perspective to orbit. **Frame origin** or `Home` resets the active camera. `F` frames the selection.
 
-In **Auto**, the workplane follows the camera after an orbit gesture ends. Use the **Workplane** menu to lock `XY`, `XZ`, or `YZ`. Each plane keeps its own offset. In **Vertex** and **Line**, scroll to move the plane by the configured step and use `Ctrl+Wheel` to zoom. Change depth between line clicks to draw between different levels. Vertex snap reuses existing vertices on the active plane. Grid snap rounds new positions to the grid.
+Switch to **Workplane Sketch** for a single viewport and an adjustable drawing plane. In **Auto**, the workplane follows the camera after an orbit gesture ends. Use the **Workplane** menu to lock `XY`, `XZ`, or `YZ`. Each plane keeps its own offset. In **Vertex**, **Line**, and **Bézier**, scroll to move the plane by the configured step and use `Ctrl+Wheel` to zoom. Change depth between clicks to draw between different levels. Vertex snap reuses existing vertices on the active plane. Grid snap rounds new positions to the grid.
 
-Use **Vertex** to place a point or enter exact coordinates in the Inspector. **Line** takes two viewport clicks. **Connect** joins two existing vertices selected in the viewport or Outline. Select a vertex to edit its coordinates, or use **Move** to drag it by its axes. Select an edge to set its length while keeping its start fixed. **Undo** and **Redo** operate on the framework and preserve the current workplane.
+In Perspective in either workspace, click **Fly** to look around with the mouse and move horizontally with `W/A/S/D`. Use `Q` to descend and `E` to ascend along world Y. If the browser blocks pointer lock, drag in the viewport to look around. Press `Esc` to exit Fly.
+
+Use **Vertex** to place a point or enter exact coordinates in the Inspector. **Line** takes two viewport clicks. **Connect** joins two existing vertices selected in the viewport or Outline. Select a vertex to edit its coordinates, or use **Move** to drag it by its axes. Select a straight edge to set its length while keeping its start fixed. **Undo** and **Redo** operate on the framework and preserve the current workplane.
+
+Use **Bézier** to place two endpoints. Select a blue handle in the viewport or in the Inspector. Drag its axis gizmo or enter exact coordinates to change the curve. The Inspector reports an approximate length. The path keeps its shared endpoint IDs when you edit a handle.
 
 To verify the checkpoint, build a box with dimensions `2 × 1 × 0.5 m` from eight vertices and twelve edges. Inspect the frame from Front, Right, and Top. Draw a line between two workplane depths, verify that moving the active plane changes vertex snap eligibility, and undo the line while keeping the current workplane offset.

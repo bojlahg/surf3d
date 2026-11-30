@@ -1,4 +1,5 @@
-import { edgePositions } from '../core/graph.ts';
+import { sampleCurve } from '../core/curves.ts';
+import { edgeCurve } from '../core/graph.ts';
 import type { ConstructionGraph, Id, Vec3 } from '../core/model.ts';
 import type { ScreenPoint } from '../tools/plane-snap.ts';
 
@@ -14,12 +15,15 @@ export function pickEdge(graph: ConstructionGraph, pointer: ScreenPoint, project
   let closest: Id | null = null;
   let best = 7;
   for (const edge of graph.edges.values()) {
-    const segment = project(...edgePositions(graph, edge));
-    if (!segment) continue;
-    const distance = segmentDistance(pointer, ...segment);
-    if (distance < best || (distance === best && (closest === null || edge.id < closest))) {
-      closest = edge.id;
-      best = distance;
+    const points = sampleCurve(edgeCurve(graph, edge));
+    for (let i = 1; i < points.length; i++) {
+      const segment = project(points[i - 1], points[i]);
+      if (!segment) continue;
+      const distance = segmentDistance(pointer, ...segment);
+      if (distance < best || (distance === best && (closest === null || edge.id < closest))) {
+        closest = edge.id;
+        best = distance;
+      }
     }
   }
   return closest;

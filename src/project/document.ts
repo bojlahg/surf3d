@@ -1,10 +1,11 @@
 import { distance, edgePositions, validateGraph, vertexPosition } from '../core/graph.ts';
-import type { ConstructionGraph, Edge, Endpoint, EntityRef, Id, Vec3, Vertex } from '../core/model.ts';
+import type { ConstructionGraph, Edge, Endpoint, EntityRef, Handle, Id, Vec3, Vertex } from '../core/model.ts';
 
 export type Command =
   | { type: 'add-vertex'; position: Vec3 }
   | { type: 'move-vertex'; id: Id; position: Vec3 }
-  | { type: 'add-edge'; start: Endpoint; end: Endpoint }
+  | { type: 'add-edge'; start: Endpoint; end: Endpoint; controls?: readonly [Vec3, Vec3] }
+  | { type: 'edit-bezier-handle'; id: Id; handle: Handle; position: Vec3 }
   | { type: 'set-edge-length'; id: Id; length: number }
   | { type: 'merge-vertices'; sourceId: Id; targetId: Id }
   | { type: 'delete'; entity: EntityRef };
@@ -28,6 +29,11 @@ function resolveEndpoint(draft: DraftGraph, endpoint: Endpoint): Id {
   return endpoint.id;
 }
 
+function controlOffset(draft: DraftGraph, id: Id, position: Vec3): Vec3 {
+  const base = vertexPosition(draft, id);
+  return [position[0] - base[0], position[1] - base[1], position[2] - base[2]];
+}
+
 function edit(draft: DraftGraph, command: Command): EntityRef | null {
   switch (command.type) {
     case 'add-vertex':
@@ -41,12 +47,28 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
       const startVertexId = resolveEndpoint(draft, command.start);
       const endVertexId = resolveEndpoint(draft, command.end);
       const id = `e${draft.nextEdge++}`;
-      draft.edges.set(id, { id, startVertexId, endVertexId, curve: 'line' });
+      const endpoints = { id, startVertexId, endVertexId };
+      const edge: Edge = command.controls ? {
+        ...endpoints,
+        curve: 'cubicBezier',
+        controlFromStart: controlOffset(draft, startVertexId, command.controls[0]),
+        controlFromEnd: controlOffset(draft, endVertexId, command.controls[1]),
+      } : { ...endpoints, curve: 'line' };
+      draft.edges.set(id, edge);
       return { kind: 'edge', id };
+    }
+    case 'edit-bezier-handle': {
+      const edge = draft.edges.get(command.id);
+      if (edge?.curve !== 'cubicBezier') throw new Error('Select a Bézier edge to edit its handles.');
+      const vertex = command.handle === 'start' ? edge.startVertexId : edge.endVertexId;
+      const key = command.handle === 'start' ? 'controlFromStart' : 'controlFromEnd';
+      draft.edges.set(edge.id, { ...edge, [key]: controlOffset(draft, vertex, command.position) });
+      return { kind: 'edge', id: edge.id };
     }
     case 'set-edge-length': {
       const edge = draft.edges.get(command.id);
       if (!edge) throw new Error('The edge no longer exists.');
+      if (edge.curve !== 'line') throw new Error('Only straight edges can be set to an exact length.');
       if (!Number.isFinite(command.length) || command.length <= 0) throw new Error('Enter a positive edge length.');
       const [start, end] = edgePositions(draft, edge);
       const factor = command.length / distance(start, end);

@@ -1,4 +1,6 @@
 import type { ConstructionGraph, Edge, Id, Vec3 } from './model.ts';
+import { curveLength } from './curves.ts';
+import type { CurvePoints } from './curves.ts';
 
 export function vertexPosition(graph: ConstructionGraph, id: Id): Vec3 {
   const vertex = graph.vertices.get(id);
@@ -8,6 +10,15 @@ export function vertexPosition(graph: ConstructionGraph, id: Id): Vec3 {
 
 export function edgePositions(graph: ConstructionGraph, edge: Edge): [Vec3, Vec3] {
   return [vertexPosition(graph, edge.startVertexId), vertexPosition(graph, edge.endVertexId)];
+}
+
+export function edgeCurve(graph: ConstructionGraph, edge: Edge, positionOf = (id: Id) => vertexPosition(graph, id)): CurvePoints {
+  const start = positionOf(edge.startVertexId);
+  const end = positionOf(edge.endVertexId);
+  if (edge.curve === 'line') return [start, end];
+  const a = edge.controlFromStart;
+  const b = edge.controlFromEnd;
+  return [start, [start[0] + a[0], start[1] + a[1], start[2] + a[2]], [end[0] + b[0], end[1] + b[1], end[2] + b[2]], end];
 }
 
 export function distance(start: Vec3, end: Vec3): number {
@@ -35,5 +46,11 @@ export function validateGraph(graph: ConstructionGraph) {
   for (const edge of graph.edges.values()) {
     const length = distance(...edgePositions(graph, edge));
     if (!Number.isFinite(length) || length <= epsilon) throw new Error('An edge must have two distinct endpoints and a positive length.');
+    if (edge.curve === 'cubicBezier') {
+      const curve = edgeCurve(graph, edge);
+      if (!curve.every(point => point.every(Number.isFinite)) || !Number.isFinite(curveLength(curve))) {
+        throw new Error('Enter finite Bézier handle coordinates and length.');
+      }
+    }
   }
 }

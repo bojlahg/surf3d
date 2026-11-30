@@ -1,26 +1,29 @@
-import { distance, edgePositions, geometryEpsilon, vertexPosition } from '../core/graph.ts';
-import type { ConstructionGraph, Endpoint, EntityRef, Id, Vec3, Vertex } from '../core/model.ts';
+import { curveLength, evaluateCurve, interpolate, sampleCurve } from '../core/curves.ts';
+import { distance, edgeCurve, geometryEpsilon, vertexPosition } from '../core/graph.ts';
+import type { ConstructionGraph, Endpoint, EntityRef, Handle, Id, MoveTarget, Vec3, Vertex } from '../core/model.ts';
 import { createDocument } from '../project/document.ts';
 import type { Command } from '../project/document.ts';
 import {
   intersectWorkplane, onPlaneVertices, pickVertex, snapToGrid, wheelTicks, workplaneAxis,
 } from '../tools/plane-snap.ts';
-import type { ScreenPoint } from '../tools/plane-snap.ts';
+import type { ScreenPoint, Workplane } from '../tools/plane-snap.ts';
 import { pickEdge } from '../view/picking.ts';
 import type { createViewport, PlaneMode, View } from '../view/viewport.ts';
 
-type Tool = 'select' | 'vertex' | 'line' | 'move' | 'connect';
+type Tool = 'select' | 'vertex' | 'line' | 'bezier' | 'move' | 'connect';
 type Unit = 'm' | 'cm' | 'mm';
 type Viewport = NonNullable<ReturnType<typeof createViewport>>;
 interface Proposal { endpoint: Endpoint; position: Vec3; source: string }
+interface Pane { container: HTMLElement; viewport: Viewport; plane: Workplane | null; dimension: HTMLOutputElement }
 
 const unitScale: Record<Unit, number> = { m: 1, cm: 100, mm: 1000 };
 const numberFormat = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 8 });
 const offsetFormat = new Intl.NumberFormat('en-US', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 8 });
 const defaultStatus: Record<Tool, string> = {
   select: 'Select a vertex or edge.',
-  vertex: 'Click the workplane or enter coordinates. Scroll to change depth.',
-  line: 'Pick the start of a line. Scroll between clicks to place the end at another depth.',
+  vertex: 'Click to place a vertex or enter coordinates.',
+  line: 'Pick the start of a line.',
+  bezier: 'Pick the start of a Bézier edge.',
   move: 'Select a vertex and drag a move handle or enter coordinates.',
   connect: 'Pick two existing vertices to connect.',
 };
@@ -45,8 +48,16 @@ function samePoint(a: Vec3, b: Vec3): boolean {
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 }
 
-export function createWorkspace(container: HTMLElement, view: Viewport) {
+export function createWorkspace(standard: Pane[], sketch: Pane) {
   const model = createDocument();
+  const panes = [...standard, sketch];
+  const standardLayout = get('standard-views');
+  const workspaceMode = get<HTMLSelectElement>('workspace-mode');
+  const flyButton = get<HTMLButtonElement>('fly');
+  let standardPane = standard[0];
+  let pane = standardPane;
+  let view = pane.viewport;
+  let maximized: Pane | null = null;
   const cameraSelect = get<HTMLSelectElement>('camera');
   const planeSelect = get<HTMLSelectElement>('plane');
   const unitSelect = get<HTMLSelectElement>('units');
@@ -66,7 +77,7 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
   const edgeLength = get<HTMLInputElement>('edge-length');
   const mergeForm = get<HTMLFormElement>('merge-form');
   const mergeTarget = get<HTMLSelectElement>('merge-target');
-  const dimension = get<HTMLOutputElement>('edge-dimension');
+  const handleForm = get<HTMLFormElement>('handle-form');
   const originLabel = get<HTMLOutputElement>('origin-label');
   const planeStatus = get<HTMLOutputElement>('plane-status');
   const pointerStatus = get<HTMLOutputElement>('pointer-status');
@@ -78,18 +89,25 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
   let gridStep = 0.1;
   let selected: EntityRef | null = null;
   let start: Endpoint | null = null;
-  let moving: { id: Id; position: Vec3 } | null = null;
+  let moving: { target: MoveTarget; position: Vec3 } | null = null;
+  let activeHandle: Handle | null = null;
   let pointer: ScreenPoint | null = null;
   let down: (ScreenPoint & { id: number }) | null = null;
   let wheelRemainder = 0;
   let wheelPlane = view.plane;
   let snapCache: { graph: ConstructionGraph; key: string; vertices: Vertex[]; ids: Set<Id> } | undefined;
-  let paintedGraph: ConstructionGraph | undefined;
-  let paintedKey = '';
+  const frames = new Map<Pane, { graph: ConstructionGraph; key: string }>();
 
-  const drawing = () => tool === 'vertex' || tool === 'line';
+  const drawing = () => tool === 'vertex' || tool === 'line' || tool === 'bezier';
   const measure = (value: number) => `${format(value * unitScale[unit])} ${unit}`;
   const positionOf = (endpoint: Endpoint) => endpoint.kind === 'vertex' ? vertexPosition(model.graph, endpoint.id) : endpoint.position;
+  const lengthOf = (id: Id) => curveLength(edgeCurve(model.graph, model.graph.edges.get(id)!));
+  const drawingPlane = () => pane === sketch ? view.plane : pane.plane;
+  const depth = () => pane === sketch ? view.offset : 0;
+
+  function requestDraw() {
+    for (const candidate of panes) candidate.viewport.requestDraw();
+  }
 
   function notify(message = defaultStatus[tool], error = false) {
     status.value = message;
@@ -97,7 +115,10 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
   }
 
   function validSelection() {
-    if (selected && !(selected.kind === 'vertex' ? model.graph.vertices : model.graph.edges).has(selected.id)) selected = null;
+    if (selected && !(selected.kind === 'vertex' ? model.graph.vertices : model.graph.edges).has(selected.id)) {
+      selected = null;
+      activeHandle = null;
+    }
   }
 
   function listItem(entity: EntityRef, detail: string) {
@@ -124,7 +145,7 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
     get<HTMLOutputElement>('edge-count').value = String(graph.edges.size);
     get('empty-scene').hidden = graph.vertices.size > 0;
     vertexList.replaceChildren(...Array.from(graph.vertices.values(), entity => listItem({ kind: 'vertex', id: entity.id }, entity.position.map(value => format(value * unitScale[unit])).join(', '))));
-    edgeList.replaceChildren(...Array.from(graph.edges.values(), entity => listItem({ kind: 'edge', id: entity.id }, measure(distance(...edgePositions(graph, entity))))));
+    edgeList.replaceChildren(...Array.from(graph.edges.values(), entity => listItem({ kind: 'edge', id: entity.id }, measure(lengthOf(entity.id)))));
     get('vertex-section').hidden = !vertex;
     get('edge-section').hidden = !edge;
     get('no-selection').hidden = Boolean(selected) || tool === 'vertex';
@@ -146,16 +167,45 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
         .filter(id => id !== vertex.id).map(id => new Option(title({ kind: 'vertex', id }), id)));
     }
     if (edge) {
-      get('edge-title').textContent = `${title({ kind: 'edge', id: edge.id })} · Line`;
+      get('edge-title').textContent = `${title({ kind: 'edge', id: edge.id })} · ${edge.curve === 'line' ? 'Line' : 'Bézier'}`;
       get('edge-endpoints').textContent = `${title({ kind: 'vertex', id: edge.startVertexId })} → ${title({ kind: 'vertex', id: edge.endVertexId })}`;
+      edgeForm.hidden = edge.curve !== 'line';
+      get('bezier-section').hidden = edge.curve !== 'cubicBezier';
       get('edge-form').querySelector('label')!.textContent = `Length (${unit})`;
-      edgeLength.value = String(distance(...edgePositions(graph, edge)) * unitScale[unit]);
+      edgeLength.value = String(lengthOf(edge.id) * unitScale[unit]);
+      if (edge.curve === 'cubicBezier') {
+        const handle = activeHandle ?? 'start';
+        get<HTMLOutputElement>('bezier-length').value = measure(lengthOf(edge.id));
+        const position = edgeCurve(graph, edge)[handle === 'start' ? 1 : 2]!;
+        coordinateInputs(handleForm).forEach((input, axis) => { input.value = String(position[axis] * unitScale[unit]); });
+        for (const button of handleForm.querySelectorAll<HTMLButtonElement>('[data-handle]')) {
+          button.setAttribute('aria-pressed', String(button.dataset.handle === handle));
+        }
+      }
     }
-    if (tool === 'move' && vertex) view.showMoveHandle(vertex.id, vertex.position);
-    else view.showMoveHandle(null);
+    refreshGizmo();
+    requestDraw();
+  }
+
+  function targetPosition(target: MoveTarget): Vec3 | undefined {
+    if (target.kind === 'vertex') return model.graph.vertices.get(target.id)?.position;
+    const edge = model.graph.edges.get(target.id);
+    if (edge?.curve !== 'cubicBezier') return;
+    return edgeCurve(model.graph, edge)[target.handle === 'start' ? 1 : 2];
+  }
+
+  function refreshGizmo() {
+    let target: MoveTarget | null = null;
+    if (tool === 'move' && selected?.kind === 'vertex') target = { kind: 'vertex', id: selected.id };
+    if (!drawing() && tool !== 'connect' && selected?.kind === 'edge' && activeHandle) target = { kind: 'handle', id: selected.id, handle: activeHandle };
+    const position = target ? targetPosition(target) : undefined;
+    for (const candidate of panes) {
+      candidate.viewport.showMoveHandle(candidate === pane && position ? target : null, position);
+    }
   }
 
   function select(entity: EntityRef | null) {
+    activeHandle = null;
     selected = entity;
     refreshPanels();
     notify(entity ? title(entity) : defaultStatus[tool]);
@@ -163,7 +213,9 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
 
   function apply(command: Command, message: string): boolean {
     try {
-      selected = model.dispatch(command);
+      const next = model.dispatch(command);
+      if (next?.id !== selected?.id) activeHandle = null;
+      selected = next;
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), true);
       view.requestDraw();
@@ -202,12 +254,15 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
   }
 
   function drawingProposal(point: ScreenPoint): Proposal | null {
+    const plane = drawingPlane();
+    if (!plane) return null;
     const ray = view.castRay(point);
-    const hit = intersectWorkplane(ray.origin, ray.direction, view.plane, view.offset);
+    const hit = intersectWorkplane(ray.origin, ray.direction, plane, depth());
     if (!hit) return null;
-    const id = vertexSnap.checked ? pickVertex(getSnapCandidates().vertices, point, view.project) : null;
+    const candidates = pane === sketch ? getSnapCandidates().vertices : model.graph.vertices.values();
+    const id = vertexSnap.checked ? pickVertex(candidates, point, view.project) : null;
     if (id) return fromVertex(id);
-    const position = gridSnap.checked ? snapToGrid(hit, view.plane, gridStep) : hit;
+    const position = gridSnap.checked ? snapToGrid(hit, plane, gridStep) : hit;
     if (!position.every(Number.isFinite)) return null;
     return { endpoint: { kind: 'point', position }, position, source: gridSnap.checked ? 'Grid' : 'Plane' };
   }
@@ -224,40 +279,68 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
     return null;
   }
 
-  function draw() {
-    const offset = view.offset * unitScale[unit];
-    const axis = 'XYZ'[workplaneAxis[view.plane]];
-    const offsetText = offsetFormat.format(offset === 0 ? 0 : offset);
-    planeStatus.value = `${view.plane} · ${axis}=${offset > 0 ? '+' : ''}${offsetText} ${unit} · Step ${measure(gridStep)}`;
-    placeLabel(originLabel, offset === 0 ? null : [0, 0, 0], `${axis}=0`);
-    if (document.activeElement !== offsetInput) offsetInput.value = String(Number(offset.toPrecision(12)));
-    if (document.activeElement !== stepInput) stepInput.value = String(Number((gridStep * unitScale[unit]).toPrecision(12)));
+  function bezierControls(startPoint: Vec3, endPoint: Vec3): [Vec3, Vec3] {
+    const plane = drawingPlane()!;
+    const axis = workplaneAxis[plane];
+    const controls = [1 / 3, 2 / 3].map(t => {
+      const control: [number, number, number] = [...interpolate(startPoint, endPoint, t)];
+      control[axis] = depth();
+      return control;
+    });
+    return [controls[0], controls[1]];
+  }
 
-    const hover = pointer && !drawing() && !moving ? pick(pointer) : null;
-    const proposal = pointer && drawing() ? drawingProposal(pointer) : hover?.kind === 'vertex' && tool === 'connect' ? fromVertex(hover.id) : null;
+  function draw(target: Pane) {
+    const active = target === pane;
+    const camera = target.viewport;
+    if (active) {
+      flyButton.disabled = camera.kind !== 'perspective';
+      flyButton.textContent = camera.flying ? 'Exit Fly' : 'Fly';
+      flyButton.setAttribute('aria-pressed', String(camera.flying));
+      get('camera-help').textContent = camera.flying ? `${camera.flyDragLook ? 'Drag to look · ' : ''}WASD to fly · Q / E to descend / ascend · Esc to exit` :
+        camera.kind === 'perspective' ? 'Right-drag to orbit · Middle-drag to pan' : 'Middle-drag to pan · Scroll to zoom';
+      if (target === sketch) {
+        const offset = camera.offset * unitScale[unit];
+        const axis = 'XYZ'[workplaneAxis[camera.plane]];
+        const offsetText = offsetFormat.format(offset === 0 ? 0 : offset);
+        planeStatus.value = `${camera.plane} · ${axis}=${offset > 0 ? '+' : ''}${offsetText} ${unit} · Step ${measure(gridStep)}`;
+        placeLabel(camera, originLabel, offset === 0 ? null : [0, 0, 0], `${axis}=0`);
+        if (document.activeElement !== offsetInput) offsetInput.value = String(Number(offset.toPrecision(12)));
+      }
+      if (document.activeElement !== stepInput) stepInput.value = String(Number((gridStep * unitScale[unit]).toPrecision(12)));
+    }
+
+    const cursor = active && !camera.flying ? pointer : null;
+    const hover = cursor && !drawing() && !moving ? pick(cursor) : null;
+    const proposal = cursor && drawing() ? drawingProposal(cursor) : hover?.kind === 'vertex' && tool === 'connect' ? fromVertex(hover.id) : null;
     const pendingPosition = start && positionOf(start);
-    const snap = drawing() ? getSnapCandidates() : null;
+    const snap = active && pane === sketch && drawing() ? getSnapCandidates() : null;
     const draftPoints = [pendingPosition, proposal?.position ?? null].filter((point): point is Vec3 => point !== null);
-    pointerStatus.value = proposal ? `${proposal.position.map(value => format(value * unitScale[unit])).join(', ')} ${unit} · ${proposal.source}${pendingPosition ? ` · ${measure(distance(pendingPosition, proposal.position))}` : ''}` : '';
+    let draftPath: readonly Vec3[] = draftPoints;
+    if (tool === 'bezier' && pendingPosition && proposal) {
+      draftPath = sampleCurve([pendingPosition, ...bezierControls(pendingPosition, proposal.position), proposal.position]);
+    }
+    if (active) {
+      pointerStatus.value = proposal ? `${proposal.position.map(value => format(value * unitScale[unit])).join(', ')} ${unit} · ${proposal.source}${pendingPosition ? ` · ${measure(distance(pendingPosition, proposal.position))}` : ''}` : '';
+    }
 
-    const key = JSON.stringify([selected?.id, hover?.id, snap?.key, draftPoints, moving]);
-    if (paintedGraph !== model.graph || paintedKey !== key) {
-      view.paint(model.graph, { selection: selected, hover, snapIds: snap?.ids ?? new Set(), draftPoints, moving });
-      paintedGraph = model.graph;
-      paintedKey = key;
+    const key = JSON.stringify([selected?.id, hover?.id, snap?.key, draftPoints, draftPath, moving, activeHandle]);
+    const frame = frames.get(target);
+    if (frame?.graph !== model.graph || frame.key !== key) {
+      camera.paint(model.graph, { selection: selected, hover, snapIds: snap?.ids ?? new Set(), draftPoints, draftPath, moving, activeHandle });
+      frames.set(target, { graph: model.graph, key });
     }
 
     const edge = selected?.kind === 'edge' ? model.graph.edges.get(selected.id) : undefined;
     if (edge) {
-      const [a, b] = edgePositions(model.graph, edge);
-      const middle: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-      placeLabel(dimension, middle, measure(distance(a, b)));
-    } else dimension.hidden = true;
+      const points = edgeCurve(model.graph, edge);
+      placeLabel(camera, target.dimension, evaluateCurve(points, 0.5), measure(curveLength(points)));
+    } else target.dimension.hidden = true;
   }
 
-  function placeLabel(element: HTMLOutputElement, position: Vec3 | null, text: string) {
-    const p = position && view.project(position);
-    element.hidden = !p || p.x <= 0 || p.x >= view.canvas.clientWidth || p.y <= 0 || p.y >= view.canvas.clientHeight;
+  function placeLabel(camera: Viewport, element: HTMLOutputElement, position: Vec3 | null, text: string) {
+    const p = position && camera.project(position);
+    element.hidden = !p || p.x <= 0 || p.x >= camera.canvas.clientWidth || p.y <= 0 || p.y >= camera.canvas.clientHeight;
     if (p && !element.hidden) {
       element.value = text;
       element.style.left = `${p.x}px`;
@@ -267,16 +350,39 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
 
   function queueLine(endpoint: Endpoint) {
     if (start) {
-      apply({ type: 'add-edge', start, end: endpoint }, 'Line added. Pick the start of another line.');
+      const controls = tool === 'bezier' ? bezierControls(positionOf(start), positionOf(endpoint)) : undefined;
+      if (apply({ type: 'add-edge', start, end: endpoint, controls }, controls ? 'Bézier added. Select a handle to edit its shape.' : 'Line added.')) {
+        if (controls) {
+          switchTool('select');
+          notify('Bézier added. Select a handle to edit its shape.');
+        }
+      }
     } else {
       start = endpoint;
-      notify(tool === 'connect' ? 'Pick the second vertex.' : 'Pick the end of the line. Scroll to change depth.');
-      view.requestDraw();
+      notify(tool === 'connect' ? 'Pick the second vertex.' : pane === sketch ? 'Pick the end point. Scroll to change depth.' : 'Pick the end point.');
+      requestDraw();
     }
+  }
+
+  function pickHandle(point: ScreenPoint): Handle | null {
+    if (selected?.kind !== 'edge') return null;
+    const candidates = (['start', 'end'] as const).flatMap(handle => {
+      const position = targetPosition({ kind: 'handle', id: selected!.id, handle });
+      const p = position && view.project(position);
+      return p ? [{ handle, distance: Math.hypot(point.x - p.x, point.y - p.y) }] : [];
+    });
+    const hit = candidates.sort((a, b) => a.distance - b.distance)[0];
+    return hit && hit.distance <= 10 ? hit.handle : null;
   }
 
   function activate(point: ScreenPoint) {
     if (!drawing()) {
+      const handle = tool === 'connect' ? null : pickHandle(point);
+      if (handle) {
+        activeHandle = handle;
+        refreshPanels();
+        return;
+      }
       const hit = pick(point);
       if (tool === 'connect' && hit?.kind === 'vertex') queueLine({ kind: 'vertex', id: hit.id });
       else if (tool !== 'connect') select(hit);
@@ -284,10 +390,10 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
     }
     const proposal = drawingProposal(point);
     if (!proposal) {
-      notify('The pointer ray cannot reach the active workplane.', true);
+      notify(drawingPlane() ? 'The pointer ray cannot reach the drawing plane.' : 'Choose Top, Left, or Front to place points.', true);
       return;
     }
-    if (tool === 'line') queueLine(proposal.endpoint);
+    if (tool === 'line' || tool === 'bezier') queueLine(proposal.endpoint);
     else if (proposal.endpoint.kind === 'vertex') select(proposal.endpoint);
     else apply({ type: 'add-vertex', position: proposal.position }, 'Vertex added.');
   }
@@ -310,21 +416,69 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
     return [x.valueAsNumber / scale, y.valueAsNumber / scale, z.valueAsNumber / scale];
   }
 
-  view.subscribe({
-    draw,
-    move(id, position) { moving = { id, position }; view.requestDraw(); },
-    endMove(id, position) {
-      moving = null;
-      const current = model.graph.vertices.get(id);
-      if (position && current && !samePoint(current.position, position)) {
-        if (!apply({ type: 'move-vertex', id, position }, 'Vertex moved.')) refreshPanels();
-      } else refreshPanels();
-    },
-  });
+  function activatePane(next: Pane) {
+    if (pane !== next) {
+      view.stopFly();
+      view.cancelMove();
+      view.setHeld(false);
+      pointer = down = null;
+      pane = next;
+      view = next.viewport;
+      if (next !== sketch) standardPane = next;
+      refreshGizmo();
+    }
+    for (const candidate of panes) candidate.container.dataset.active = String(candidate === pane);
+    requestDraw();
+  }
+
+  function setWorkspace() {
+    const sketchMode = workspaceMode.value === 'sketch';
+    standardLayout.hidden = sketchMode;
+    sketch.container.hidden = !sketchMode;
+    for (const control of document.querySelectorAll<HTMLElement>('[data-sketch-control]')) control.hidden = !sketchMode;
+    activatePane(sketchMode ? sketch : standardPane);
+  }
+
+  function toggleMaximize(target: Pane) {
+    maximized = maximized === target ? null : target;
+    standardLayout.classList.toggle('maximized', Boolean(maximized));
+    for (const candidate of standard) {
+      candidate.container.hidden = Boolean(maximized && candidate !== maximized);
+      const button = candidate.container.querySelector<HTMLButtonElement>('.pane-expand')!;
+      button.textContent = maximized === candidate ? 'Restore' : 'Maximize';
+      button.setAttribute('aria-label', `${button.textContent} ${candidate.container.querySelector('.pane-name')!.textContent}`);
+    }
+    activatePane(target);
+  }
+
+  for (const targetPane of panes) {
+    const camera = targetPane.viewport;
+    camera.subscribe({
+      draw: () => draw(targetPane),
+      move(target, position) { moving = { target, position }; requestDraw(); },
+      endMove(target, position) {
+        moving = null;
+        const current = targetPosition(target);
+        if (position && current && !samePoint(current, position)) {
+          const command: Command = target.kind === 'vertex' ? { type: 'move-vertex', id: target.id, position } :
+            { type: 'edit-bezier-handle', id: target.id, handle: target.handle, position };
+          if (!apply(command, target.kind === 'vertex' ? 'Vertex moved.' : 'Bézier handle moved.')) refreshPanels();
+        } else refreshPanels();
+      },
+    });
+    targetPane.container.addEventListener('focusin', () => activatePane(targetPane));
+    const expand = targetPane.container.querySelector<HTMLButtonElement>('.pane-expand');
+    if (expand) {
+      expand.setAttribute('aria-label', `Maximize ${targetPane.container.querySelector('.pane-name')!.textContent}`);
+      expand.addEventListener('click', () => toggleMaximize(targetPane));
+    }
+  }
 
   for (const button of toolButtons) button.addEventListener('click', () => switchTool(button.dataset.tool as Tool));
-  cameraSelect.addEventListener('change', () => view.setView(cameraSelect.value as View));
-  planeSelect.addEventListener('change', () => view.setPlaneMode(planeSelect.value as PlaneMode));
+  workspaceMode.addEventListener('change', setWorkspace);
+  cameraSelect.addEventListener('change', () => sketch.viewport.setView(cameraSelect.value as View));
+  planeSelect.addEventListener('change', () => sketch.viewport.setPlaneMode(planeSelect.value as PlaneMode));
+  flyButton.addEventListener('click', () => view.toggleFly());
   unitSelect.addEventListener('change', () => {
     const from = unitScale[unit];
     unit = unitSelect.value as Unit;
@@ -343,19 +497,21 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
     const step = stepInput.valueAsNumber / unitScale[unit];
     if (Number.isFinite(step) && step > 0) {
       gridStep = step;
-      view.setGrid(gridStep, showGrid.checked);
+      for (const candidate of panes) candidate.viewport.setGrid(gridStep, showGrid.checked);
       wheelRemainder = 0;
       notify();
     } else notify('Enter a positive grid step.', true);
   });
   offsetInput.addEventListener('keydown', event => { if (event.key === 'Enter') offsetInput.blur(); });
   stepInput.addEventListener('keydown', event => { if (event.key === 'Enter') stepInput.blur(); });
-  for (const input of [offsetInput, stepInput]) input.addEventListener('blur', view.requestDraw);
+  for (const input of [offsetInput, stepInput]) input.addEventListener('blur', requestDraw);
   get('reset-offset').addEventListener('click', () => { view.setOffset(0); wheelRemainder = 0; });
-  get('frame-origin').addEventListener('click', view.frameOrigin);
-  showGrid.addEventListener('change', () => view.setGrid(gridStep, showGrid.checked));
-  vertexSnap.addEventListener('change', view.requestDraw);
-  gridSnap.addEventListener('change', view.requestDraw);
+  get('frame-origin').addEventListener('click', () => view.frameOrigin());
+  showGrid.addEventListener('change', () => {
+    for (const candidate of panes) candidate.viewport.setGrid(gridStep, showGrid.checked);
+  });
+  vertexSnap.addEventListener('change', requestDraw);
+  gridSnap.addEventListener('change', requestDraw);
   undoButton.addEventListener('click', () => changeHistory(false));
   redoButton.addEventListener('click', () => changeHistory(true));
   get('delete-entity').addEventListener('click', deleteSelection);
@@ -380,46 +536,74 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
     event.preventDefault();
     if (selected?.kind === 'edge') apply({ type: 'set-edge-length', id: selected.id, length: edgeLength.valueAsNumber / unitScale[unit] }, 'Edge length updated.');
   });
+  for (const button of handleForm.querySelectorAll<HTMLButtonElement>('[data-handle]')) {
+    button.addEventListener('click', () => {
+      activeHandle = button.dataset.handle as Handle;
+      switchTool('select');
+    });
+  }
+  handleForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (selected?.kind === 'edge') {
+      apply({ type: 'edit-bezier-handle', id: selected.id, handle: activeHandle ?? 'start', position: readCoordinates(handleForm) }, 'Bézier handle updated.');
+    }
+  });
   mergeForm.addEventListener('submit', event => {
     event.preventDefault();
     if (selected?.kind === 'vertex') apply({ type: 'merge-vertices', sourceId: selected.id, targetId: mergeTarget.value }, 'Vertices merged.');
   });
 
-  view.canvas.addEventListener('pointerdown', event => {
-    view.setHeld(true);
-    if (event.button === 0 && !view.transforming) down = { ...view.pointer(event), id: event.pointerId };
-  });
-  view.canvas.addEventListener('pointermove', event => { pointer = view.pointer(event); view.requestDraw(); });
-  view.canvas.addEventListener('pointerleave', () => { pointer = null; view.requestDraw(); });
-  view.canvas.addEventListener('pointerup', event => {
-    if (event.button === 0 && down?.id === event.pointerId) {
-      const point = view.pointer(event);
-      if (Math.hypot(point.x - down.x, point.y - down.y) <= 4) activate(point);
-      down = null;
-    }
-    view.setHeld(event.buttons !== 0);
-  });
-  view.canvas.addEventListener('pointercancel', () => {
-    down = null;
-    pointer = null;
-    view.cancelMove();
-    view.setHeld(false);
-  });
-  container.addEventListener('wheel', event => {
-    if (!view.locked && (!drawing() || event.ctrlKey || event.metaKey)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (view.locked) return;
-    if (wheelPlane !== view.plane) { wheelPlane = view.plane; wheelRemainder = 0; }
-    wheelRemainder -= wheelTicks(event.deltaY, event.deltaMode);
-    const ticks = Math.trunc(wheelRemainder);
-    wheelRemainder -= ticks;
-    const next = view.offset + ticks * gridStep * view.towardsCamera();
-    if (ticks && Number.isFinite(next)) view.setOffset(next);
-  }, { capture: true, passive: false });
+  for (const target of panes) {
+    const camera = target.viewport;
+    camera.canvas.addEventListener('pointerdown', () => activatePane(target), true);
+    camera.canvas.addEventListener('pointerdown', event => {
+      if (camera.flying) return;
+      pointer = camera.pointer(event);
+      camera.setHeld(true);
+      if (event.button === 0 && !camera.transforming) down = { ...pointer, id: event.pointerId };
+    });
+    camera.canvas.addEventListener('pointermove', event => {
+      if (target !== pane || camera.flying) return;
+      pointer = camera.pointer(event);
+      camera.requestDraw();
+    });
+    camera.canvas.addEventListener('pointerleave', () => {
+      if (target !== pane) return;
+      pointer = null;
+      camera.requestDraw();
+    });
+    camera.canvas.addEventListener('pointerup', event => {
+      if (target === pane && !camera.flying && event.button === 0 && down?.id === event.pointerId) {
+        const point = camera.pointer(event);
+        if (Math.hypot(point.x - down.x, point.y - down.y) <= 4) activate(point);
+        down = null;
+      }
+      camera.setHeld(event.buttons !== 0);
+    });
+    camera.canvas.addEventListener('pointercancel', () => {
+      if (target === pane) down = pointer = null;
+      camera.cancelMove();
+      camera.setHeld(false);
+    });
+    target.container.addEventListener('wheel', event => {
+      activatePane(target);
+      const shiftPlane = target === sketch && drawing() && !event.ctrlKey && !event.metaKey;
+      if (!camera.locked && !camera.flying && !shiftPlane) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (camera.locked || camera.flying) return;
+      if (wheelPlane !== camera.plane) { wheelPlane = camera.plane; wheelRemainder = 0; }
+      wheelRemainder -= wheelTicks(event.deltaY, event.deltaMode);
+      const ticks = Math.trunc(wheelRemainder);
+      wheelRemainder -= ticks;
+      const next = camera.offset + ticks * gridStep * camera.towardsCamera();
+      if (ticks && Number.isFinite(next)) camera.setOffset(next);
+    }, { capture: true, passive: false });
+  }
 
   document.addEventListener('keydown', event => {
     const key = event.key.toLowerCase();
+    if (view.flying) return;
     if (key === 'escape') {
       start = null;
       view.cancelMove();
@@ -441,22 +625,22 @@ export function createWorkspace(container: HTMLElement, view: Viewport) {
       case 'g': switchTool('move'); break;
       case 'delete': deleteSelection(); break;
       case 'n': inspector.open = !inspector.open; break;
-      case 'enter': if (event.target === container && pointer && (drawing() || tool === 'connect')) activate(pointer); break;
+      case 'enter': if (event.target === pane.container && pointer && (drawing() || tool === 'connect')) activate(pointer); break;
       case 'home': event.preventDefault(); view.frameOrigin(); break;
       case 'f': {
         if (selected?.kind === 'vertex') view.framePoint(vertexPosition(model.graph, selected.id));
         else if (selected?.kind === 'edge') {
-          const [a, b] = edgePositions(model.graph, model.graph.edges.get(selected.id)!);
-          view.framePoint([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]);
+          view.framePoint(evaluateCurve(edgeCurve(model.graph, model.graph.edges.get(selected.id)!), 0.5));
         } else view.frameOrigin();
         break;
       }
     }
   });
 
-  view.setView(cameraSelect.value as View);
-  view.setPlaneMode(planeSelect.value as PlaneMode);
-  view.setGrid(gridStep, showGrid.checked);
+  sketch.viewport.setView(cameraSelect.value as View);
+  sketch.viewport.setPlaneMode(planeSelect.value as PlaneMode);
+  for (const candidate of panes) candidate.viewport.setGrid(gridStep, showGrid.checked);
+  setWorkspace();
   refreshPanels();
   notify();
 }

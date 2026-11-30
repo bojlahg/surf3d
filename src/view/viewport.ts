@@ -5,17 +5,18 @@ import {
 import type { LineBasicMaterial } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import type { ConstructionGraph, Id, Vec3 } from '../core/model.ts';
+import type { ConstructionGraph, MoveTarget, Vec3 } from '../core/model.ts';
 import { chooseWorkplane, workplaneAxis } from '../tools/plane-snap.ts';
 import type { ScreenPoint, Workplane } from '../tools/plane-snap.ts';
 import { createWorkplaneGrid } from './workplane.ts';
 import { createWire } from './wire.ts';
 import type { FrameworkPaint } from './wire.ts';
+import { createFly } from './fly.ts';
 
 const viewPositions = {
   perspective: [5, 3.6, 6],
   front: [0, 0, 8],
-  right: [8, 0, 0],
+  left: [-8, 0, 0],
   top: [0, 8, 0],
 } as const;
 
@@ -24,8 +25,8 @@ export type PlaneMode = Workplane | 'auto';
 
 interface ViewportEvents {
   draw: () => void;
-  move: (id: Id, position: Vec3) => void;
-  endMove: (id: Id, position: Vec3 | null) => void;
+  move: (target: MoveTarget, position: Vec3) => void;
+  endMove: (target: MoveTarget, position: Vec3 | null) => void;
 }
 
 export function createViewport(container: HTMLElement) {
@@ -61,20 +62,37 @@ export function createViewport(container: HTMLElement) {
   let orbitGesture = false;
   let pointerHeld = false;
   let frameQueued = false;
-  let movingId: Id | null = null;
+  let moveTarget: MoveTarget | null = null;
   let canceled = false;
   let events: ViewportEvents | undefined;
   let paintedGrid = '';
   const direction = new Vector3();
   const raycaster = new Raycaster();
+  let orbitRadius = 8;
+  let flightOrbit: OrbitControls | undefined;
+  const fly = createFly(perspective, canvas, requestDraw, active => {
+    if (active) {
+      flightOrbit = orbit;
+      orbitRadius = camera.position.distanceTo(orbit.target);
+      orbit.enabled = false;
+      transform.enabled = false;
+    } else {
+      if (orbit === flightOrbit) orbit.target.copy(camera.position).addScaledVector(camera.getWorldDirection(direction), orbitRadius);
+      flightOrbit = undefined;
+      orbit.enabled = !transform.dragging;
+      transform.enabled = true;
+    }
+  });
 
   const locked = () => orbitGesture || pointerHeld || transform.dragging;
 
   function requestDraw() {
     if (frameQueued) return;
     frameQueued = true;
-    requestAnimationFrame(() => {
+    requestAnimationFrame(now => {
       frameQueued = false;
+      if (container.clientWidth === 0 || container.clientHeight === 0) return;
+      const movingCamera = fly.advance(now);
       camera.updateMatrixWorld();
       if (!locked()) activePlane = planeMode === 'auto' ? chooseWorkplane(camera.getWorldDirection(direction), activePlane) : planeMode;
       const offset = offsets[activePlane];
@@ -85,6 +103,7 @@ export function createViewport(container: HTMLElement) {
       }
       events?.draw();
       renderer.render(scene, camera);
+      if (movingCamera) requestDraw();
     });
   }
 
@@ -103,6 +122,7 @@ export function createViewport(container: HTMLElement) {
   }
 
   function setView(view: View) {
+    fly.stop();
     orbit?.dispose();
     orbitGesture = false;
     activeView = view;
@@ -138,10 +158,10 @@ export function createViewport(container: HTMLElement) {
   transform.addEventListener('change', requestDraw);
   transform.addEventListener('dragging-changed', () => { orbit.enabled = !transform.dragging; });
   transform.addEventListener('objectChange', () => {
-    if (movingId && !canceled) events?.move(movingId, handle.position.toArray());
+    if (moveTarget && !canceled) events?.move(moveTarget, handle.position.toArray());
   });
   transform.addEventListener('mouseUp', () => {
-    if (movingId) events?.endMove(movingId, canceled ? null : handle.position.toArray());
+    if (moveTarget) events?.endMove(moveTarget, canceled ? null : handle.position.toArray());
   });
   function cancelMove() {
     if (!transform.dragging) return;
@@ -160,6 +180,14 @@ export function createViewport(container: HTMLElement) {
     setView,
     cancelMove,
     requestDraw,
+    get kind() { return activeView; },
+    get flying() { return fly.active; },
+    get flyDragLook() { return fly.dragLook; },
+    stopFly: fly.stop,
+    toggleFly() {
+      if (fly.active) fly.stop();
+      else if (activeView === 'perspective' && !locked()) fly.start();
+    },
     get plane() { return activePlane; },
     get offset() { return offsets[activePlane]; },
     get locked() { return locked(); },
@@ -211,9 +239,9 @@ export function createViewport(container: HTMLElement) {
       return first && last ? [first, last] : null;
     },
     paint(graph: ConstructionGraph, state: FrameworkPaint) { wire.update(graph, state); },
-    showMoveHandle(id: Id | null, position?: Vec3) {
-      movingId = id;
-      if (id && position) {
+    showMoveHandle(target: MoveTarget | null, position?: Vec3) {
+      moveTarget = target;
+      if (target && position) {
         handle.position.set(...position);
         transform.attach(handle);
       } else transform.detach();

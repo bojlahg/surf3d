@@ -6,12 +6,18 @@ export interface Vertex {
   readonly position: Vec3;
 }
 
-export interface Edge {
+interface EdgeEndpoints {
   readonly id: Id;
   readonly startVertexId: Id;
   readonly endVertexId: Id;
-  readonly curve: 'line';
 }
+
+export type Handle = 'start' | 'end';
+
+export type Edge = EdgeEndpoints & (
+  | { readonly curve: 'line' }
+  | { readonly curve: 'cubicBezier'; readonly controlFromStart: Vec3; readonly controlFromEnd: Vec3 }
+);
 
 export interface ConstructionGraph {
   readonly vertices: ReadonlyMap<Id, Vertex>;
@@ -24,3 +30,4 @@ export interface EntityRef {
 }
 
 export type Endpoint = { kind: 'vertex'; id: Id } | { kind: 'point'; position: Vec3 };
+export type MoveTarget = { kind: 'vertex'; id: Id } | { kind: 'handle'; id: Id; handle: Handle };

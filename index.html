@@ -11,11 +11,17 @@
       <div class="toolbar">
         <h1>Surfer3D</h1>
         <div class="view-controls">
+          <label for="workspace-mode">Workspace</label>
+          <select id="workspace-mode">
+            <option value="standard">Standard</option>
+            <option value="sketch">Workplane Sketch</option>
+          </select>
+          <span class="inline-controls" data-sketch-control hidden>
           <label for="camera">View</label>
           <select id="camera">
             <option value="perspective">Perspective</option>
             <option value="front">Front</option>
-            <option value="right">Right</option>
+            <option value="left">Left</option>
             <option value="top">Top</option>
           </select>
           <label for="plane">Workplane</label>
@@ -25,6 +31,8 @@
             <option value="XZ">XZ</option>
             <option value="YZ">YZ</option>
           </select>
+          </span>
+          <button type="button" id="fly" aria-pressed="false" disabled>Fly</button>
           <button type="button" id="frame-origin" title="Home">Frame origin</button>
           <label for="units">Units</label>
           <select id="units" aria-label="Display units">
@@ -37,6 +45,7 @@
           <button type="button" data-tool="select" aria-pressed="true">Select</button>
           <button type="button" data-tool="vertex" aria-pressed="false">Vertex</button>
           <button type="button" data-tool="line" aria-pressed="false">Line</button>
+          <button type="button" data-tool="bezier" aria-pressed="false">Bézier</button>
           <button type="button" data-tool="move" aria-pressed="false" title="G">Move</button>
           <button type="button" data-tool="connect" aria-pressed="false">Connect</button>
         </nav>
@@ -45,8 +54,10 @@
           <button type="button" id="redo" title="Ctrl+Shift+Z" disabled>Redo</button>
         </div>
         <div class="workplane-controls" aria-label="Workplane settings">
+          <span class="inline-controls" data-sketch-control hidden>
           <label for="plane-offset">Offset</label><input id="plane-offset" type="number" step="any" value="0" />
           <button type="button" id="reset-offset" title="Reset active plane offset to zero">Reset</button>
+          </span>
           <label for="grid-step">Step</label><input id="grid-step" type="number" step="any" min="0" value="0.1" />
           <label><input type="checkbox" id="grid" checked /> Grid</label>
           <label><input type="checkbox" id="vertex-snap" checked /> Vertex snap</label>
@@ -65,17 +76,26 @@
           <p id="empty-scene">Empty scene</p>
         </div>
       </details>
-      <section id="viewport" class="viewport" aria-label="3D viewport" tabindex="0">
+      <div class="viewport-stack">
+      <div id="standard-views" class="standard-views" aria-label="Standard viewports"></div>
+      <template id="standard-pane">
+        <section class="viewport" tabindex="0">
+          <header class="pane-bar"><span class="pane-name"></span><button type="button" class="pane-expand">Maximize</button></header>
+          <output class="edge-dimension" hidden></output>
+        </section>
+      </template>
+      <section id="viewport" class="viewport sketch-view" aria-label="Workplane Sketch viewport" tabindex="0" hidden>
         <output id="plane-status" class="plane-status" aria-label="Active workplane"></output>
         <output id="origin-label" class="origin-label" hidden></output>
         <output id="edge-dimension" class="edge-dimension" hidden></output>
-        <div id="viewport-error" class="viewport-error" role="alert" hidden>
-          The 3D viewport requires WebGL2. Enable hardware acceleration and reload the page.
-        </div>
         <div class="axis-legend" aria-label="World axes">
           <span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span>
         </div>
       </section>
+      <div id="viewport-error" class="viewport-error" role="alert" hidden>
+        The 3D viewport requires WebGL2. Enable hardware acceleration and reload the page.
+      </div>
+      </div>
       <details class="panel inspector" id="inspector" open>
         <summary>Inspector</summary>
         <div class="panel-body">
@@ -105,6 +125,21 @@
               <input id="edge-length" type="number" step="any" required />
               <button type="submit">Apply length</button>
             </form>
+            <div id="bezier-section" hidden>
+              <p>Approx. length <output id="bezier-length"></output></p>
+              <form id="handle-form">
+                <div class="tool-buttons" aria-label="Bézier handles">
+                  <button type="button" data-handle="start" aria-pressed="false">Start handle</button>
+                  <button type="button" data-handle="end" aria-pressed="false">End handle</button>
+                </div>
+                <div class="xyz">
+                  <label>X <input name="x" type="number" step="any" required /></label>
+                  <label>Y <input name="y" type="number" step="any" required /></label>
+                  <label>Z <input name="z" type="number" step="any" required /></label>
+                </div>
+                <button type="submit">Apply handle</button>
+              </form>
+            </div>
             <p>Adjacent surfaces <output>0/2</output></p>
           </section>
           <button id="delete-entity" type="button" title="Delete" hidden>Delete selection</button>
@@ -123,7 +158,7 @@
     <footer>
       <output id="tool-status" aria-live="polite"></output>
       <output id="pointer-status" aria-live="off"></output>
-      <span class="camera-help">Right-drag to orbit · Middle-drag to pan</span>
+      <span class="camera-help" id="camera-help">Right-drag to orbit · Middle-drag to pan</span>
     </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
