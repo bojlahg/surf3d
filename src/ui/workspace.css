@@ -111,10 +111,13 @@ button:disabled { opacity: 0.48; }
 #surface-guide-form { border-top: 1px solid var(--border); padding-top: 0.8rem; margin-top: 0.8rem; }
 #primitive-form { margin-top: 0.8rem; }
 #object-vector[hidden] { display: none; }
+#selection-visibility:not([hidden]) { display: block; margin-top: 0.8rem; }
+#show-hidden-geometry, #geometry-lookup { margin-top: 0.8rem; }
+#geometry-lookup-form { margin-top: 0.45rem; }
+#geometry-ids { min-width: 0; border: 1px solid #414e5d; border-radius: 4px; padding: 0.35rem 0.6rem; font: inherit; color: inherit; background: #25303c; }
 #primitive-plane, .primitive-center legend { color: var(--muted); }
 .primitive-center { min-width: 0; padding: 0.4rem; border: 1px solid var(--border); border-radius: 4px; }
 .entity-list { display: grid; gap: 0.15rem; margin: 0 0 0.95rem; padding: 0; list-style: none; }
-.entity-list .with-visibility { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.15rem; }
 .entity-list button {
   display: flex;
   align-items: center;
@@ -128,7 +131,6 @@ button:disabled { opacity: 0.48; }
   text-align: left;
   white-space: nowrap;
 }
-.entity-list button span { color: var(--muted); font: 0.73rem ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
 .object-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.45rem; }
 .object-actions button { padding: 0.2rem 0.4rem; }
 .scene-root { padding: 0.25rem 0.4rem; color: var(--muted); border-bottom: 1px solid var(--border); }
@@ -138,7 +140,7 @@ button:disabled { opacity: 0.48; }
 .object-row button[data-object-toggle] { justify-content: center; padding-inline: 0; color: var(--muted); }
 .object-row button[data-object] { justify-content: flex-start; padding-inline: 0.25rem; cursor: grab; }
 .object-row button[data-group]::before { content: ''; flex: 0 0 0.63rem; height: 0.43rem; border: 1px solid #8fa8b8; border-radius: 2px; border-top-width: 2px; }
-.object-row button .object-label { color: inherit; font: inherit; }
+.object-row .object-label { overflow: hidden; text-overflow: ellipsis; }
 .object-row button[hidden] { display: none; }
 .object-rename { min-width: 0; width: 100%; padding: 0.2rem 0.25rem; border: 1px solid #528f84; border-radius: 4px; font: inherit; color: inherit; background: #252f3a; }
 .object-drop-target { background: #26423f; outline: 1px solid #69aa9e; outline-offset: -1px; }

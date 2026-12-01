@@ -19,9 +19,9 @@ interface Row {
 export function createObjectTree(actions: TreeActions) {
   const tree = document.querySelector<HTMLElement>('#object-tree')!;
   const list = tree.querySelector<HTMLUListElement>('#object-list')!;
-  const count = tree.querySelector<HTMLOutputElement>('#object-count')!;
+  const empty = tree.querySelector<HTMLElement>('#empty-scene')!;
   const dissolve = tree.querySelector<HTMLButtonElement>('#dissolve-object-group')!;
-  const collapsed = new Set<Id>();
+  const branchState = new Map<Id, boolean>();
   const rows = new Map<Id, Row>();
   let revision: ConstructionGraph | undefined;
   let selection: ReadonlySet<Id> | undefined;
@@ -32,8 +32,7 @@ export function createObjectTree(actions: TreeActions) {
 
   function expand(id: Id, open: boolean) {
     const row = rows.get(id)!;
-    if (open) collapsed.delete(id);
-    else collapsed.add(id);
+    branchState.set(id, open);
     row.branch.hidden = !open;
     row.toggle.setAttribute('aria-expanded', String(open));
     row.toggle.textContent = open ? '▾' : '▸';
@@ -89,7 +88,7 @@ export function createObjectTree(actions: TreeActions) {
     finishRename(false, false);
     rows.clear();
     const { objects, children } = constructionObjects(graph);
-    for (const id of collapsed) if (!objects.has(id)) collapsed.delete(id);
+    for (const id of branchState.keys()) if (!objects.has(id)) branchState.delete(id);
     for (const object of objects.values()) {
       const item = document.createElement('li');
       const entry = document.createElement('div');
@@ -117,7 +116,7 @@ export function createObjectTree(actions: TreeActions) {
       item.append(entry);
       if (children.has(object.id)) {
         item.append(branch);
-        expand(object.id, !collapsed.has(object.id));
+        expand(object.id, branchState.get(object.id) ?? !graph.objectParents?.has(object.id));
       } else toggle.style.visibility = 'hidden';
     }
     list.replaceChildren();
@@ -125,7 +124,7 @@ export function createObjectTree(actions: TreeActions) {
       const branch = parent === null ? list : rows.get(parent)!.branch;
       for (const id of ids) branch.append(rows.get(id)!.item);
     }
-    count.value = String(objects.size);
+    empty.hidden = objects.size > 0;
     if (focusedId) rows.get(focusedId)?.button.focus({ preventScroll: true });
   }
 
@@ -151,7 +150,7 @@ export function createObjectTree(actions: TreeActions) {
   list.addEventListener('click', event => {
     const target = event.target as HTMLElement;
     const toggle = target.closest<HTMLButtonElement>('button[data-object-toggle]')?.dataset.objectToggle;
-    if (toggle) expand(toggle, collapsed.has(toggle));
+    if (toggle) expand(toggle, rows.get(toggle)!.branch.hasAttribute('hidden'));
     const id = target.closest<HTMLButtonElement>('button[data-object]')?.dataset.object;
     if (id) actions.select(id, event);
   });
@@ -194,7 +193,7 @@ export function createObjectTree(actions: TreeActions) {
   return {
     renameInline,
     reset() {
-      collapsed.clear();
+      branchState.clear();
       finishRename(false, false);
     },
     refresh(graph: ConstructionGraph, selected: ReadonlySet<Id>) {

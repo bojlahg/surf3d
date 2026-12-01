@@ -120,9 +120,9 @@ Base npm commands: `npm run dev`, `npm run typecheck`, `npm run test`, `npm run 
 │ Select   Vertex   Line   Bezier   Move   Connect   Create Surface   Delete         │
 ├────────────────┬───────────────────────────────────────────────┬───────────────────┤
 │ Outline        │ Top                    │ Left                 │ Inspector         │
-│ Vertices       │                        │                      │ Selected Vertex   │
-│ Edges          │                        │                      │ X  Y  Z           │
-│ Surfaces       ├────────────────────────┼──────────────────────┤ Selected Edge     │
+│ Scene Root     │                        │                      │ Selected Vertex   │
+│   Object       │                        │                      │ X  Y  Z           │
+│   Group        ├────────────────────────┼──────────────────────┤ Selected Edge     │
 │                │ Front                  │ Perspective          │ Length / Handles  │
 │                │                        │                      │ Surface Handles   │
 │                │                        │                      │ Selected Surface  │
@@ -132,12 +132,12 @@ Base npm commands: `npm run dev`, `npm run typecheck`, `npm run test`, `npm run 
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Left panel: edge and surface list with stable IDs, default names (`Edge 12`, `Surface 3`), visibility, and selection.
+- Left panel: object and group hierarchy. Start nested branches collapsed and reveal ancestors of selected descendants.
 - **Standard workspace:** Show all four synchronized views of the same model. Top looks from `+Y` onto `XZ`, Left looks from `−X` onto `YZ`, and Front looks from `+Z` onto `XY`. These three views are orthographic. Left-click a view name to maximize that pane or restore the four-view layout. Use the fixed view-aligned planes for drawing in the axis-aligned views. The wheel zooms the active view, including while a drawing tool is selected.
 - **Workplane Sketch:** Provide an explicit workspace switch that opens a single viewport with the camera selector, workplane controls, and depth status. Use the placement and snapping rules in §5.4. Both workspaces share the model and its edit history.
 - Right-click a view name in either workspace to switch between Top and Bottom, Left and Right, Front and Back, or Perspective and Ortho. Keep the orbit target and match the framing at that target. Ortho uses an orthographic projection of the same orbit view as Perspective.
 - Show the construction framework clearly in every view, including before any surfaces exist.
-- Right panel: **properties of the current selection only**, without a complicated multi-tab Inspector.
+- Right panel: properties of the current selection, optional geometry selection by stable ID, edge and surface visibility, and a surface boundary summary.
 - Side panels can be resized and collapsed; UI preferences are stored locally.
 
 ### 4.2 Framework visualization is a first-priority feature

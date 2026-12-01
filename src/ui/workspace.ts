@@ -1,6 +1,6 @@
 import { curveLength, evaluateCurve, interpolate, sampleCurve } from '../core/curves.ts';
 import { distance, edgeCurve, geometryEpsilon, sampledEdge, vertexPosition } from '../core/graph.ts';
-import { dependentSurfaces, surfaceAdjacency, vertexSurfaceInfo } from '../core/surfaces.ts';
+import { dependentSurfaces, vertexSurfaceInfo } from '../core/surfaces.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { centroid } from '../core/surface-topology.ts';
 import type { ConstructionGraph, Endpoint, EntityRef, Handle, Id, MoveTarget, ObjectTransform, Unit, Vec3, Vertex } from '../core/model.ts';
@@ -19,7 +19,7 @@ import type { ScreenRectangle } from '../view/picking.ts';
 import type { createViewport, PlaneMode } from '../view/viewport.ts';
 import { views } from '../view/views.ts';
 import type { View } from '../view/views.ts';
-import { createSurfaceEditor, shapeLabel } from './surfaces.ts';
+import { createSurfaceEditor } from './surfaces.ts';
 import { createProjectActions } from './project.ts';
 import { setupSidePanels } from './panels.ts';
 import { createPrimitiveEditor } from './primitives.ts';
@@ -94,9 +94,10 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const toolButtons = Array.from(get('tools').querySelectorAll<HTMLButtonElement>('[data-tool]'));
   const undoButton = get<HTMLButtonElement>('undo');
   const redoButton = get<HTMLButtonElement>('redo');
-  const vertexList = get<HTMLUListElement>('vertex-list');
-  const edgeList = get<HTMLUListElement>('edge-list');
-  const surfaceList = get<HTMLUListElement>('surface-list');
+  const geometryLookup = get<HTMLDetailsElement>('geometry-lookup');
+  const geometryIds = get<HTMLInputElement>('geometry-ids');
+  const showSelectedGeometry = get<HTMLInputElement>('show-selected-geometry');
+  const showHiddenGeometry = get<HTMLButtonElement>('show-hidden-geometry');
   const vertexForm = get<HTMLFormElement>('vertex-form');
   const edgeForm = get<HTMLFormElement>('edge-form');
   const addForm = get<HTMLFormElement>('add-vertex-form');
@@ -135,8 +136,6 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   let wheelPlane = view.plane;
   let snapCache: { graph: ConstructionGraph; key: string; vertices: Vertex[]; ids: Set<Id> } | undefined;
   const frames = new Map<Pane, { graph: ConstructionGraph; surfaces: ReadonlyMap<Id, SurfaceMesh>; selection: typeof selection; wireKey: string; surfaceKey: string }>();
-  const outlineButtons = new Map<Id, HTMLButtonElement>();
-  let outlineState: { graph: ConstructionGraph; unit: Unit; selection: typeof selection } | undefined;
   const hiddenEdges = new Set<Id>();
   const hiddenSurfaces = new Set<Id>();
   let visibilityRevision = 0;
@@ -196,66 +195,34 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     storeSelection(new Map([...selection].filter(([, entity]) => exists(entity))));
   }
 
-  function listItem(entity: EntityRef, detail: string) {
-    const item = document.createElement('li');
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.dataset.id = entity.id;
-    button.dataset.kind = entity.kind;
-    button.setAttribute('aria-pressed', String(selection.has(entity.id)));
-    outlineButtons.set(entity.id, button);
-    button.append(title(entity));
-    const info = document.createElement('span');
-    info.textContent = detail;
-    button.append(info);
-    item.append(button);
-    if (entity.kind !== 'vertex') {
-      const hidden = entity.kind === 'edge' ? hiddenEdges : hiddenSurfaces;
-      const visibility = document.createElement('input');
-      visibility.type = 'checkbox';
-      visibility.checked = !hidden.has(entity.id);
-      visibility.setAttribute('aria-label', `Show ${title(entity)}`);
-      visibility.title = visibility.getAttribute('aria-label')!;
-      visibility.addEventListener('change', () => {
-        if (visibility.checked) hidden.delete(entity.id);
-        else hidden.add(entity.id);
-        visibilityRevision++;
-        refreshGizmo();
-        requestDraw();
-      });
-      item.classList.add('with-visibility');
-      item.prepend(visibility);
-    }
-    return item;
+  function selectionVisibility() {
+    if (selected?.kind === 'edge') return hiddenEdges;
+    if (selected?.kind === 'surface') return hiddenSurfaces;
+  }
+
+  function refreshVisibilityControls() {
+    const hidden = selectionVisibility();
+    get('selection-visibility').hidden = !hidden;
+    showSelectedGeometry.checked = !!selected && !!hidden && !hidden.has(selected.id);
+    showHiddenGeometry.hidden = !hiddenEdges.size && !hiddenSurfaces.size;
+  }
+
+  function visibilityChanged() {
+    visibilityRevision++;
+    refreshVisibilityControls();
+    refreshGizmo();
+    requestDraw();
   }
 
   function refreshPanels() {
     validSelection();
     const graph = model.graph;
-    const objectMode = tool === 'object';
     objectTree.refresh(graph, objectIds);
     objectEditor.refresh(graph, objectIds, Boolean(currentObjectState()?.target), unit, unitScale[unit]);
-    get('outline-geometry').hidden = objectMode;
-    get('empty-scene').hidden = graph.vertices.size > 0 || Boolean(graph.objectGroups?.size);
     const vertex = selected?.kind === 'vertex' ? graph.vertices.get(selected.id) : undefined;
     const edge = selected?.kind === 'edge' ? graph.edges.get(selected.id) : undefined;
-    if (outlineState?.graph.vertices !== graph.vertices || outlineState.graph.edges !== graph.edges ||
-        outlineState.graph.surfaces !== graph.surfaces || outlineState.unit !== unit) {
-      get<HTMLOutputElement>('vertex-count').value = String(graph.vertices.size);
-      get<HTMLOutputElement>('edge-count').value = String(graph.edges.size);
-      const openEdges = [...surfaceAdjacency(graph).values()].filter(surfaces => surfaces.length === 1).length;
-      const meshStatus = get('mesh-status');
-      meshStatus.hidden = graph.surfaces.size === 0;
-      meshStatus.textContent = openEdges ? `Open shell · ${openEdges} boundary ${openEdges === 1 ? 'edge' : 'edges'}` : 'No open surface edges';
-      outlineButtons.clear();
-      vertexList.replaceChildren(...Array.from(graph.vertices.values(), entity => listItem({ kind: 'vertex', id: entity.id }, entity.position.map(value => format(value * unitScale[unit])).join(', '))));
-      edgeList.replaceChildren(...Array.from(graph.edges.values(), entity => listItem({ kind: 'edge', id: entity.id }, measure(lengthOf(entity.id)))));
-      surfaceList.replaceChildren(...Array.from(graph.surfaces.values(), entity => listItem({ kind: 'surface', id: entity.id }, shapeLabel[entity.shape])));
-    } else if (outlineState.selection !== selection) {
-      for (const id of outlineState.selection.keys()) if (!selection.has(id)) outlineButtons.get(id)?.setAttribute('aria-pressed', 'false');
-      for (const id of selection.keys()) if (!outlineState.selection.has(id)) outlineButtons.get(id)?.setAttribute('aria-pressed', 'true');
-    }
-    outlineState = { graph, unit, selection };
+    geometryLookup.hidden = !graph.vertices.size;
+    refreshVisibilityControls();
     get('vertex-section').hidden = !vertex;
     get('edge-section').hidden = !edge;
     const selectionSummary = get('no-selection');
@@ -736,6 +703,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     objectIds = new Set();
     objectMotion = null;
     objectTree.reset();
+    geometryLookup.open = false;
+    geometryIds.value = '';
     cancelPress();
     moving = pointer = null;
     hiddenEdges.clear();
@@ -949,13 +918,39 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     if (id) select({ kind: 'surface', id });
   });
 
-  get('vertex-list').parentElement!.addEventListener('click', event => {
-    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-id]');
-    const id = button?.dataset.id;
-    if (!id) return;
-    const kind = button.dataset.kind as EntityRef['kind'];
-    if (tool === 'connect' && kind === 'vertex') queueLine({ kind, id });
-    else updateSelection([{ kind, id }], tool === 'select' ? selectionMode(event as MouseEvent) : 'replace');
+  get('geometry-lookup-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const ids = new Set(geometryIds.value.toLowerCase().split(/[\s,]+/).filter(Boolean));
+    if (!ids.size) return notify('Enter at least one geometry ID.', true);
+    const { vertices, edges, surfaces } = model.graph;
+    const matches: EntityRef[] = [];
+    for (const id of ids) {
+      if (vertices.has(id)) matches.push({ kind: 'vertex', id });
+      else if (edges.has(id)) matches.push({ kind: 'edge', id });
+      else if (surfaces.has(id)) matches.push({ kind: 'surface', id });
+      else return notify(`Geometry ID ${id} was not found.`, true);
+    }
+    if (tool === 'connect') {
+      if (matches.length > (start ? 1 : 2) || matches.some(entity => entity.kind !== 'vertex')) {
+        return notify(start ? 'Enter the second vertex ID.' : 'Enter one or two vertex IDs to connect.', true);
+      }
+      for (const { id } of matches) queueLine({ kind: 'vertex', id });
+      return;
+    }
+    if (tool !== 'select' && tool !== 'move') switchTool('select');
+    updateSelection(matches, 'replace');
+  });
+  showSelectedGeometry.addEventListener('change', () => {
+    const hidden = selectionVisibility();
+    if (!selected || !hidden) return;
+    if (showSelectedGeometry.checked) hidden.delete(selected.id);
+    else hidden.add(selected.id);
+    visibilityChanged();
+  });
+  showHiddenGeometry.addEventListener('click', () => {
+    hiddenEdges.clear();
+    hiddenSurfaces.clear();
+    visibilityChanged();
   });
   addForm.addEventListener('submit', event => {
     event.preventDefault();

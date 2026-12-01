@@ -99,24 +99,14 @@
         <summary>Outline</summary>
         <div class="panel-body">
           <section id="object-tree" aria-label="Scene hierarchy">
-            <h2>Objects <output id="object-count">0</output></h2>
             <div class="object-actions">
               <button type="button" id="add-object-group">New Group</button>
               <button type="button" id="dissolve-object-group" hidden>Ungroup</button>
             </div>
             <div class="scene-root" data-scene-root title="Drop here to move an object to the scene root">Scene Root</div>
             <ul id="object-list" class="entity-list object-list" aria-label="Scene root objects"></ul>
+            <p id="empty-scene">Empty scene</p>
           </section>
-          <div id="outline-geometry">
-          <h2>Vertices <output id="vertex-count">0</output></h2>
-          <ul id="vertex-list" class="entity-list"></ul>
-          <h2>Edges <output id="edge-count">0</output></h2>
-          <ul id="edge-list" class="entity-list"></ul>
-          <h2>Surfaces <output id="surface-count">0</output></h2>
-          <ul id="surface-list" class="entity-list"></ul>
-          </div>
-          <p id="mesh-status" hidden></p>
-          <p id="empty-scene">Empty scene</p>
         </div>
       </details>
       <div class="panel-divider" role="separator" aria-orientation="vertical" aria-label="Resize Outline" aria-controls="outline" tabindex="0"></div>
@@ -304,6 +294,16 @@
             <p id="primitive-error" class="error" role="status" hidden></p>
             <button type="submit">Create at center</button>
           </form>
+          <label id="selection-visibility" hidden><input type="checkbox" id="show-selected-geometry" /> Show in viewport</label>
+          <button type="button" id="show-hidden-geometry" hidden>Show hidden geometry</button>
+          <p id="mesh-status" hidden></p>
+          <details id="geometry-lookup" hidden>
+            <summary>Select by ID</summary>
+            <form id="geometry-lookup-form">
+              <input type="text" id="geometry-ids" aria-label="Vertex, edge, or surface IDs" placeholder="v1, e2, s3" spellcheck="false" required />
+              <button type="submit">Select</button>
+            </form>
+          </details>
         </div>
       </details>
     </main>

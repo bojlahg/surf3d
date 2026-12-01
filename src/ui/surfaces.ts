@@ -15,7 +15,6 @@ type Drag = { target: MoveTarget; position: Vec3 };
 const guideLabel: Record<GuideT, string> = { 0: 'Start', 0.5: 'Midpoint', 1: 'End' };
 const surfaceColors = [0xee9bd9, 0xe9c16c];
 const topologyLabel: Record<SurfaceTopology, string> = { grid: 'Grid', radial: 'Radial', minimal: 'Minimal' };
-export const shapeLabel: Record<SurfaceShape, string> = { flat: 'Flat', guided: 'Guided', convex: 'Convex', concave: 'Concave' };
 
 function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 const name = (id: Id) => `${id.startsWith('s') ? 'Surface' : 'Edge'} ${id.slice(1)}`;
@@ -173,6 +172,7 @@ export function createSurfaceEditor(
 
   function refresh(entity: EntityRef | null, edges: readonly Id[]) {
     const changed = revision !== model.graph || selected?.id !== entity?.id || contour !== edges;
+    const surfacesChanged = revision?.surfaces !== model.graph.surfaces;
     if (selected?.id !== entity?.id) activeGuide = null;
     selected = entity;
     contour = edges;
@@ -203,7 +203,12 @@ export function createSurfaceEditor(
       }
     }
     const all = surfaceAdjacency(model.graph);
-    get<HTMLOutputElement>('surface-count').value = String(model.graph.surfaces.size);
+    if (surfacesChanged) {
+      const openEdges = [...all.values()].filter(surfaces => surfaces.length === 1).length;
+      const meshStatus = get('mesh-status');
+      meshStatus.hidden = !model.graph.surfaces.size;
+      meshStatus.textContent = openEdges ? `Open shell · ${openEdges} boundary ${openEdges === 1 ? 'edge' : 'edges'}` : 'No open surface edges';
+    }
     const adjacent = entity?.kind === 'edge' ? all.get(entity.id) ?? [] : [];
     get<HTMLOutputElement>('edge-occupancy').value = `${adjacent.length}/2`;
     get<HTMLOutputElement>('edge-surface-status').value = ['Free', 'Boundary', 'Shared'][adjacent.length];

@@ -32,7 +32,7 @@ With Perspective active in either workspace, move horizontally with `W/A/S/D`. U
 
 In **Select**, drag a rectangle with the left mouse button to replace the selection. Hold `Shift` to add or `Ctrl` (`Cmd` on macOS) to remove. The modifiers also work when clicking. The default box selects vertices when the framework is displayed and surfaces otherwise. Press `1`, `2`, or `3` to target vertices, edges, or surfaces. The box includes enabled entities whose screen projections fit entirely inside it, including those behind other geometry. Press `Esc` to cancel an unfinished box.
 
-Use **Vertex** to place a point or enter exact coordinates in the Inspector. **Line** takes two viewport clicks. **Connect** joins two existing vertices selected in the viewport or Outline. Select a single vertex to edit its coordinates. Use **Move** or `G` to translate the selected vertices from one gizmo at their center. Each completed drag is one **Undo** step. Select a straight edge to set its length while keeping its start fixed. **Undo** and **Redo** operate on the framework and preserve the current workplane.
+Use **Vertex** to place a point or enter exact coordinates in the Inspector. **Line** takes two viewport clicks. **Connect** joins two existing vertices picked in the viewport or entered by ID in the Inspector. Select a single vertex to edit its coordinates. Use **Move** or `G` to translate the selected vertices from one gizmo at their center. Each completed drag is one **Undo** step. Select a straight edge to set its length while keeping its start fixed. **Undo** and **Redo** operate on the framework and preserve the current workplane.
 
 Use **Bézier** to place two endpoints. Select a blue handle in the viewport or in the Inspector. Drag its axis gizmo or enter exact coordinates to change the curve. The Inspector reports an approximate length. The path keeps its shared endpoint IDs when you edit a handle.
 
@@ -44,13 +44,13 @@ To verify the checkpoint, build a box with dimensions `2 × 1 × 0.5 m` from eig
 
 Use **Objects** to select a connected part in the viewport or in the Outline. `Shift` adds to the selection and `Ctrl` removes from it. For example, select a tire and its rim together to move the full wheel. Pick **Move**, **Rotate**, or **Uniform scale** in the Inspector. Use the gizmo or enter a world offset, rotation in degrees, or positive scale factor. Rotation and scale use the center of the selected construction bounds. Each transform is one Undo step.
 
-The Outline shows the scene hierarchy. Use **New Group** to create a parent with no geometry. Drag an object or group onto another row to make it a child, or onto **Scene Root** to return it to the top level. Reparenting preserves the geometry's world position. Transforming a parent transforms its descendants together. To remove a group and keep its children, select it and choose **Ungroup**.
+The Outline shows objects and groups. Nested branches start collapsed and expand when you select a descendant in the viewport. Use **New Group** to create a parent with no geometry. Drag an object or group onto another row to make it a child, or onto **Scene Root** to return it to the top level. Reparenting preserves the geometry's world position. Transforming a parent transforms its descendants together. To remove a group and keep its children, select it and choose **Ungroup**.
 
 Double-click a row or press `F2` with one object selected to rename it in place. Press `Enter` to save or `Esc` to cancel. The hierarchy and names are saved in `.s3d`. Parts that share a construction vertex form one object. Switch to **Select** to edit individual vertices, edges, or surfaces.
 
 ## Surfaces
 
-Select one boundary edge and Shift-click the rest in any order. You can select edges in the viewport or in the Outline. The editor assembles a closed contour of three to six edges through shared vertices. Choose **Create Surface**, set the topology and shape in the Inspector, and click **Apply**.
+Select one boundary edge and Shift-click the rest in any order. For an exact selection, open **Select by ID** in the Inspector and enter the edge IDs together, such as `e1, e2, e3, e4`. The editor assembles a closed contour of three to six edges through shared vertices. Choose **Create Surface**, set the topology and shape in the Inspector, and click **Apply**.
 
 - **Grid** uses a 2 × 2 Coons patch for four sides. Repeat for all six sides of a box to close the shell.
 - **Radial** uses one base quad per corner and displays the center pole's degree.
@@ -64,7 +64,7 @@ Select a surface or one of its boundary edges to show its direction handles. Sel
 
 Select a shared edge to see its two adjacent patches and both guide sets. Use **Display** to switch between the framework, surface fill, and quad overlay. The viewport picks framework elements when the framework is displayed. **Guide preview** shows how a patch leaves its boundary. Undo and Redo restore surface settings and guides with the rest of the model history.
 
-The Outline checkboxes control edge and surface visibility in the workspace. Drag the dividers to resize the side panels, or focus a divider and use the left and right arrows. The browser remembers panel sizes and collapsed states locally.
+For a selected edge or surface, toggle **Show in viewport** in the Inspector. Use **Select by ID** to select a hidden edge or surface, or **Show hidden geometry** to reveal all hidden geometry. Drag the dividers to resize the side panels, or focus a divider and use the left and right arrows. The browser remembers panel sizes and collapsed states locally.
 
 ## Projects and export
 
@@ -82,5 +82,5 @@ For a scale and orientation check, close the `2 × 1 × 0.5 m` box with six Grid
 
 - Surface creation accepts one simple loop of 3–6 edges. Grid needs four sides. Minimal depends on the quality of the shared samples.
 - Transverse guides provide local shape control. Smooth tangent or curvature continuity across a seam requires manual adjustment.
-- Open shells can be exported. The Outline reports open surface edges. Mesh export includes generated faces and normals. GLB adds one neutral material.
+- Open shells can be exported. The Inspector reports open surface edges. Mesh export includes generated faces and normals. GLB adds one neutral material.
 - **Open** supports S3D version 1 and legacy `.surfer3d` version 3. Mesh import is outside the MVP.
