@@ -1,14 +1,13 @@
 import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial } from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import type { ConstructionGraph } from '../core/model.ts';
-import { unwrapUv } from '../core/uv.ts';
 import { sub } from '../core/vector.ts';
 import { createSurfaceGeometry } from '../view/surface-geometry.ts';
-import { exportSurfaces, meshComponents } from './mesh-data.ts';
+import { exportSurfaces, exportUvAtlas, meshComponents } from './mesh-data.ts';
 
 export async function exportGlb(graph: ConstructionGraph, name: string, weld = false): Promise<ArrayBuffer> {
   const patches = exportSurfaces(graph);
-  const atlas = graph.uv ? unwrapUv(graph, patches) : undefined;
+  const atlas = exportUvAtlas(graph, patches);
   const output = new Group();
   output.name = name;
   const material = new MeshStandardMaterial({ color: 0x8b919a, roughness: 0.72, metalness: 0 });

@@ -5,6 +5,7 @@ import type { SurfaceMesh } from '../core/surfaces.ts';
 import { defaultUv, documentUvAtlas, inspectUv, unwrapUv } from '../core/uv.ts';
 import type { UvAtlas } from '../core/uv.ts';
 import { createUvViewport } from './uv-viewport.ts';
+import { defaultUvPacking } from '../core/uv-packing.ts';
 
 function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 
@@ -20,6 +21,8 @@ export function createMeshTools(
   const seam = get<HTMLInputElement>('uv-seam'), seamRow = get('uv-seam-row');
   const workspace = get('workspace'), editor = get('uv-editor');
   const toggle = get<HTMLButtonElement>('toggle-uv-editor'), generate = get<HTMLButtonElement>('generate-uv');
+  const pack = get<HTMLButtonElement>('pack-uv'), packForm = get<HTMLFormElement>('uv-pack-form'), packError = get('uv-pack-error');
+  const resolution = get<HTMLInputElement>('uv-pack-resolution'), padding = get<HTMLInputElement>('uv-pack-padding'), rotate = get<HTMLInputElement>('uv-pack-rotate');
   const checker = get<HTMLButtonElement>('uv-checker'), display = get<HTMLSelectElement>('display-mode');
   const viewport = createUvViewport(selectIsland);
   let previousDisplay = display.value;
@@ -47,7 +50,8 @@ export function createMeshTools(
       if (seam.checked) seams.add(selected.id);
       else seams.delete(selected.id);
     }
-    return { layout: layout.value as UvSettings['layout'], projection: projection.value as UvSettings['projection'], axis: axis.value as UvSettings['axis'], seams };
+    return { layout: layout.value as UvSettings['layout'], projection: projection.value as UvSettings['projection'], axis: axis.value as UvSettings['axis'], seams,
+      ...(graph.uv?.packing ? { packing: graph.uv.packing } : {}) };
   }
   function showFields() {
     get('uv-projection-options').hidden = layout.value !== 'joined';
@@ -57,7 +61,8 @@ export function createMeshTools(
   function sameSettings(settings: UvSettings) {
     const saved = graph.uv;
     return !!saved && (saved.layout ?? 'patches') === settings.layout && saved.projection === settings.projection &&
-      saved.axis === settings.axis && saved.seams.size === settings.seams.size && [...settings.seams].every(id => saved.seams.has(id));
+      saved.axis === settings.axis && saved.seams.size === settings.seams.size && [...settings.seams].every(id => saved.seams.has(id)) &&
+      saved.packing?.resolution === settings.packing?.resolution && saved.packing?.padding === settings.packing?.padding && saved.packing?.rotate === settings.packing?.rotate;
   }
 
   function showAtlas() {
@@ -65,6 +70,8 @@ export function createMeshTools(
     const source = meshes();
     viewport.emptyMessage(graph.surfaces.size ? 'Generate UVs to view the atlas.' : 'Create a surface to generate UVs.');
     const atlas = source.size ? preview ?? (graph.uv ? documentUvAtlas(graph, source) : undefined) : undefined;
+    packError.hidden = !atlas?.packingError;
+    packError.textContent = atlas?.packingError ? `Showing the default packing. ${atlas.packingError}` : '';
     viewport.show(source, atlas, !!preview);
   }
 
@@ -102,6 +109,21 @@ export function createMeshTools(
   for (const control of [layout, projection, axis, seam]) control.addEventListener('change', () => {
     showFields();
     clearPreview();
+  });
+  function updatePaddingLimit() {
+    const size = resolution.valueAsNumber;
+    if (Number.isFinite(size)) padding.max = String(Math.floor((size - 1) / 2));
+  }
+  resolution.addEventListener('input', updatePaddingLimit);
+  packForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!graph.uv || !graph.surfaces.size) return;
+    const settings = { ...graph.uv, layout: graph.uv.layout ?? 'patches',
+      packing: { resolution: resolution.valueAsNumber, padding: padding.valueAsNumber, rotate: rotate.checked } };
+    clearPreview();
+    if (!sameSettings(settings) && !saveUv(settings)) return;
+    showAtlas();
+    viewport.resetView();
   });
   get('uv-form').addEventListener('submit', event => {
     event.preventDefault();
@@ -153,12 +175,18 @@ export function createMeshTools(
         layout.value = settings.layout ?? 'patches';
         projection.value = settings.projection;
         axis.value = settings.axis;
+        const packing = settings.packing ?? defaultUvPacking;
+        resolution.value = String(packing.resolution);
+        padding.value = String(packing.padding);
+        rotate.checked = packing.rotate;
+        updatePaddingLimit();
       }
       if (uvChanged || selected?.id !== entity?.id) seam.checked = entity?.kind === 'edge' && !!next.uv?.seams.has(entity.id);
       graph = next;
       selected = entity;
       scope = selectedSurfaces;
       diagnostics.hidden = uvTools.hidden = !next.surfaces.size;
+      pack.disabled = packForm.hidden = !next.uv || !next.surfaces.size;
       checker.disabled = generate.disabled = !next.surfaces.size;
       checker.setAttribute('aria-pressed', String(display.value === 'uv'));
       showFields();

@@ -7,6 +7,7 @@ import { inspectSolids } from '../src/core/check-mesh.ts';
 import { generateSurfaceMeshes } from '../src/core/surfaces.ts';
 import { constructionObjects } from '../src/core/objects.ts';
 import { defaultUv, inspectUv, unwrapUv } from '../src/core/uv.ts';
+import { defaultUvPacking, validateUvPacking } from '../src/core/uv-packing.ts';
 import { exportMesh } from '../src/io/mesh-export.ts';
 
 const usage = `Surfer3D CLI
@@ -15,7 +16,7 @@ const usage = `Surfer3D CLI
   inspect model.s3d [--json]
   check model.s3d [--require-solid ID] [--uv] [--json]
   uv model.s3d --out mapped.s3d [--layout patches|joined] [--projection planar|cylindrical|spherical]
-      [--axis x|y|z] [--seam EDGE_ID] [--clear-seams] [--json]
+      [--axis x|y|z] [--seam EDGE_ID] [--clear-seams] [--resolution PX] [--padding PX] [--rotate|--no-rotate] [--json]
   export model.s3d --out model.glb [--require-solid ID] [--patches] [--json]
 
 --require-solid and --seam may be repeated. Use all to require every surface object to be solid.
@@ -25,7 +26,8 @@ const allowed = {
   build: { out: 'value', 'require-solid': 'repeat', 'dry-run': 'flag' },
   inspect: {},
   check: { 'require-solid': 'repeat', uv: 'flag' },
-  uv: { out: 'value', layout: 'value', projection: 'value', axis: 'value', seam: 'repeat', 'clear-seams': 'flag' },
+  uv: { out: 'value', layout: 'value', projection: 'value', axis: 'value', seam: 'repeat', 'clear-seams': 'flag',
+    resolution: 'value', padding: 'value', rotate: 'flag', 'no-rotate': 'flag' },
   export: { out: 'value', 'require-solid': 'repeat', patches: 'flag' },
 };
 
@@ -139,20 +141,28 @@ async function execute(command, input, flags) {
     const meshes = generateSurfaceMeshes(graph);
     const report = check(graph, required, meshes);
     const uv = flags.has('uv') ? inspectUv(meshes, unwrapUv(graph, meshes)) : undefined;
-    return { ...report, ok: report.ok && (!uv || (!uv.degenerate.length && !uv.outside.length && !uv.overlapPairs)), ...(uv ? { uv } : {}) };
+    return { ...report, ok: report.ok && (!uv || (!uv.packingError && !uv.degenerate.length && !uv.outside.length && !uv.overlapPairs)), ...(uv ? { uv } : {}) };
   }
   if (command === 'uv') {
     const out = destination(input, flags, ['.s3d']);
     const previous = graph.uv ?? defaultUv;
+    if (flags.has('rotate') && flags.has('no-rotate')) throw new Error('Choose either --rotate or --no-rotate.');
+    const pack = previous.packing ?? defaultUvPacking;
+    const packing = previous.packing || ['resolution', 'padding', 'rotate', 'no-rotate'].some(flag => flags.has(flag)) ? {
+      resolution: Number(flags.get('resolution') ?? pack.resolution), padding: Number(flags.get('padding') ?? pack.padding),
+      rotate: flags.has('no-rotate') ? false : flags.has('rotate') || pack.rotate,
+    } : undefined;
+    if (packing) validateUvPacking(packing);
     const seams = new Set([...(flags.has('clear-seams') ? [] : previous.seams), ...(flags.get('seam') ?? [])]);
     for (const edge of seams) if (!graph.edges.has(edge)) throw new Error(`UV seam edge ${edge} was not found.`);
     const uv = {
       layout: choice(flags.get('layout') ?? (flags.has('projection') || flags.has('seam') ? 'joined' : previous.layout ?? 'patches'), ['patches', 'joined'], '--layout'),
       projection: choice(flags.get('projection') ?? previous.projection, ['planar', 'cylindrical', 'spherical'], '--projection'),
-      axis: choice(flags.get('axis') ?? previous.axis, ['x', 'y', 'z'], '--axis'), seams,
+      axis: choice(flags.get('axis') ?? previous.axis, ['x', 'y', 'z'], '--axis'), seams, ...(packing ? { packing } : {}),
     };
     const meshes = generateSurfaceMeshes(graph);
     const report = inspectUv(meshes, unwrapUv(graph, meshes, uv));
+    if (report.packingError) return { ok: false, code: 'UV_PACKING_FAILED', message: report.packingError, uv: report };
     await writeAtomic(out, serializeProject({ ...project, graph: { ...graph, uv } }));
     return { ok: true, output: out, uv: report };
   }
@@ -183,7 +193,10 @@ function display(report, json) {
     console.log(`${part.name} (${part.id}) · ${part.solid ? 'solid' : 'open or invalid'} · ${part.quads} quads`);
     for (const issue of part.issues) console.log(`  ${issue.code}: ${issue.message}${issue.entities.length ? ` ${issue.entities.join(', ')}` : ''}`);
   }
-  if (report.uv && typeof report.uv === 'object') console.log(`UV · ${report.uv.islands} islands · ${report.uv.overlapPairs} overlapping triangle pairs · ${report.uv.maxStretch.toFixed(2)}× maximum stretch`);
+  if (report.uv && typeof report.uv === 'object') {
+    if (report.uv.packingError && report.message !== report.uv.packingError) console.error(report.uv.packingError);
+    console.log(`UV · ${report.uv.islands} islands · ${Math.round(report.uv.coverage * 100)}% bounds coverage · ${report.uv.overlapPairs} overlapping triangle pairs · ${report.uv.maxStretch.toFixed(2)}× maximum stretch`);
+  }
 }
 
 const [command, ...args] = process.argv.slice(2);

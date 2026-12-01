@@ -34,11 +34,17 @@ export interface DirectedEdge {
 export type SurfaceShape = 'flat' | 'guided' | 'convex' | 'concave';
 export type SurfaceTopology = 'grid' | 'radial' | 'minimal';
 export type Refinement = 0 | 1 | 2;
+export interface UvPackingSettings {
+  readonly resolution: number;
+  readonly padding: number;
+  readonly rotate: boolean;
+}
 export interface UvSettings {
   readonly layout?: 'patches' | 'joined';
   readonly projection: 'planar' | 'cylindrical' | 'spherical';
   readonly axis: 'x' | 'y' | 'z';
   readonly seams: ReadonlySet<Id>;
+  readonly packing?: UvPackingSettings;
 }
 
 export interface Surface {

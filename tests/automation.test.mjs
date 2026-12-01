@@ -7,12 +7,59 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { inspectSolids } from '../src/core/check-mesh.ts';
 import { inspectUv, unwrapUv } from '../src/core/uv.ts';
+import { packUvBounds } from '../src/core/uv-packing.ts';
 import { createDocument } from '../src/project/document.ts';
 import { buildRecipe, RecipeError } from '../src/project/recipe.ts';
 import { parseProject, serializeProject } from '../src/project/file.ts';
 
 const rotor = JSON.parse(readFileSync(new URL('../examples/20-hollow-cylinder.recipe.json', import.meta.url), 'utf8'));
 const recipe = operations => ({ version: 1, name: 'Automation fixture', operations });
+
+test('compact UV packing preserves a texel gap and improves scale with optional rotation', () => {
+  const sizes = [[4, 2], [2, 4], [4, 2], [2, 4]];
+  const settings = { resolution: 256, padding: 4, rotate: true };
+  const packed = packUvBounds(sizes, settings);
+  const straight = packUvBounds(sizes, { ...settings, rotate: false });
+  assert.deepEqual(packUvBounds(sizes, settings), packed);
+  assert.ok(packed.placements.some(island => island.rotated));
+  assert.ok(straight.placements.every(island => !island.rotated));
+  assert.ok(packed.scale > straight.scale);
+  const gap = settings.padding / settings.resolution - 1e-12;
+  const boxes = packed.placements.map(({ x, y, rotated }, i) => {
+    const [w, h] = rotated ? [...sizes[i]].reverse() : sizes[i];
+    return { x, y, right: x + w * packed.scale, top: y + h * packed.scale };
+  });
+  for (const [i, a] of boxes.entries()) {
+    assert.ok(a.x >= gap && a.y >= gap && 1 - a.right >= gap && 1 - a.top >= gap);
+    for (const b of boxes.slice(i + 1)) assert.ok(Math.max(b.x - a.right, a.x - b.right, b.y - a.top, a.y - b.top) >= gap);
+  }
+  assert.equal(packUvBounds(sizes, { ...settings, resolution: 64, padding: 31 }), undefined);
+});
+
+test('repacking keeps chart membership and stretch, persists settings, and rejects impossible layouts', () => {
+  const { project, meshes } = buildRecipe(rotor);
+  const doc = createDocument();
+  doc.replace(project.graph, project.nextIds);
+  const initial = unwrapUv(doc.graph, meshes);
+  const options = { resolution: 1024, padding: 8, rotate: true };
+  doc.dispatch({ type: 'set-uv', settings: { ...doc.graph.uv, packing: options } });
+  const packed = unwrapUv(doc.graph, meshes);
+  assert.deepEqual(packed.charts, initial.charts);
+  const before = inspectUv(meshes, initial), after = inspectUv(meshes, packed);
+  assert.equal(after.overlapPairs, 0);
+  assert.deepEqual(after.outside, []);
+  assert.ok(Math.abs(before.maxStretch - after.maxStretch) < 1e-9);
+  const saved = serializeProject({ ...project, graph: doc.graph });
+  assert.deepEqual(parseProject(saved).graph.uv.packing, options);
+  const committed = doc.graph;
+  assert.throws(() => doc.dispatch({ type: 'set-uv', settings: { ...doc.graph.uv, packing: { resolution: 64, padding: 31, rotate: true } } }), /cannot fit/);
+  assert.equal(doc.graph, committed);
+  assert.ok(doc.undo());
+  assert.equal(doc.graph.uv.packing, undefined);
+  assert.deepEqual(unwrapUv(doc.graph, meshes).uv, initial.uv);
+  assert.ok(doc.redo());
+  assert.deepEqual(unwrapUv(doc.graph, meshes).uv, packed.uv);
+});
 
 test('recipe primitives produce positive closed volumes and report both boundaries of an uncapped tube', () => {
   const { project, meshes, references } = buildRecipe(rotor);
@@ -115,6 +162,13 @@ test('CLI builds atomically, returns machine-readable failures, and exports stit
     assert.equal(call('build', input, '--out', output, '--require-solid', 'Assembly').code, 0);
     const mapped = join(root, 'mapped.s3d');
     assert.equal(call('uv', output, '--out', mapped, '--projection', 'cylindrical').result.uv.islands, 4);
+    const packed = call('uv', mapped, '--out', join(root, 'packed.s3d'), '--resolution', '512', '--padding', '6', '--no-rotate');
+    assert.equal(packed.code, 0);
+    assert.ok(packed.result.uv.coverage > 0 && packed.result.uv.coverage < 1);
+    assert.deepEqual(call('inspect', join(root, 'packed.s3d')).result.uv.packing, { resolution: 512, padding: 6, rotate: false });
+    const rejected = call('uv', mapped, '--out', join(root, 'bad-pack.s3d'), '--resolution', '64', '--padding', '31');
+    assert.equal(rejected.result.code, 'UV_PACKING_FAILED');
+    assert.equal(existsSync(join(root, 'bad-pack.s3d')), false);
     assert.equal(call('check', mapped, '--require-solid', 'o1', '--uv').code, 0);
     assert.equal(call('inspect', mapped).result.objects.find(part => part.name === 'Rotor').parent, 'g1');
     const formats = Object.fromEntries(['obj', 'glb', 'fbx', 'ply'].map(format => {

@@ -4,6 +4,7 @@ import { surfaceComponents, validateSurfaces } from '../core/surfaces.ts';
 import { nextEntityCounters } from './document.ts';
 import type { EntityCounters } from './document.ts';
 import { constructionObjects, validateObjectParents } from '../core/objects.ts';
+import { validateUvPacking } from '../core/uv-packing.ts';
 
 export const projectExtension = 's3d';
 const format = 'Surfer3D';
@@ -225,9 +226,14 @@ export function parseProject(source: string): ProjectFile {
     const settings = record(raw.uv, 'UV settings');
     const seams = new Set(list(settings.seams, 'UV seams').map(value => entityId(value, 'e', 'UV seam')));
     for (const id of seams) if (!edges.has(id)) throw new Error(`UV seam ${id} references a missing edge.`);
+    const packingInput = settings.packing === undefined ? undefined : record(settings.packing, 'UV packing');
+    const packing = packingInput && { resolution: finite(packingInput.resolution, 'Atlas resolution'), padding: finite(packingInput.padding, 'Atlas padding'),
+      rotate: choice(packingInput.rotate, [true, false], 'Atlas rotation') };
+    if (packing) validateUvPacking(packing);
     uv = { projection: choice(settings.projection, ['planar', 'cylindrical', 'spherical'], 'UV projection'),
       axis: choice(settings.axis, ['x', 'y', 'z'], 'UV axis'), seams,
-      ...(settings.layout === undefined ? {} : { layout: choice(settings.layout, ['patches', 'joined'] as const, 'UV layout') }) };
+      ...(settings.layout === undefined ? {} : { layout: choice(settings.layout, ['patches', 'joined'] as const, 'UV layout') }),
+      ...(packing ? { packing } : {}) };
   }
   const scene = { ...graph, ...(objectNames.size ? { objectNames } : {}), ...(objectParents.size ? { objectParents } : {}), ...(uv ? { uv } : {}) };
   validateObjectParents(scene);

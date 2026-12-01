@@ -137,9 +137,11 @@
       <section id="uv-editor" aria-label="UV editor" hidden>
         <header class="uv-toolbar">
           <button type="submit" form="uv-form" id="generate-uv" disabled>Generate UV</button>
+          <button type="submit" form="uv-pack-form" id="pack-uv" title="Pack the generated islands using the Inspector settings" disabled>Pack</button>
           <button type="button" id="uv-fit" disabled title="Fit atlas (Home)">Fit</button>
           <button type="button" id="uv-checker" aria-pressed="false" disabled>3D Checker</button>
           <output id="uv-island-count" aria-live="polite"></output>
+          <p id="uv-pack-error" role="status" hidden></p>
         </header>
         <div class="uv-stage">
           <canvas id="uv-atlas" tabindex="0" aria-label="Packed UV atlas. Scroll to zoom, drag to pan, and click an island to select its surfaces."></canvas>
@@ -334,6 +336,16 @@
                 <button type="submit" id="generate-uv-inspector">Generate UV</button>
                 <button type="button" id="check-uv">Check UV</button>
               </div>
+            </form>
+            <form id="uv-pack-form" hidden>
+              <fieldset>
+                <legend>Packing</legend>
+                <label for="uv-pack-resolution">Atlas size (px)</label>
+                <input type="number" id="uv-pack-resolution" value="1024" min="64" max="8192" step="1" required />
+                <label for="uv-pack-padding">Padding (px)</label>
+                <input type="number" id="uv-pack-padding" value="4" min="0" max="511" step="1" required />
+                <label><input type="checkbox" id="uv-pack-rotate" checked /> Rotate islands 90°</label>
+              </fieldset>
             </form>
             <p id="uv-report" role="status" hidden></p>
             <ul id="uv-issues" class="entity-list"></ul>

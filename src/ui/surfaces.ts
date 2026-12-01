@@ -296,8 +296,9 @@ export function createSurfaceEditor(
     })) : [];
     const guides = showGuides.checked ? sides.flatMap(side => side.guides.map(guide => ({ ...guide, surfaceId: side.id, color: side.color }))) : [];
     const ribbons = showRibbon.checked ? sides.flatMap(side => ribbon(graph, side.id, side.color, side.guides)) : [];
-    return { meshes: collection, hidden, previewId: preview?.selection?.id ?? null, mode,
-      uv: mode === 'uv' ? documentUvAtlas(graph, collection).uv : undefined, guides, ribbons, activeGuide };
+    // A motion preview preserves vertex order. Hold its committed UVs until the edit finishes.
+    const uv = mode === 'uv' ? (dragPreview ? documentUvAtlas(model.graph, meshMap(model.graph)) : documentUvAtlas(graph, collection)).uv : undefined;
+    return { meshes: collection, hidden, previewId: preview?.selection?.id ?? null, mode, uv, guides, ribbons, activeGuide };
   }
 
   function cancelPreview() {

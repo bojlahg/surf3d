@@ -176,7 +176,7 @@ export function createUvViewport(selectIsland: (ids: readonly Id[], event: Point
         }
         paths = nextPaths;
       }
-      count.value = atlas ? `${preview ? 'Preview · ' : ''}${atlas.islands} ${atlas.islands === 1 ? 'island' : 'islands'}` : '';
+      count.value = atlas ? `${preview ? 'Preview · ' : ''}${atlas.islands} ${atlas.islands === 1 ? 'island' : 'islands'} · ${Math.round(atlas.coverage * 100)}% bounds` : '';
       empty.hidden = !!paths.length;
       fit.disabled = !paths.length;
       redraw();

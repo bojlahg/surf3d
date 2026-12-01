@@ -3,6 +3,7 @@ import { constructionObjects } from './objects.ts';
 import { generateSurfaceMeshes, surfaceAdjacency } from './surfaces.ts';
 import type { SurfaceMesh } from './surfaces.ts';
 import { cross, dot, magnitude, sub } from './vector.ts';
+import { packUvBounds } from './uv-packing.ts';
 
 export const defaultUv: UvSettings = { layout: 'patches', projection: 'planar', axis: 'y', seams: new Set() };
 const axisIndex = { x: 0, y: 1, z: 2 } as const;
@@ -124,33 +125,45 @@ export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, Surfa
     charts.push({ patches, ...bounds(points) });
   }
   const uv = new Map<Id, Vec2[]>();
-  if (!charts.length) return { uv, islands: 0, charts: [] as readonly Id[][] };
+  if (!charts.length) return { uv, islands: 0, charts: [] as readonly Id[][], coverage: 0, packingError: undefined };
   const width = (chart: Chart) => chart.high[0] - chart.low[0];
   const height = (chart: Chart) => chart.high[1] - chart.low[1];
   const extent = charts.reduce((max, chart) => Math.max(max, width(chart), height(chart)), 1e-12);
-  const pad = extent * 0.0125;
-  const shelfWidth = Math.max(extent + pad * 2, Math.sqrt(charts.reduce((area, chart) => area + (width(chart) + 2 * pad) * (height(chart) + 2 * pad), 0)));
-  const layout: { chart: Chart; x: number; y: number }[] = [];
-  let x = 0, y = 0, row = 0, usedWidth = 0;
   // Keep equally sized charts ordered by their source IDs despite floating-point noise in projection.
   const heightRank = (chart: Chart) => Math.round(height(chart) / extent * 1e9);
   charts.sort((a, b) => heightRank(b) - heightRank(a) || Number(a.patches[0].slice(1)) - Number(b.patches[0].slice(1)));
-  for (const chart of charts) {
-    const w = width(chart) + pad * 2, h = height(chart) + pad * 2;
+  const sizes: Vec2[] = charts.map(chart => [width(chart), height(chart)]);
+  const packed = settings.packing && packUvBounds(sizes, settings.packing);
+  const packingError = settings.packing && !packed
+    ? `${charts.length} islands cannot fit with ${settings.packing.padding} px padding at ${settings.packing.resolution} px. Increase the resolution or reduce the padding.` : undefined;
+  const { scale: step, placements, side } = packed ? { ...packed, side: 1 } : shelfLayout(sizes, extent);
+  for (const [i, chart] of charts.entries()) {
+    const { x, y, rotated } = placements[i];
+    for (const id of chart.patches) uv.set(id, projection.get(id)!.coordinates.map(point => {
+      const u = point[0] - chart.low[0], v = point[1] - chart.low[1];
+      return rotated ? [(x + (height(chart) - v) * step) / side, (y + u * step) / side] : [(x + u * step) / side, (y + v * step) / side];
+    }));
+  }
+  const density = step / side;
+  const coverage = sizes.reduce((sum, [w, h]) => sum + w * density * h * density, 0);
+  return { uv, islands: charts.length, charts: charts.map(chart => chart.patches), coverage, packingError };
+}
+
+function shelfLayout(sizes: readonly Vec2[], extent: number) {
+  const pad = extent * 0.0125;
+  const shelfWidth = Math.max(extent + pad * 2, Math.sqrt(sizes.reduce((area, [w, h]) => area + (w + 2 * pad) * (h + 2 * pad), 0)));
+  const placements: { x: number; y: number; rotated: boolean }[] = [];
+  let x = 0, y = 0, row = 0, usedWidth = 0;
+  for (const [width, height] of sizes) {
+    const w = width + pad * 2, h = height + pad * 2;
     if (x > 0 && x + w > shelfWidth + extent * 1e-10) { y += row; x = 0; row = 0; }
-    layout.push({ chart, x: x + pad, y: y + pad });
+    placements.push({ x: x + pad, y: y + pad, rotated: false });
     x += w;
     row = Math.max(row, h);
     usedWidth = Math.max(usedWidth, x);
   }
   const side = Math.max(usedWidth, y + row);
-  for (const entry of layout) {
-    const { chart } = entry;
-    for (const id of chart.patches) uv.set(id, projection.get(id)!.coordinates.map(point => [
-      (point[0] - chart.low[0] + entry.x) / side, (point[1] - chart.low[1] + entry.y) / side,
-    ]));
-  }
-  return { uv, islands: charts.length, charts: charts.map(chart => chart.patches) };
+  return { placements, scale: 1, side };
 }
 
 export type UvAtlas = ReturnType<typeof unwrapUv>;
@@ -189,7 +202,7 @@ function overlap(a: readonly Vec2[], b: readonly Vec2[]) {
   return Math.abs(area) > 1e-12;
 }
 
-export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: Pick<UvAtlas, 'uv' | 'islands'>) {
+export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: Pick<UvAtlas, 'uv' | 'islands'> & Partial<Pick<UvAtlas, 'coverage' | 'packingError'>>) {
   const degenerate = new Set<Id>(), outside = new Set<Id>(), overlapped = new Set<Id>();
   let maxStretch = 1;
   let overlapPairs = 0;
@@ -230,5 +243,6 @@ export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: Pick<UvAt
       cells.set(cell, previous);
     }
   }
-  return { islands: atlas.islands, degenerate: [...degenerate], outside: [...outside], overlapped: [...overlapped], overlapPairs, maxStretch };
+  return { islands: atlas.islands, coverage: atlas.coverage, packingError: atlas.packingError,
+    degenerate: [...degenerate], outside: [...outside], overlapped: [...overlapped], overlapPairs, maxStretch };
 }

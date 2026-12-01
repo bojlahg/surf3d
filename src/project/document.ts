@@ -6,6 +6,7 @@ import { add } from '../core/vector.ts';
 import { primitiveContour } from '../core/primitives.ts';
 import type { PrimitivePlacement } from '../core/primitives.ts';
 import { constructionObjects, invalidObjectParent, objectTarget, objectTransformFunctions, validateObjectParents, validateObjectTransform } from '../core/objects.ts';
+import { documentUvAtlas } from '../core/uv.ts';
 
 type SurfaceSettings = {
   shape: SurfaceShape;
@@ -145,7 +146,8 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
   switch (command.type) {
     case 'set-uv':
       if ([...command.settings.seams].some(id => !draft.edges.has(id))) throw new Error('A UV seam references a missing edge.');
-      draft.uv = { ...command.settings, seams: new Set(command.settings.seams) };
+      draft.uv = { ...command.settings, seams: new Set(command.settings.seams),
+        ...(command.settings.packing ? { packing: { ...command.settings.packing } } : {}) };
       return null;
     case 'add-vertex':
       return { kind: 'vertex', id: addVertex(draft, command.position) };
@@ -365,6 +367,10 @@ export function createDocument() {
       ...(draft.objectNames.size ? { objectNames: draft.objectNames } : {}),
       ...(draft.objectGroups.size ? { objectGroups: draft.objectGroups } : {}),
       ...(draft.objectParents.size ? { objectParents: draft.objectParents } : {}), ...(uv ? { uv } : {}) };
+    if (command.type === 'set-uv' && command.settings.packing) {
+      const { packingError } = documentUvAtlas(snapshot, meshes);
+      if (packingError) throw new Error(packingError);
+    }
     meshCache.set(snapshot, meshes);
     return { draft, selection, snapshot };
   }

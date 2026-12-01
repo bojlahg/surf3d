@@ -4,12 +4,20 @@ import { generateSurfaceMeshes } from '../core/surfaces.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { add, cross, magnitude, normalize, sub } from '../core/vector.ts';
 import { assembleMesh } from '../core/assembled-mesh.ts';
+import { documentUvAtlas } from '../core/uv.ts';
 
 export function exportSurfaces(graph: ConstructionGraph) {
   validateGraph(graph);
   const patches = generateSurfaceMeshes(graph);
   if (!patches.size) throw new Error('Create at least one surface before exporting a mesh.');
   return patches;
+}
+
+export function exportUvAtlas(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>) {
+  if (!graph.uv) return;
+  const atlas = documentUvAtlas(graph, meshes);
+  if (atlas.packingError) throw new Error(atlas.packingError);
+  return atlas;
 }
 
 export function meshComponents(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>) {

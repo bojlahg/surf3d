@@ -86,6 +86,8 @@ In the Inspector, **Mesh diagnostics → Check solid** reports issues by object.
 
 Open **UV Editor** in the toolbar and choose **Generate UV** to create a packed atlas beside the 3D workspace. Saved layouts appear automatically when the editor is open. Scroll to zoom, drag to pan, and use **Fit** to frame the atlas. Click an island to select its patches in 3D. `Shift` adds to the selection and `Ctrl` removes from it. Use **3D Checker** to toggle the texture on the model.
 
+Use **Pack** to rearrange the generated islands. In **UV layout → Packing**, set the square atlas size, minimum padding in pixels, and whether to rotate islands by 90°. Packing uses island bounds and keeps one scale for the entire atlas. The atlas displays the share of space occupied by the island bounds. Packing is an undoable edit and saves its settings in `.s3d`.
+
 Each construction patch is an island by default. In the Inspector, choose **Join by projection** for planar, cylindrical, or spherical mapping, with optional cuts on selected construction edges. **Check UV** can preview the current settings and flag overlapping, degenerate, and out-of-bounds UVs. **Generate UV** saves those settings in `.s3d` and includes UVs in GLB and OBJ exports.
 
 ## MVP limitations

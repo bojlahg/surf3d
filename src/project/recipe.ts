@@ -5,6 +5,8 @@ import { constructionObjects } from '../core/objects.ts';
 import { defaultTopology, orderBoundary, surfaceComponents } from '../core/surfaces.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { add, cross, dot, normalize, scale, sub } from '../core/vector.ts';
+import { defaultUvPacking, validateUvPacking } from '../core/uv-packing.ts';
+import { documentUvAtlas } from '../core/uv.ts';
 import { createDocument } from './document.ts';
 import type { ProjectFile } from './file.ts';
 
@@ -312,9 +314,15 @@ export function buildRecipe(value: unknown): { project: ProjectFile; meshes: Rea
   let uv: UvSettings | undefined;
   if (recipe.uv !== undefined) {
     const input = fields(recipe.uv);
-    only(input, 'layout projection axis seams');
+    only(input, 'layout projection axis seams packing');
+    const options = input.packing === undefined ? undefined : fields(input.packing);
+    if (options) only(options, 'resolution padding rotate');
+    const packing = options && { resolution: number(options.resolution ?? defaultUvPacking.resolution, 'resolution'),
+      padding: number(options.padding ?? defaultUvPacking.padding, 'padding'), rotate: bool(options.rotate ?? defaultUvPacking.rotate, 'rotate') };
+    if (packing) validateUvPacking(packing);
     uv = { projection: literal(input.projection ?? 'planar', ['planar', 'cylindrical', 'spherical'], 'projection'), axis: literal(input.axis ?? 'y', ['x', 'y', 'z'], 'axis'),
-      layout: literal(input.layout ?? 'patches', ['patches', 'joined'] as const, 'layout'), seams: new Set(list(input.seams ?? [], 'seams').map(edge => ref(edge, 'edge'))) };
+      layout: literal(input.layout ?? 'patches', ['patches', 'joined'] as const, 'layout'), seams: new Set(list(input.seams ?? [], 'seams').map(edge => ref(edge, 'edge'))),
+      ...(packing ? { packing } : {}) };
   }
   const doc = createDocument();
   try { doc.replace({ ...graph, uv }); }
@@ -323,6 +331,10 @@ export function buildRecipe(value: unknown): { project: ProjectFile; meshes: Rea
     const entities = [...new Set(detail.match(/\b[ves][1-9]\d*\b/g) ?? [])];
     const operations = [...new Set(entities.flatMap(id => source.get(id) ?? []))].sort((a, b) => a - b);
     throw new RecipeError('INVALID_GEOMETRY', detail, operations, entities);
+  }
+  if (uv?.packing) {
+    const { packingError } = documentUvAtlas(doc.graph, doc.surfaceMeshes());
+    if (packingError) throw new RecipeError('UV_PACKING_FAILED', packingError, []);
   }
   const references = Object.fromEntries([...aliases].map(([key, alias]) => [key, alias.kind === 'ring' ? alias.ids : alias.kind === 'part' ? node(alias)! : alias.id]));
   return { project: { projectId: `recipe-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'model'}`, name, units, graph: doc.graph, nextIds: doc.nextIds },
