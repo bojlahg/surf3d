@@ -6,6 +6,7 @@ import { defaultUv, documentUvAtlas, inspectUv, unwrapUv } from '../core/uv.ts';
 import type { UvAtlas } from '../core/uv.ts';
 import { createUvViewport } from './uv-viewport.ts';
 import { defaultUvPacking } from '../core/uv-packing.ts';
+import { defaultSharpAngle } from '../core/uv-charts.ts';
 
 function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 
@@ -19,6 +20,7 @@ export function createMeshTools(
   const uvTools = get('uv-tools'), uvReport = get('uv-report'), uvIssues = get('uv-issues');
   const layout = get<HTMLSelectElement>('uv-layout'), projection = get<HTMLSelectElement>('uv-projection'), axis = get<HTMLSelectElement>('uv-axis');
   const seam = get<HTMLInputElement>('uv-seam'), seamRow = get('uv-seam-row');
+  const sharpAngle = get<HTMLInputElement>('uv-sharp-angle'), sharpRow = get('uv-sharp-row');
   const workspace = get('workspace'), editor = get('uv-editor');
   const toggle = get<HTMLButtonElement>('toggle-uv-editor'), generate = get<HTMLButtonElement>('generate-uv');
   const pack = get<HTMLButtonElement>('pack-uv'), packForm = get<HTMLFormElement>('uv-pack-form'), packError = get('uv-pack-error');
@@ -46,22 +48,25 @@ export function createMeshTools(
   }
   function fields(): UvSettings {
     const seams = new Set(graph.uv?.seams);
-    if (selected?.kind === 'edge' && layout.value === 'joined') {
+    if (selected?.kind === 'edge' && layout.value !== 'patches') {
       if (seam.checked) seams.add(selected.id);
       else seams.delete(selected.id);
     }
     return { layout: layout.value as UvSettings['layout'], projection: projection.value as UvSettings['projection'], axis: axis.value as UvSettings['axis'], seams,
+      ...(layout.value === 'relaxed' ? { sharpAngle: sharpAngle.valueAsNumber } : {}),
       ...(graph.uv?.packing ? { packing: graph.uv.packing } : {}) };
   }
   function showFields() {
     get('uv-projection-options').hidden = layout.value !== 'joined';
-    seamRow.hidden = selected?.kind !== 'edge';
+    sharpAngle.disabled = sharpRow.hidden = layout.value !== 'relaxed';
+    seamRow.hidden = selected?.kind !== 'edge' || layout.value === 'patches';
   }
 
   function sameSettings(settings: UvSettings) {
     const saved = graph.uv;
     return !!saved && (saved.layout ?? 'patches') === settings.layout && saved.projection === settings.projection &&
       saved.axis === settings.axis && saved.seams.size === settings.seams.size && [...settings.seams].every(id => saved.seams.has(id)) &&
+      (settings.layout !== 'relaxed' || (saved.sharpAngle ?? defaultSharpAngle) === settings.sharpAngle) &&
       saved.packing?.resolution === settings.packing?.resolution && saved.packing?.padding === settings.packing?.padding && saved.packing?.rotate === settings.packing?.rotate;
   }
 
@@ -106,7 +111,7 @@ export function createMeshTools(
     if (display.value !== 'uv') previousDisplay = display.value;
     checker.setAttribute('aria-pressed', String(display.value === 'uv'));
   });
-  for (const control of [layout, projection, axis, seam]) control.addEventListener('change', () => {
+  for (const control of [layout, projection, axis, seam, sharpAngle]) control.addEventListener('change', () => {
     showFields();
     clearPreview();
   });
@@ -135,6 +140,7 @@ export function createMeshTools(
     setDisplay('uv');
   });
   get('check-uv').addEventListener('click', () => {
+    if (!get<HTMLFormElement>('uv-form').reportValidity()) return;
     const source = meshes();
     const settings = fields();
     preview = sameSettings(settings) ? undefined : unwrapUv(graph, source, settings);
@@ -147,6 +153,7 @@ export function createMeshTools(
     if (report.overlapPairs) appendIssue(uvIssues, `${report.overlapPairs} overlapping triangle pairs`, report.overlapped);
     if (report.degenerate.length) appendIssue(uvIssues, 'Degenerate UV triangles', report.degenerate);
     if (report.outside.length) appendIssue(uvIssues, 'UVs outside the atlas', report.outside);
+    if (report.fallbackPatches?.length) appendIssue(uvIssues, `${report.fallbackPatches.length} patches use fallback UVs`, report.fallbackPatches);
   });
   get('check-mesh').addEventListener('click', () => {
     const { owners } = constructionObjects(graph);
@@ -175,6 +182,7 @@ export function createMeshTools(
         layout.value = settings.layout ?? 'patches';
         projection.value = settings.projection;
         axis.value = settings.axis;
+        sharpAngle.value = String(settings.sharpAngle ?? defaultSharpAngle);
         const packing = settings.packing ?? defaultUvPacking;
         resolution.value = String(packing.resolution);
         padding.value = String(packing.padding);

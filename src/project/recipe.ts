@@ -7,6 +7,7 @@ import type { SurfaceMesh } from '../core/surfaces.ts';
 import { add, cross, dot, normalize, scale, sub } from '../core/vector.ts';
 import { defaultUvPacking, validateUvPacking } from '../core/uv-packing.ts';
 import { documentUvAtlas } from '../core/uv.ts';
+import { validateSharpAngle } from '../core/uv-charts.ts';
 import { createDocument } from './document.ts';
 import type { ProjectFile } from './file.ts';
 
@@ -314,14 +315,17 @@ export function buildRecipe(value: unknown): { project: ProjectFile; meshes: Rea
   let uv: UvSettings | undefined;
   if (recipe.uv !== undefined) {
     const input = fields(recipe.uv);
-    only(input, 'layout projection axis seams packing');
+    only(input, 'layout projection axis seams packing sharpAngle');
     const options = input.packing === undefined ? undefined : fields(input.packing);
     if (options) only(options, 'resolution padding rotate');
     const packing = options && { resolution: number(options.resolution ?? defaultUvPacking.resolution, 'resolution'),
       padding: number(options.padding ?? defaultUvPacking.padding, 'padding'), rotate: bool(options.rotate ?? defaultUvPacking.rotate, 'rotate') };
     if (packing) validateUvPacking(packing);
+    const sharpAngle = input.sharpAngle === undefined ? undefined : number(input.sharpAngle, 'sharpAngle');
+    if (sharpAngle !== undefined) validateSharpAngle(sharpAngle);
     uv = { projection: literal(input.projection ?? 'planar', ['planar', 'cylindrical', 'spherical'], 'projection'), axis: literal(input.axis ?? 'y', ['x', 'y', 'z'], 'axis'),
-      layout: literal(input.layout ?? 'patches', ['patches', 'joined'] as const, 'layout'), seams: new Set(list(input.seams ?? [], 'seams').map(edge => ref(edge, 'edge'))),
+      layout: literal(input.layout ?? 'patches', ['relaxed', 'patches', 'joined'] as const, 'layout'), seams: new Set(list(input.seams ?? [], 'seams').map(edge => ref(edge, 'edge'))),
+      ...(sharpAngle === undefined ? {} : { sharpAngle }),
       ...(packing ? { packing } : {}) };
   }
   const doc = createDocument();

@@ -5,6 +5,7 @@ import { nextEntityCounters } from './document.ts';
 import type { EntityCounters } from './document.ts';
 import { constructionObjects, validateObjectParents } from '../core/objects.ts';
 import { validateUvPacking } from '../core/uv-packing.ts';
+import { validateSharpAngle } from '../core/uv-charts.ts';
 
 export const projectExtension = 's3d';
 const format = 'Surfer3D';
@@ -230,9 +231,12 @@ export function parseProject(source: string): ProjectFile {
     const packing = packingInput && { resolution: finite(packingInput.resolution, 'Atlas resolution'), padding: finite(packingInput.padding, 'Atlas padding'),
       rotate: choice(packingInput.rotate, [true, false], 'Atlas rotation') };
     if (packing) validateUvPacking(packing);
+    const sharpAngle = settings.sharpAngle === undefined ? undefined : finite(settings.sharpAngle, 'Sharp seam angle');
+    if (sharpAngle !== undefined) validateSharpAngle(sharpAngle);
     uv = { projection: choice(settings.projection, ['planar', 'cylindrical', 'spherical'], 'UV projection'),
       axis: choice(settings.axis, ['x', 'y', 'z'], 'UV axis'), seams,
-      ...(settings.layout === undefined ? {} : { layout: choice(settings.layout, ['patches', 'joined'] as const, 'UV layout') }),
+      ...(settings.layout === undefined ? {} : { layout: choice(settings.layout, ['relaxed', 'patches', 'joined'] as const, 'UV layout') }),
+      ...(sharpAngle === undefined ? {} : { sharpAngle }),
       ...(packing ? { packing } : {}) };
   }
   const scene = { ...graph, ...(objectNames.size ? { objectNames } : {}), ...(objectParents.size ? { objectParents } : {}), ...(uv ? { uv } : {}) };

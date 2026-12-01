@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { inspectSolids } from '../src/core/check-mesh.ts';
 import { inspectUv, unwrapUv } from '../src/core/uv.ts';
+import { generateSurfaceMeshes } from '../src/core/surfaces.ts';
 import { packUvBounds } from '../src/core/uv-packing.ts';
 import { createDocument } from '../src/project/document.ts';
 import { buildRecipe, RecipeError } from '../src/project/recipe.ts';
@@ -14,6 +15,43 @@ import { parseProject, serializeProject } from '../src/project/file.ts';
 
 const rotor = JSON.parse(readFileSync(new URL('../examples/20-hollow-cylinder.recipe.json', import.meta.url), 'utf8'));
 const recipe = operations => ({ version: 1, name: 'Automation fixture', operations });
+
+test('relaxed UVs join smooth patches and separate sharp and manually marked seams', () => {
+  const operations = [];
+  let y = 0, z = 0;
+  for (const [row, degrees] of [0, 0, 25, 70].entries()) {
+    if (row) { y += Math.cos(degrees * Math.PI / 180); z += Math.sin(degrees * Math.PI / 180); }
+    operations.push({ op: 'vertex', id: `left${row}`, position: [0, y, z] }, { op: 'vertex', id: `right${row}`, position: [1 + row * .15, y, z] },
+      { op: 'edge', id: `cross${row}`, from: `left${row}`, to: `right${row}` });
+    if (row) operations.push({ op: 'edge', id: `l${row}`, from: `left${row - 1}`, to: `left${row}` },
+      { op: 'edge', id: `r${row}`, from: `right${row - 1}`, to: `right${row}` },
+      { op: 'surface', id: `surface${row}`, edges: [`cross${row - 1}`, `r${row}`, `cross${row}`, `l${row}`], shape: 'flat' });
+  }
+  const { project, meshes, references } = buildRecipe(recipe(operations));
+  const settings = { layout: 'relaxed', sharpAngle: 35, axis: 'y', projection: 'planar', seams: new Set() };
+  const atlas = unwrapUv(project.graph, meshes, settings);
+  assert.equal(atlas.islands, 2);
+  assert.ok(atlas.charts.some(group => group.includes('s1') && group.includes('s2') && !group.includes('s3')));
+  assert.equal(unwrapUv(project.graph, meshes, { ...settings, sharpAngle: 20 }).islands, 3);
+  assert.equal(unwrapUv(project.graph, meshes, { ...settings, seams: new Set([references.cross1]) }).islands, 3);
+  assert.equal(inspectUv(meshes, atlas).overlapPairs, 0);
+  assert.deepEqual(atlas.fallbackPatches, []);
+  const saved = parseProject(serializeProject({ ...project, graph: { ...project.graph, uv: settings } }));
+  assert.deepEqual(saved.graph.uv, settings);
+});
+
+test('sphere relaxation yields fewer islands, no folds, and lower edge stretch', () => {
+  const { graph } = parseProject(readFileSync(new URL('../examples/19-sphere.s3d', import.meta.url), 'utf8'));
+  const mesh = generateSurfaceMeshes(graph);
+  const atlas = unwrapUv(graph, mesh);
+  const old = unwrapUv(graph, mesh, { layout: 'patches', axis: 'y', projection: 'planar', seams: new Set() });
+  const report = inspectUv(mesh, atlas);
+  assert.ok(atlas.islands <= 8 && atlas.islands < old.islands);
+  assert.equal(report.overlapPairs, 0);
+  assert.deepEqual(report.degenerate, []);
+  assert.deepEqual(report.fallbackPatches, []);
+  assert.ok(report.maxStretch < inspectUv(mesh, old).maxStretch * .9);
+});
 
 test('compact UV packing preserves a texel gap and improves scale with optional rotation', () => {
   const sizes = [[4, 2], [2, 4], [4, 2], [2, 4]];
@@ -170,6 +208,11 @@ test('CLI builds atomically, returns machine-readable failures, and exports stit
     assert.equal(rejected.result.code, 'UV_PACKING_FAILED');
     assert.equal(existsSync(join(root, 'bad-pack.s3d')), false);
     assert.equal(call('check', mapped, '--require-solid', 'o1', '--uv').code, 0);
+    const relaxed = join(root, 'relaxed.s3d');
+    const relaxation = call('uv', mapped, '--out', relaxed, '--layout', 'relaxed', '--sharp-angle', '37');
+    assert.equal(relaxation.code, 0);
+    assert.equal(relaxation.result.uv.overlapPairs, 0);
+    assert.equal(call('inspect', relaxed).result.uv.sharpAngle, 37);
     assert.equal(call('inspect', mapped).result.objects.find(part => part.name === 'Rotor').parent, 'g1');
     const formats = Object.fromEntries(['obj', 'glb', 'fbx', 'ply'].map(format => {
       const path = join(root, `rotor.${format}`);

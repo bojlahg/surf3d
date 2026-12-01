@@ -4,8 +4,10 @@ import { generateSurfaceMeshes, surfaceAdjacency } from './surfaces.ts';
 import type { SurfaceMesh } from './surfaces.ts';
 import { cross, dot, magnitude, sub } from './vector.ts';
 import { packUvBounds } from './uv-packing.ts';
+import { defaultSharpAngle, relaxedUvCharts } from './uv-charts.ts';
+import { orientUv, uvBounds, visitUvOverlaps } from './uv-overlap.ts';
 
-export const defaultUv: UvSettings = { layout: 'patches', projection: 'planar', axis: 'y', seams: new Set() };
+export const defaultUv: UvSettings = { layout: 'relaxed', sharpAngle: defaultSharpAngle, projection: 'planar', axis: 'y', seams: new Set() };
 const axisIndex = { x: 0, y: 1, z: 2 } as const;
 const sideAxes = [[1, 2], [2, 0], [0, 1]] as const;
 const key = (point: Vec3) => point.join(',');
@@ -13,16 +15,7 @@ const key = (point: Vec3) => point.join(',');
 interface Chart { patches: Id[]; low: Vec2; high: Vec2 }
 interface ProjectedPatch { coordinates: Vec2[]; style: string; boundary: Map<string, Vec2>; period: number }
 
-function bounds(points: Iterable<Vec2>): { low: Vec2; high: Vec2 } {
-  const low = [Infinity, Infinity] as [number, number], high = [-Infinity, -Infinity] as [number, number];
-  for (const p of points) for (const i of [0, 1] as const) {
-    low[i] = Math.min(low[i], p[i]);
-    high[i] = Math.max(high[i], p[i]);
-  }
-  return { low, high };
-}
-
-export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh> = generateSurfaceMeshes(graph), settings = graph.uv ?? defaultUv) {
+function projectedCharts(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>, settings: UvSettings) {
   const { owners } = constructionObjects(graph);
   const joined = settings.layout === 'joined';
   const axis = axisIndex[settings.axis], [horizontal, vertical] = sideAxes[axis];
@@ -110,7 +103,7 @@ export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, Surfa
       neighbors.get(from)!.push(to);
     }
   }
-  const charts: Chart[] = [];
+  const charts: Id[][] = [];
   const pending = new Set(projection.keys());
   for (const id of pending) {
     const chart = new Set([id]);
@@ -120,12 +113,24 @@ export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, Surfa
         if (pending.has(neighbor) && !(separate.get(neighbor) ?? []).some(other => chart.has(other))) chart.add(neighbor);
       }
     }
-    const patches = [...chart];
-    const points = patches.flatMap(patch => projection.get(patch)!.coordinates);
-    charts.push({ patches, ...bounds(points) });
+    charts.push([...chart]);
   }
+  return { projected: new Map([...projection].map(([id, item]) => [id, item.coordinates])), charts };
+}
+
+export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh> = generateSurfaceMeshes(graph), settings = graph.uv ?? defaultUv) {
+  const relaxed = settings.layout === 'relaxed' ? relaxedUvCharts(graph, meshes, settings.seams, settings.sharpAngle ?? defaultSharpAngle) : undefined;
+  const { projected, charts: groups } = relaxed ?? projectedCharts(graph, meshes, settings);
+  const fallbackPatches = relaxed?.fallback ?? [];
+  if (relaxed?.fallback.length) {
+    const remaining = new Map(relaxed.fallback.map(id => [id, meshes.get(id)!]));
+    const fallback = projectedCharts(graph, remaining, { ...settings, layout: 'patches' });
+    for (const [id, points] of fallback.projected) projected.set(id, points);
+    groups.push(...fallback.charts);
+  }
+  const charts: Chart[] = groups.map(patches => ({ patches, ...uvBounds(patches.flatMap(id => projected.get(id)!)) }));
   const uv = new Map<Id, Vec2[]>();
-  if (!charts.length) return { uv, islands: 0, charts: [] as readonly Id[][], coverage: 0, packingError: undefined };
+  if (!charts.length) return { uv, islands: 0, charts: [] as readonly Id[][], coverage: 0, packingError: undefined, fallbackPatches };
   const width = (chart: Chart) => chart.high[0] - chart.low[0];
   const height = (chart: Chart) => chart.high[1] - chart.low[1];
   const extent = charts.reduce((max, chart) => Math.max(max, width(chart), height(chart)), 1e-12);
@@ -139,14 +144,14 @@ export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, Surfa
   const { scale: step, placements, side } = packed ? { ...packed, side: 1 } : shelfLayout(sizes, extent);
   for (const [i, chart] of charts.entries()) {
     const { x, y, rotated } = placements[i];
-    for (const id of chart.patches) uv.set(id, projection.get(id)!.coordinates.map(point => {
+    for (const id of chart.patches) uv.set(id, projected.get(id)!.map(point => {
       const u = point[0] - chart.low[0], v = point[1] - chart.low[1];
       return rotated ? [(x + (height(chart) - v) * step) / side, (y + u * step) / side] : [(x + u * step) / side, (y + v * step) / side];
     }));
   }
   const density = step / side;
   const coverage = sizes.reduce((sum, [w, h]) => sum + w * density * h * density, 0);
-  return { uv, islands: charts.length, charts: charts.map(chart => chart.patches), coverage, packingError };
+  return { uv, islands: charts.length, charts: charts.map(chart => chart.patches), coverage, packingError, fallbackPatches };
 }
 
 function shelfLayout(sizes: readonly Vec2[], extent: number) {
@@ -177,32 +182,7 @@ export function documentUvAtlas(graph: ConstructionGraph, meshes: ReadonlyMap<Id
   return atlas;
 }
 
-const orient = (a: Vec2, b: Vec2, p: Vec2) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
-
-function overlap(a: readonly Vec2[], b: readonly Vec2[]) {
-  let polygon = [...a];
-  const sign = Math.sign(orient(b[0], b[1], b[2]));
-  for (const [i, from] of b.entries()) {
-    const to = b[(i + 1) % 3];
-    const input = polygon;
-    polygon = [];
-    for (const [j, p] of input.entries()) {
-      const q = input[(j + 1) % input.length];
-      const dp = sign * orient(from, to, p), dq = sign * orient(from, to, q);
-      if (dp >= 0) polygon.push(p);
-      if ((dp < 0) !== (dq < 0)) {
-        const t = dp / (dp - dq);
-        polygon.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
-      }
-    }
-    if (polygon.length < 3) return false;
-  }
-  let area = 0;
-  for (let i = 1; i + 1 < polygon.length; i++) area += orient(polygon[0], polygon[i], polygon[i + 1]);
-  return Math.abs(area) > 1e-12;
-}
-
-export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: Pick<UvAtlas, 'uv' | 'islands'> & Partial<Pick<UvAtlas, 'coverage' | 'packingError'>>) {
+export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: Pick<UvAtlas, 'uv' | 'islands'> & Partial<Pick<UvAtlas, 'coverage' | 'packingError' | 'fallbackPatches'>>) {
   const degenerate = new Set<Id>(), outside = new Set<Id>(), overlapped = new Set<Id>();
   let maxStretch = 1;
   let overlapPairs = 0;
@@ -212,7 +192,7 @@ export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: Pick<UvAt
     if (coordinates.some(point => point.some(value => !Number.isFinite(value) || value < 0 || value > 1))) outside.add(id);
     for (const [a, b, c, d] of mesh.quads) for (const indices of [[a, b, c], [a, c, d]]) {
       const points = indices.map(i => coordinates[i]);
-      if (points.some(point => point.some(value => !Number.isFinite(value))) || Math.abs(orient(points[0], points[1], points[2])) <= 1e-14) {
+      if (points.some(point => point.some(value => !Number.isFinite(value))) || Math.abs(orientUv(points[0], points[1], points[2])) <= 1e-14) {
         degenerate.add(id);
         continue;
       }
@@ -221,28 +201,10 @@ export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: Pick<UvAt
         return Math.hypot(point[0] - next[0], point[1] - next[1]) / magnitude(sub(mesh.vertices[indices[i]], mesh.vertices[indices[j]]));
       });
       maxStretch = Math.max(maxStretch, Math.max(...ratios) / Math.min(...ratios));
-      triangles.push({ id, points, ...bounds(points) });
+      triangles.push({ id, points, ...uvBounds(points) });
     }
   }
-  const resolution = Math.max(1, Math.ceil(Math.sqrt(triangles.length / 4)));
-  const cells = new Map<number, number[]>();
-  const grid = (value: number) => Math.max(0, Math.min(resolution - 1, Math.floor(value * resolution)));
-  for (const [index, triangle] of triangles.entries()) {
-    const checked = new Set<number>();
-    for (let u = grid(triangle.low[0]); u <= grid(triangle.high[0]); u++) for (let v = grid(triangle.low[1]); v <= grid(triangle.high[1]); v++) {
-      const cell = u * resolution + v;
-      const previous = cells.get(cell) ?? [];
-      for (const other of previous) {
-        if (checked.has(other)) continue;
-        checked.add(other);
-        const test = triangles[other];
-        if (triangle.low[0] >= test.high[0] || test.low[0] >= triangle.high[0] || triangle.low[1] >= test.high[1] || test.low[1] >= triangle.high[1]) continue;
-        if (overlap(triangle.points, test.points)) { overlapPairs++; overlapped.add(test.id); overlapped.add(triangle.id); }
-      }
-      previous.push(index);
-      cells.set(cell, previous);
-    }
-  }
-  return { islands: atlas.islands, coverage: atlas.coverage, packingError: atlas.packingError,
+  visitUvOverlaps(triangles, (a, b) => { overlapPairs++; overlapped.add(a.id); overlapped.add(b.id); });
+  return { islands: atlas.islands, coverage: atlas.coverage, packingError: atlas.packingError, fallbackPatches: atlas.fallbackPatches,
     degenerate: [...degenerate], outside: [...outside], overlapped: [...overlapped], overlapPairs, maxStretch };
 }

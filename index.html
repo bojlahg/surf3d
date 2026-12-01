@@ -324,14 +324,15 @@
             <summary>UV layout</summary>
             <form id="uv-form">
               <label for="uv-layout">Islands</label>
-              <select id="uv-layout"><option value="patches">One per patch</option><option value="joined">Join by projection</option></select>
+              <select id="uv-layout"><option value="relaxed">Relaxed · Sharp seams</option><option value="patches">One per patch</option><option value="joined">Join by projection</option></select>
+              <label id="uv-sharp-row">Sharp seam angle (°)<input id="uv-sharp-angle" type="number" min="5" max="120" step="any" value="45" required /></label>
               <div id="uv-projection-options" hidden>
                 <label for="uv-projection">Projection</label>
                 <select id="uv-projection"><option value="planar">Planar</option><option value="cylindrical">Cylindrical</option><option value="spherical">Spherical</option></select>
                 <label for="uv-axis">Axis</label>
                 <select id="uv-axis"><option value="x">X</option><option value="y" selected>Y</option><option value="z">Z</option></select>
-                <label id="uv-seam-row" hidden><input id="uv-seam" type="checkbox" /> Cut at selected edge</label>
               </div>
+              <label id="uv-seam-row" hidden><input id="uv-seam" type="checkbox" /> Cut at selected edge</label>
               <div class="tool-buttons">
                 <button type="submit" id="generate-uv-inspector">Generate UV</button>
                 <button type="button" id="check-uv">Check UV</button>

@@ -7,6 +7,7 @@ import { primitiveContour } from '../core/primitives.ts';
 import type { PrimitivePlacement } from '../core/primitives.ts';
 import { constructionObjects, invalidObjectParent, objectTarget, objectTransformFunctions, validateObjectParents, validateObjectTransform } from '../core/objects.ts';
 import { documentUvAtlas } from '../core/uv.ts';
+import { validateSharpAngle } from '../core/uv-charts.ts';
 
 type SurfaceSettings = {
   shape: SurfaceShape;
@@ -146,6 +147,7 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
   switch (command.type) {
     case 'set-uv':
       if ([...command.settings.seams].some(id => !draft.edges.has(id))) throw new Error('A UV seam references a missing edge.');
+      if (command.settings.sharpAngle !== undefined) validateSharpAngle(command.settings.sharpAngle);
       draft.uv = { ...command.settings, seams: new Set(command.settings.seams),
         ...(command.settings.packing ? { packing: { ...command.settings.packing } } : {}) };
       return null;

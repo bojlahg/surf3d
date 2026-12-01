@@ -40,7 +40,8 @@ export interface UvPackingSettings {
   readonly rotate: boolean;
 }
 export interface UvSettings {
-  readonly layout?: 'patches' | 'joined';
+  readonly layout?: 'relaxed' | 'patches' | 'joined';
+  readonly sharpAngle?: number;
   readonly projection: 'planar' | 'cylindrical' | 'spherical';
   readonly axis: 'x' | 'y' | 'z';
   readonly seams: ReadonlySet<Id>;

@@ -8,6 +8,7 @@ import { generateSurfaceMeshes } from '../src/core/surfaces.ts';
 import { constructionObjects } from '../src/core/objects.ts';
 import { defaultUv, inspectUv, unwrapUv } from '../src/core/uv.ts';
 import { defaultUvPacking, validateUvPacking } from '../src/core/uv-packing.ts';
+import { validateSharpAngle } from '../src/core/uv-charts.ts';
 import { exportMesh } from '../src/io/mesh-export.ts';
 
 const usage = `Surfer3D CLI
@@ -15,7 +16,7 @@ const usage = `Surfer3D CLI
   build recipe.json --out model.s3d [--require-solid ID] [--dry-run] [--json]
   inspect model.s3d [--json]
   check model.s3d [--require-solid ID] [--uv] [--json]
-  uv model.s3d --out mapped.s3d [--layout patches|joined] [--projection planar|cylindrical|spherical]
+  uv model.s3d --out mapped.s3d [--layout relaxed|patches|joined] [--projection planar|cylindrical|spherical] [--sharp-angle DEG]
       [--axis x|y|z] [--seam EDGE_ID] [--clear-seams] [--resolution PX] [--padding PX] [--rotate|--no-rotate] [--json]
   export model.s3d --out model.glb [--require-solid ID] [--patches] [--json]
 
@@ -27,7 +28,7 @@ const allowed = {
   inspect: {},
   check: { 'require-solid': 'repeat', uv: 'flag' },
   uv: { out: 'value', layout: 'value', projection: 'value', axis: 'value', seam: 'repeat', 'clear-seams': 'flag',
-    resolution: 'value', padding: 'value', rotate: 'flag', 'no-rotate': 'flag' },
+    'sharp-angle': 'value', resolution: 'value', padding: 'value', rotate: 'flag', 'no-rotate': 'flag' },
   export: { out: 'value', 'require-solid': 'repeat', patches: 'flag' },
 };
 
@@ -155,10 +156,15 @@ async function execute(command, input, flags) {
     if (packing) validateUvPacking(packing);
     const seams = new Set([...(flags.has('clear-seams') ? [] : previous.seams), ...(flags.get('seam') ?? [])]);
     for (const edge of seams) if (!graph.edges.has(edge)) throw new Error(`UV seam edge ${edge} was not found.`);
+    const sharpAngle = flags.has('sharp-angle') ? Number(flags.get('sharp-angle')) : previous.sharpAngle;
+    if (sharpAngle !== undefined) validateSharpAngle(sharpAngle);
+    const previousLayout = previous.layout ?? 'patches';
+    const automaticLayout = flags.has('sharp-angle') ? 'relaxed' : flags.has('projection') || (flags.has('seam') && previousLayout === 'patches') ? 'joined' : previousLayout;
     const uv = {
-      layout: choice(flags.get('layout') ?? (flags.has('projection') || flags.has('seam') ? 'joined' : previous.layout ?? 'patches'), ['patches', 'joined'], '--layout'),
+      layout: choice(flags.get('layout') ?? automaticLayout, ['relaxed', 'patches', 'joined'], '--layout'),
       projection: choice(flags.get('projection') ?? previous.projection, ['planar', 'cylindrical', 'spherical'], '--projection'),
       axis: choice(flags.get('axis') ?? previous.axis, ['x', 'y', 'z'], '--axis'), seams, ...(packing ? { packing } : {}),
+      ...(sharpAngle === undefined ? {} : { sharpAngle }),
     };
     const meshes = generateSurfaceMeshes(graph);
     const report = inspectUv(meshes, unwrapUv(graph, meshes, uv));
