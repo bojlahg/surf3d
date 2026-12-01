@@ -16,6 +16,7 @@ Choose **Open** in Surfer3D and select a `.s3d` file. Click a viewport name to m
 | [Rain Catcher](08-rain-catcher.s3d) | An open basin that twists outward into a scalloped lip. Compare the shape of the base and the lip in Top. |
 | [Paper Lantern](09-paper-lantern.s3d) | A closed lantern built from offset hexagonal rings. Use Surface for the folds and Overlay for the triangular Radial patches. |
 | [Split Seed Pod](10-split-seed-pod.s3d) | Three separate seed husks with curved ridges and paired convex patches. Try changing the bulge on one half of a husk. |
+| [Sphere](19-sphere.s3d) | A closed 2 m sphere approximation built from 96 four-sided patches with shared Bézier seams. Switch between Surface and Overlay to compare the silhouette with the quad layout. |
 
 ## Geometry showcase
 
