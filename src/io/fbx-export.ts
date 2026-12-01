@@ -1,7 +1,7 @@
-import type { ConstructionGraph } from '../core/model.ts';
+import type { ConstructionGraph, Vec2 } from '../core/model.ts';
 import { sub } from '../core/vector.ts';
 import { BinaryWriter } from './binary-writer.ts';
-import { exportSurfaces, meshComponents, vertexNormals } from './mesh-data.ts';
+import { exportSurfaces, exportUvAtlas, meshComponents, vertexNormals } from './mesh-data.ts';
 
 const encoder = new TextEncoder();
 const version = 7400;
@@ -64,30 +64,64 @@ function writeNode(writer: BinaryWriter, item: Node) {
   writer.setU32(header, writer.size);
 }
 
-export function exportFbx(graph: ConstructionGraph, name: string, weld = false): ArrayBuffer {
+function uvLayer(corners: readonly Vec2[]) {
+  const direct: number[] = [];
+  const lookup = new Map<string, number>();
+  const indices = Int32Array.from(corners, uv => {
+    const key = `${uv[0]},${uv[1]}`;
+    const existing = lookup.get(key);
+    if (existing !== undefined) return existing;
+    const index = direct.length / 2;
+    lookup.set(key, index);
+    direct.push(...uv);
+    return index;
+  });
+  return node('LayerElementUV', [0], [
+    node('Version', [101]), node('Name', ['UVMap']),
+    node('MappingInformationType', ['ByPolygonVertex']), node('ReferenceInformationType', ['IndexToDirect']),
+    node('UV', [Float64Array.from(direct)]), node('UVIndex', [indices]),
+  ]);
+}
+
+function layerElement(type: string) {
+  return node('LayerElement', [], [node('Type', [type]), node('TypedIndex', [0])]);
+}
+
+export function exportFbx(graph: ConstructionGraph, name: string, weld = Boolean(graph.uv)): ArrayBuffer {
   const raw = exportSurfaces(graph);
-  const patches = weld ? new Map(meshComponents(graph, raw).map(({ mesh, id, origin }) => [id, {
-    origin, vertices: mesh.positions, quads: mesh.faces.map(face => face.quad), normal: raw.get(id)!.normal,
-  }] as const)) : raw;
+  const atlas = exportUvAtlas(graph, raw);
+  const patchNormals = weld && atlas && new Map([...raw].map(([id, mesh]) => [id, vertexNormals(mesh)]));
+  // Corner attributes preserve UV cuts and patch normals without splitting FBX control points.
+  const patches = weld ? meshComponents(graph, raw).map(({ mesh, id, origin }) => ({
+    id, origin, vertices: mesh.positions, quads: mesh.faces.map(face => face.quad), normal: raw.get(id)!.normal,
+    corners: atlas && mesh.faces.flatMap(({ surface, local }) => local.map(i => atlas.uv.get(surface)![i])),
+    cornerNormals: patchNormals ? mesh.faces.flatMap(({ surface, local }) => local.map(i => patchNormals.get(surface)![i])) : undefined,
+  })) : [...raw].map(([id, mesh]) => ({
+    id, ...mesh, corners: atlas && mesh.quads.flatMap(quad => quad.map(i => atlas.uv.get(id)![i])), cornerNormals: undefined,
+  }));
   const objects: Node[] = [];
   const connections: Node[] = [];
-  for (const [id, mesh] of patches) {
+  for (const mesh of patches) {
     const geometryId = BigInt(objects.length + 100);
     const modelId = geometryId + 1n;
-    const label = `Surface ${id.slice(1)}`;
+    const label = `Surface ${mesh.id.slice(1)}`;
     const indices = Int32Array.from(mesh.quads.flatMap(([a, b, c, d]) => [a, b, c, -d - 1]));
+    const textureLayer = mesh.corners && uvLayer(mesh.corners);
     objects.push(node('Geometry', [geometryId, `${label}\0\x01Geometry`, 'Mesh'], [
       node('GeometryVersion', [124]),
       node('Vertices', [Float64Array.from(mesh.vertices.flatMap(point => sub(point, mesh.origin)))]),
       node('PolygonVertexIndex', [indices]),
       node('LayerElementNormal', [0], [
         node('Version', [101]), node('Name', ['']),
-        node('MappingInformationType', ['ByVertice']), node('ReferenceInformationType', ['Direct']),
-        node('Normals', [Float64Array.from(vertexNormals(mesh).flat())]),
+        node('MappingInformationType', [mesh.cornerNormals ? 'ByPolygonVertex' : 'ByVertice']),
+        node('ReferenceInformationType', ['Direct']),
+        node('Normals', [Float64Array.from((mesh.cornerNormals ?? vertexNormals(mesh)).flat())]),
       ]),
-      node('Layer', [0], [node('Version', [100]), node('LayerElement', [], [
-        node('Type', ['LayerElementNormal']), node('TypedIndex', [0]),
-      ])]),
+      ...(textureLayer ? [textureLayer] : []),
+      node('Layer', [0], [
+        node('Version', [100]), layerElement('LayerElementNormal'),
+        ...(textureLayer ? [layerElement('LayerElementUV')] : []),
+      ]),
     ]));
     objects.push(node('Model', [modelId, `${label}\0\x01Model`, 'Mesh'], [
       node('Version', [232]),
@@ -128,7 +162,7 @@ export function exportFbx(graph: ConstructionGraph, name: string, weld = false):
     node('References'),
     node('Definitions', [], [
       node('Version', [100]), node('Count', [objects.length]),
-      ...['Geometry', 'Model'].map(type => node('ObjectType', [type], [node('Count', [patches.size])])),
+      ...['Geometry', 'Model'].map(type => node('ObjectType', [type], [node('Count', [patches.length])])),
     ]),
     node('Objects', [], objects),
     node('Connections', [], connections),

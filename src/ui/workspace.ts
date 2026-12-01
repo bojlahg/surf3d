@@ -409,7 +409,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     start = null;
     if (command.type === 'add-primitive') switchTool('select');
     else refreshPanels();
-    notify(message);
+    const nameChanges = model.objectNameConflicts.map(({ kept, dropped }) =>
+      `Merged object kept the name “${kept}”. Removed ${dropped.map(name => `“${name}”`).join(', ')}.`);
+    notify([message, ...nameChanges].join(' '));
     return true;
   }
 

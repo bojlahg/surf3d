@@ -80,6 +80,80 @@ export function constructionObjects(graph: ConstructionGraph): ObjectIndex {
   return index;
 }
 
+export interface ObjectNameConflict {
+  readonly kept: string;
+  readonly dropped: readonly string[];
+}
+
+const objectNumber = (id: Id) => Number(id.slice(1));
+
+export function remapObjectMetadata(
+  before: ConstructionGraph, after: ConstructionGraph, mergedVertex?: { sourceId: Id; targetId: Id },
+) {
+  const previous = constructionObjects(before);
+  const current = constructionObjects(after);
+  const successors = new Map<Id, Id>();
+  for (const { id, group, vertices } of previous.objects.values()) {
+    // On a split, the component with the original anchor keeps the scene node.
+    const anchorOwner = group ? (current.objects.has(id) ? id : undefined) : current.owners.get(`v${id.slice(1)}`);
+    if (anchorOwner) {
+      successors.set(id, anchorOwner);
+      continue;
+    }
+    const counts = new Map<Id, number>();
+    for (const vertex of vertices) {
+      const owner = current.owners.get(vertex);
+      if (owner) counts.set(owner, (counts.get(owner) ?? 0) + 1);
+    }
+    const largest = [...counts].sort(([a, aCount], [b, bCount]) =>
+      bCount - aCount || objectNumber(a) - objectNumber(b))[0]?.[0];
+    const replacement = mergedVertex && vertices.has(mergedVertex.sourceId)
+      ? current.owners.get(mergedVertex.targetId) : undefined;
+    const successor = largest ?? replacement;
+    if (successor) successors.set(id, successor);
+  }
+
+  const names = new Map<Id, string>();
+  const discarded = new Map<Id, Set<string>>();
+  function priority(id: Id) { return id === successors.get(id) ? 0 : 1; }
+  for (const [id, name] of [...before.objectNames ?? []].sort(([a], [b]) =>
+    priority(a) - priority(b) || objectNumber(a) - objectNumber(b))) {
+    const successor = successors.get(id);
+    if (!successor) continue;
+    const kept = names.get(successor);
+    if (kept === undefined) names.set(successor, name);
+    else if (kept !== name) {
+      if (!discarded.has(successor)) discarded.set(successor, new Set());
+      discarded.get(successor)!.add(name);
+    }
+  }
+
+  const parents = new Map<Id, Id>();
+  const links: { child: Id; parent: Id; priority: number; original: Id }[] = [];
+  for (const [id, previousParent] of before.objectParents ?? []) {
+    const child = successors.get(id);
+    if (!child) continue;
+    let ancestor: Id | undefined = previousParent;
+    let parent = successors.get(ancestor);
+    // A merge can collapse a child and its ancestors into the same component.
+    while (ancestor !== undefined && child === parent) {
+      ancestor = before.objectParents?.get(ancestor);
+      parent = ancestor === undefined ? undefined : successors.get(ancestor);
+    }
+    if (parent) links.push({ child, parent, priority: priority(id) * 2 + Number(previousParent !== parent), original: id });
+  }
+  links.sort((a, b) => a.priority - b.priority || objectNumber(a.original) - objectNumber(b.original));
+  for (const { child, parent } of links) {
+    if (parents.has(child)) continue;
+    let ancestor: Id | undefined = parent;
+    while (ancestor !== undefined && ancestor !== child) ancestor = parents.get(ancestor);
+    if (ancestor === undefined) parents.set(child, parent);
+  }
+
+  const conflicts: ObjectNameConflict[] = [...discarded].map(([id, dropped]) => ({ kept: names.get(id)!, dropped: [...dropped] }));
+  return { names, parents, conflicts };
+}
+
 export function validateObjectParents(graph: ConstructionGraph) {
   const links = graph.objectParents;
   if (!links?.size) return;

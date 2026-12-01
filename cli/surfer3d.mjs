@@ -192,7 +192,7 @@ async function execute(command, input, flags) {
   };
   const data = await exportMesh(graph, project.name, format, !flags.has('patches'));
   await writeAtomic(out, Buffer.from(await data.arrayBuffer()));
-  const uv = !!graph.uv && ['glb', 'obj'].includes(format);
+  const uv = !!graph.uv && format !== 'ply';
   return { ok: true, output: out, format, stitched: !flags.has('patches'), uv, uvIndexSplitsAllowed: format === 'glb' && uv };
 }
 

@@ -314,6 +314,7 @@ Workplane Sketch is an optional workspace for drawing vertices, segments, and sp
 - A confirmed transformation validates the resulting graph and surfaces as one undoable edit. Gizmo previews are transient.
 - The Outline displays a hierarchy of construction objects and geometry-free groups. Drag a node onto a parent or the scene root. Reject cycles and retain world geometry when changing parents. Selecting a parent includes all descendant geometry in its gizmo and numeric transforms, with overlapping selections applied once. Ungrouping promotes children to the removed group's parent.
 - Rename a node in place in the Outline. Scene hierarchy edits support Undo and Redo. Optional S3D fields `objectGroups`, `objectParents`, and `nextIds.group` store group IDs, child-to-parent links, and the next group counter. Read projects without these fields as a flat hierarchy.
+- Transfer custom names and hierarchy links in the same undoable edit when a connected object gets a new anchor. On a split, prefer the part containing the old anchor, then the largest surviving part by vertex count. On a merge, prefer the surviving object's custom name, then the custom name with the lowest original anchor. Report distinct discarded names.
 
 ## 6. Creating a surface from a closed contour
 
@@ -660,7 +661,7 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 ### Mesh export
 
 - Export **generated surfaces only**. Construction lines and helpers are not exported as polygons.
-- The original geometry-only export remains supported. When a project has applied UV settings, GLB and OBJ include the generated UV atlas. FBX and PLY use geometry and normals. One neutral material is acceptable.
+- The original geometry-only export remains supported. When a project has applied UV settings, FBX, GLB, and OBJ include the generated UV atlas. FBX indexes UVs per polygon corner and preserves shared mesh vertices across UV seams by default. PLY uses geometry and normals. One neutral material is acceptable.
 - Binary FBX 7.4, text OBJ, and binary little-endian PLY retain quad polygons. Three.js `GLTFExporter` writes triangles for GLB. All four formats carry normals.
 - Each connected component uses a shared local mesh origin for FBX and GLB and stores its offset in node transforms. OBJ stores world positions as decimal text. PLY stores world positions as 64-bit values and normals as 32-bit values.
 - Use meters and the Three.js/glTF coordinate convention (Y-up). Verify orientation and scale on a simple test cube imported into Unity.
@@ -673,7 +674,7 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 - New UV layouts in the editor default to relaxed charts. Compare oriented mesh normals along each shared construction edge, default to 45° for sharp cuts, and honor manually marked cuts. Relax each chart for angular distortion while retaining relative surface area. Add automatic cuts for wrapping or folded charts and report patches that need fallback UVs. One-per-patch and planar, cylindrical, or spherical projection modes remain available. Save settings in `.s3d` and report overlaps, degeneracy, bounds, and stretch. See [CLI and recipe usage](CLI.md).
 - The **UV Editor** opens a 2D atlas beside the active 3D workspace. It displays saved UVs on open and offers generation, fit, zoom, pan, and selection of islands and their corresponding 3D patches. Checker display and atlas framing are workspace controls.
 - **Pack** rearranges the generated islands within a square atlas using configurable resolution, minimum texel padding, and optional quarter-turns. Use deterministic rectangle packing and one scale factor for the atlas. Keep chart membership and intrinsic UV shape. Save packing settings in `.s3d`, report bounds coverage, and reject impossible packing requests without replacing the previous layout.
-- Edit selected UV islands with translation, rotation, uniform scale, or free-form deformation using a 3 × 3 lattice. Preview gestures in the atlas and commit them as single undoable edits. Persist manual coordinates per island and include them in the GLB and OBJ exporters. Repacking preserves edited shapes. Regeneration restores derived coordinates, and incompatible geometry changes invalidate affected manual edits.
+- Edit selected UV islands with translation, rotation, uniform scale, or free-form deformation using a 3 × 3 lattice. Preview gestures in the atlas and commit them as single undoable edits. Persist manual coordinates per island and include them in the FBX, GLB, and OBJ exporters. Repacking preserves edited shapes. Regeneration restores derived coordinates, and incompatible geometry changes invalidate affected manual edits.
 - If any patch is invalid, list the errors and do not silently export partially corrupted geometry as if the operation succeeded.
 
 ### Future feature — shared UV islands

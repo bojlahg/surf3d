@@ -35,7 +35,7 @@ Surface-creating operations accept `refinement: 0`, `1`, or `2`, with default `1
 
 `check` reports by construction object with open loops, inconsistent winding, non-manifold edges or vertices, degenerate faces, and mismatches between authored and generated boundaries. Geometry validation reports intersections before the solid check runs. Signed volume is available for closed, consistently oriented shells. Use `--require-solid` with an object ID, unique name, or group. Repeat it for multiple objects. `--require-solid all` targets every surface object. Open, valid shells are otherwise allowed. `build` and `export` also accept the solid requirement.
 
-`export` selects the format by the destination extension and stitches topology from shared construction seams. Separately modeled geometry retains separate vertices. `--patches` exports the original per-patch layout. FBX, OBJ, and PLY preserve quads. GLB exports triangles. OBJ UVs and normals use separate indices. GLB uses a single index and can split it at UV seams even when positions match. FBX and PLY currently export normals and geometry only.
+`export` selects the format by the destination extension and stitches topology from shared construction seams. Separately modeled geometry retains separate vertices. `--patches` exports the original per-patch layout. FBX, OBJ, and PLY preserve quads. GLB exports triangles. FBX and OBJ store UVs with dedicated indices that preserve shared mesh vertices at UV seams. GLB uses a single index and can split it at UV seams even when positions match. PLY exports geometry and normals.
 
 ## UV layout and checks
 

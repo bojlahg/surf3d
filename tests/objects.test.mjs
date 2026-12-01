@@ -99,6 +99,49 @@ test('nested groups reparent without moving geometry and transform each descenda
   assert.deepEqual(constructionObjects(doc.graph).children.get(null), ['o2', 'o3', 'g1']);
 });
 
+test('a surviving framework keeps its name, parent and children when its anchor is deleted', () => {
+  const doc = createDocument();
+  for (const x of [0, 1, 2, 3]) doc.dispatch({ type: 'add-vertex', position: [x, 0, 0] });
+  for (const [a, b] of [['v1', 'v2'], ['v2', 'v3']]) {
+    doc.dispatch({ type: 'add-edge', start: { kind: 'vertex', id: a }, end: { kind: 'vertex', id: b } });
+  }
+  doc.dispatch({ type: 'create-object-group' });
+  doc.dispatch({ type: 'rename-object', id: 'o1', name: 'Body' });
+  doc.dispatch({ type: 'reparent-object', id: 'o1', parent: 'g1' });
+  doc.dispatch({ type: 'reparent-object', id: 'o4', parent: 'o1' });
+  const original = doc.graph;
+  doc.dispatch({ type: 'delete', entity: { kind: 'vertex', id: 'v1' } });
+  const updated = doc.graph;
+  assert.deepEqual([...updated.objectNames], [['o2', 'Body']]);
+  assert.deepEqual([...updated.objectParents], [['o4', 'o2'], ['o2', 'g1']]);
+  assert.ok(doc.undo());
+  assert.equal(doc.graph, original);
+  assert.ok(doc.redo());
+  assert.equal(doc.graph, updated);
+  const saved = serializeProject({ graph: doc.graph, nextIds: doc.nextIds, units: 'm', projectId: 'parts', name: 'Parts' });
+  assert.deepEqual(parseProject(saved).graph, updated);
+
+  doc.dispatch({ type: 'delete', entity: { kind: 'edge', id: 'e2' } });
+  assert.equal(constructionObjects(doc.graph).objects.get('o2').name, 'Body');
+  assert.equal(constructionObjects(doc.graph).objects.get('o3').name, 'Object 3');
+  assert.equal(doc.graph.objectParents.get('o4'), 'o2');
+});
+
+test('merging vertices with different names reports the conflict and collapses ancestor links', () => {
+  const doc = createDocument();
+  for (const x of [0, 1, 2]) doc.dispatch({ type: 'add-vertex', position: [x, 0, 0] });
+  doc.dispatch({ type: 'create-object-group' });
+  doc.dispatch({ type: 'rename-object', id: 'o1', name: 'Bracket' });
+  doc.dispatch({ type: 'rename-object', id: 'o2', name: 'Body' });
+  doc.dispatch({ type: 'reparent-object', id: 'o1', parent: 'g1' });
+  doc.dispatch({ type: 'reparent-object', id: 'o2', parent: 'o1' });
+  doc.dispatch({ type: 'reparent-object', id: 'o3', parent: 'o1' });
+  doc.dispatch({ type: 'merge-vertices', sourceId: 'v1', targetId: 'v2' });
+  assert.deepEqual([...doc.graph.objectNames], [['o2', 'Body']]);
+  assert.deepEqual([...doc.graph.objectParents], [['o2', 'g1'], ['o3', 'o2']]);
+  assert.deepEqual(doc.objectNameConflicts, [{ kept: 'Body', dropped: ['Bracket'] }]);
+});
+
 test('S3D round-trips groups and parent links and rejects malformed hierarchies', () => {
   const doc = createDocument();
   doc.dispatch({ type: 'add-vertex', position: [0, 0, 0] });

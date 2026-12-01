@@ -5,7 +5,8 @@ import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT
 import { add } from '../core/vector.ts';
 import { primitiveContour } from '../core/primitives.ts';
 import type { PrimitivePlacement } from '../core/primitives.ts';
-import { constructionObjects, invalidObjectParent, objectTarget, objectTransformFunctions, validateObjectParents, validateObjectTransform } from '../core/objects.ts';
+import { constructionObjects, invalidObjectParent, objectTarget, objectTransformFunctions, remapObjectMetadata, validateObjectParents, validateObjectTransform } from '../core/objects.ts';
+import type { ObjectNameConflict } from '../core/objects.ts';
 import { documentUvAtlas } from '../core/uv.ts';
 import { validateSharpAngle } from '../core/uv-charts.ts';
 import { validateUvEdits } from '../core/uv-edit.ts';
@@ -322,6 +323,7 @@ export function createDocument() {
   let nextEdge = 1;
   let nextSurface = 1;
   let nextGroup = 1;
+  let objectNameConflicts: readonly ObjectNameConflict[] = [];
   const past: ConstructionGraph[] = [];
   const future: ConstructionGraph[] = [];
   const meshCache = new WeakMap<ConstructionGraph, ReadonlyMap<Id, SurfaceMesh>>();
@@ -351,17 +353,18 @@ export function createDocument() {
       command.type === 'dissolve-object-group' || command.type === 'reparent-object' || command.type === 'set-uv';
     if (!sceneOnly) validateGraph(draft);
     const meshes = sceneOnly ? surfaceMeshes() : generateSurfaceMeshes(draft);
+    let conflicts: readonly ObjectNameConflict[] = [];
     if (!sceneOnly) {
       for (const [id, minimalPartition] of surfacePartitions(draft, meshes)) {
         draft.surfaces.set(id, { ...draft.surfaces.get(id)!, minimalPartition });
       }
-      if (draft.objectNames.size || draft.objectParents.size) {
-        const { objects } = constructionObjects(draft);
-        for (const id of draft.objectNames.keys()) if (!objects.has(id)) draft.objectNames.delete(id);
-        // Geometry edits can remove an object's anchor. Surviving children then become roots.
-        for (const [id, parent] of draft.objectParents) {
-          if (!objects.has(id) || !objects.has(parent)) draft.objectParents.delete(id);
-        }
+      const changesConnectivity = command.type === 'add-edge' || command.type === 'merge-vertices' ||
+        (command.type === 'delete' && command.entity.kind !== 'surface');
+      if (changesConnectivity && (draft.objectNames.size || draft.objectParents.size)) {
+        const metadata = remapObjectMetadata(graph, draft, command.type === 'merge-vertices' ? command : undefined);
+        draft.objectNames = metadata.names;
+        draft.objectParents = metadata.parents;
+        conflicts = metadata.conflicts;
       }
     }
     const geometry = sceneOnly ? graph : draft;
@@ -387,11 +390,12 @@ export function createDocument() {
       if (packingError) throw new Error(packingError);
     }
     meshCache.set(snapshot, meshes);
-    return { draft, selection, snapshot };
+    return { draft, selection, snapshot, conflicts };
   }
 
   return {
     get graph() { return graph; },
+    get objectNameConflicts() { return objectNameConflicts; },
     get nextIds(): EntityCounters {
       return { vertex: nextVertex, edge: nextEdge, surface: nextSurface, ...(nextGroup > 1 ? { group: nextGroup } : {}) };
     },
@@ -417,6 +421,7 @@ export function createDocument() {
       nextEdge = next.edge;
       nextSurface = next.surface;
       nextGroup = next.group ?? 1;
+      objectNameConflicts = [];
       past.length = 0;
       future.length = 0;
     },
@@ -445,7 +450,7 @@ export function createDocument() {
       return { graph: draft, meshes };
     },
     dispatch(command: Command) {
-      const { draft, selection, snapshot } = prepare(command);
+      const { draft, selection, snapshot, conflicts } = prepare(command);
 
       past.push(graph);
       future.length = 0;
@@ -454,6 +459,7 @@ export function createDocument() {
       nextEdge = draft.nextEdge;
       nextSurface = draft.nextSurface;
       nextGroup = draft.nextGroup;
+      objectNameConflicts = conflicts;
       return selection;
     },
     undo() {
@@ -461,6 +467,7 @@ export function createDocument() {
       if (!previous) return false;
       future.push(graph);
       graph = previous;
+      objectNameConflicts = [];
       return true;
     },
     redo() {
@@ -468,6 +475,7 @@ export function createDocument() {
       if (!next) return false;
       past.push(graph);
       graph = next;
+      objectNameConflicts = [];
       return true;
     },
   };

@@ -286,7 +286,10 @@ test('CLI builds atomically, returns machine-readable failures, and exports stit
     assert.equal(call('inspect', mapped).result.objects.find(part => part.name === 'Rotor').parent, 'g1');
     const formats = Object.fromEntries(['obj', 'glb', 'fbx', 'ply'].map(format => {
       const path = join(root, `rotor.${format}`);
-      assert.equal(call('export', mapped, '--out', path, '--require-solid', 'Rotor').code, 0);
+      const { code, result } = call('export', mapped, '--out', path, '--require-solid', 'Rotor');
+      assert.equal(code, 0);
+      assert.equal(result.uv, format !== 'ply');
+      assert.equal(result.uvIndexSplitsAllowed, format === 'glb');
       return [format, readFileSync(path)];
     }));
     const obj = formats.obj.toString('utf8').split('\n');
