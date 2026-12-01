@@ -307,6 +307,12 @@ Workplane Sketch is an optional workspace for drawing vertices, segments, and sp
 - Preview the contour at the cursor in an axis-aligned Standard view or on the active Workplane Sketch plane. A pointer placement uses the active plane depth and the existing grid and vertex snap settings. An exact XYZ center can place the contour on a parallel plane at that coordinate.
 - Create a closed chain of shared construction vertices and ordinary edges as one Undo step. Circles and ellipses use tangent cubic Bézier segments. Angled edges are straight. The resulting geometry uses the existing project format and editing tools.
 
+### 5.7 Objects
+
+- Partition the construction graph into connected components through shared vertex IDs. A component contains its vertices, edges, and surfaces. The lowest vertex ID anchors the object's ID. Optional custom names are stored in the S3D `objectNames` map keyed by object ID.
+- Object mode supports single and additive selection from the Outline and viewport. Translate, rotate, or uniformly scale the selection with a gizmo or numeric input. Rotation and scale use the center of the selected vertex bounds. Transform vertices, relative Bézier and surface guide offsets, and bulge consistently.
+- A confirmed transformation validates the resulting graph and surfaces as one undoable edit. Gizmo previews are transient.
+
 ## 6. Creating a surface from a closed contour
 
 ### 6.1 Selecting a contour

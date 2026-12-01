@@ -6,6 +6,8 @@ import { sampleCurve } from '../core/curves.ts';
 import { edgeCurve, sampledEdge } from '../core/graph.ts';
 import type { ConstructionGraph, Edge, EntityRef, Handle, Id, MoveTarget, Vec3 } from '../core/model.ts';
 import { add, sub } from '../core/vector.ts';
+import { objectTransformFunctions } from '../core/objects.ts';
+import type { ObjectMotion } from '../core/objects.ts';
 
 export interface FrameworkPaint {
   selection: ReadonlyMap<Id, EntityRef>;
@@ -19,6 +21,7 @@ export interface FrameworkPaint {
   contourColor: number;
   hiddenEdges: ReadonlySet<Id>;
   visibilityRevision: number;
+  objectMotion: ObjectMotion | null;
 }
 
 const edgeColor = new Color(0x96a9b9);
@@ -88,16 +91,19 @@ export function createWire() {
   for (const object of group.children) object.visible = false;
   let lastGeometry: { graph: ConstructionGraph; visibility: number } | undefined;
   let lastMove: FrameworkPaint['moving'] = null;
+  let lastObjectMotion: ObjectMotion | null = null;
   const edgeRanges = new Map<Id, { start: number; end: number }>();
   const vertexIndices = new Map<Id, number>();
   let highlights = new Map<Id, Color>();
 
   function update(graph: ConstructionGraph, paint: FrameworkPaint) {
-    const { moving } = paint;
+    const { moving, objectMotion } = paint;
+    const objectPoint = objectMotion && objectTransformFunctions(objectMotion.target.pivot, objectMotion.transform).point;
     const shift = moving?.target.kind === 'vertices' ? sub(moving.position, moving.target.pivot) : undefined;
     const positionOf = (id: Id) => {
       if (moving?.target.kind === 'vertex' && moving.target.id === id) return moving.position;
       const position = graph.vertices.get(id)!.position;
+      if (objectPoint && objectMotion?.target.vertices.has(id)) return objectPoint(position);
       return shift && moving?.target.kind === 'vertices' && moving.target.ids.has(id) ? add(position, shift) : position;
     };
     const boundaryColor = new Color(paint.contourColor);
@@ -140,10 +146,11 @@ export function createWire() {
       lines.frustumCulled = dots.frustumCulled = true;
       lastGeometry = { graph, visibility: paint.visibilityRevision };
       lastMove = null;
+      lastObjectMotion = null;
       highlights.clear();
     }
 
-    if (lastMove !== moving) {
+    if (lastMove !== moving || lastObjectMotion !== objectMotion) {
       const vertices = new Set<Id>(), handles = new Set<Id>();
       for (const sample of [lastMove, moving]) {
         const target = sample?.target;
@@ -151,13 +158,17 @@ export function createWire() {
         if (target?.kind === 'vertices') for (const id of target.ids) vertices.add(id);
         if (target?.kind === 'handle') handles.add(target.id);
       }
+      for (const motion of [lastObjectMotion, objectMotion]) {
+        if (motion) for (const id of motion.target.vertices) vertices.add(id);
+      }
       const start = lines.geometry.getAttribute('instanceStart'), end = lines.geometry.getAttribute('instanceEnd');
       let edgeChanged = false;
       for (const [id, edge] of graph.edges) {
         if (!handles.has(id) && !vertices.has(edge.startVertexId) && !vertices.has(edge.endVertexId)) continue;
         const range = edgeRanges.get(id);
         if (!range) continue;
-        const samples = moving ? sampleCurve(controlPoints(edge)) : sampledEdge(graph, edge);
+        const samples = objectPoint && objectMotion?.target.edges.has(id) ? sampledEdge(graph, edge).map(objectPoint) :
+          moving ? sampleCurve(controlPoints(edge)) : sampledEdge(graph, edge);
         for (let i = 1; i < samples.length; i++) {
           start.setXYZ(range.start + i - 1, ...samples[i - 1]);
           end.setXYZ(range.start + i - 1, ...samples[i]);
@@ -172,9 +183,10 @@ export function createWire() {
       }
       if (vertices.size) position.needsUpdate = true;
       // Original bounds are valid again after the affected ranges are restored.
-      lines.frustumCulled = !moving;
-      dots.frustumCulled = !moving;
+      lines.frustumCulled = !moving && !objectMotion;
+      dots.frustumCulled = !moving && !objectMotion;
       lastMove = moving;
+      lastObjectMotion = objectMotion;
     }
 
     const nextColors = new Map<Id, Color>();

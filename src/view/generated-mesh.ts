@@ -77,5 +77,5 @@ export function createSurfaceView() {
     }
   }
 
-  return { group, update, pick: patches.pick, setOffset(offset: Vec3) { content.position.set(...offset); } };
+  return { group, update, pick: patches.pick, paintObjectMotion: patches.paintObjectMotion, setOffset(offset: Vec3) { content.position.set(...offset); } };
 }

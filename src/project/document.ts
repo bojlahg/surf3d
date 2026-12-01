@@ -1,10 +1,11 @@
 import { distance, edgePositions, geometryEpsilon, validateGraph, vertexPosition } from '../core/graph.ts';
 import { buildSurface, defaultTopology, dependentSurfaces, generateSurfaceMeshes, orderBoundary, sharedEdgeSamples, surfaceComponent, surfacePartitions } from '../core/surfaces.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
-import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, Refinement, Surface, SurfaceShape, SurfaceTopology, Vec3, Vertex } from '../core/model.ts';
+import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, ObjectTransform, Refinement, Surface, SurfaceShape, SurfaceTopology, Vec3, Vertex } from '../core/model.ts';
 import { add } from '../core/vector.ts';
 import { primitiveContour } from '../core/primitives.ts';
 import type { PrimitivePlacement } from '../core/primitives.ts';
+import { constructionObjects, objectTarget, objectTransformFunctions, validateObjectTransform } from '../core/objects.ts';
 
 type SurfaceSettings = {
   shape: SurfaceShape;
@@ -39,6 +40,8 @@ export type Command =
   | { type: 'add-vertex'; position: Vec3 }
   | { type: 'move-vertex'; id: Id; position: Vec3 }
   | { type: 'translate-vertices'; ids: readonly Id[]; delta: Vec3 }
+  | { type: 'transform-objects'; ids: readonly Id[]; transform: ObjectTransform }
+  | { type: 'rename-object'; id: Id; name: string }
   | { type: 'add-edge'; start: Endpoint; end: Endpoint; controls?: readonly [Vec3, Vec3] }
   | ({ type: 'add-primitive' } & PrimitivePlacement)
   | { type: 'edit-bezier-handle'; id: Id; handle: Handle; position: Vec3 }
@@ -56,6 +59,7 @@ interface DraftGraph {
   vertices: Map<Id, Vertex>;
   edges: Map<Id, Edge>;
   surfaces: Map<Id, Surface>;
+  objectNames: Map<Id, string>;
   nextVertex: number;
   nextEdge: number;
   nextSurface: number;
@@ -143,6 +147,38 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
         const position = add(vertexPosition(draft, id), command.delta);
         draft.vertices.set(id, { id, position });
       }
+      return null;
+    }
+    case 'transform-objects': {
+      const target = objectTarget(draft, new Set(command.ids));
+      if (!target) throw new Error('Select an object to transform.');
+      validateObjectTransform(target.pivot, command.transform);
+      const { point, vector } = objectTransformFunctions(target.pivot, command.transform);
+      const positions = [...target.vertices].map(id => ({ id, position: point(vertexPosition(draft, id)) }));
+      if (positions.some(({ position }) => position.some(value => !Number.isFinite(Math.fround(value))))) {
+        throw new Error('The transformed object exceeds the displayable coordinate range.');
+      }
+      for (const vertex of positions) draft.vertices.set(vertex.id, vertex);
+      const [x, y, z] = command.transform.quaternion;
+      if (x === 0 && y === 0 && z === 0 && command.transform.scale === 1) return null;
+      for (const id of target.edges) {
+        const edge = draft.edges.get(id)!;
+        if (edge.curve === 'cubicBezier') draft.edges.set(id, { ...edge, controlFromStart: vector(edge.controlFromStart), controlFromEnd: vector(edge.controlFromEnd) });
+      }
+      for (const id of target.surfaces) {
+        const surface = draft.surfaces.get(id)!;
+        const boundary = surface.boundary.map(side => side.surfaceGuide ? {
+          ...side, surfaceGuide: side.surfaceGuide.map(sample => ({ ...sample, offset: vector(sample.offset) })),
+        } : side);
+        draft.surfaces.set(id, { ...surface, boundary, bulge: surface.bulge * command.transform.scale });
+      }
+      return null;
+    }
+    case 'rename-object': {
+      if (!constructionObjects(draft).objects.has(command.id)) throw new Error('The object no longer exists.');
+      const name = command.name.trim();
+      if (!name || name.length > 120) throw new Error('Enter an object name of up to 120 characters.');
+      draft.objectNames.set(command.id, name);
       return null;
     }
     case 'add-edge': {
@@ -258,18 +294,23 @@ export function createDocument() {
   }
 
   function makeDraft(): DraftGraph {
-    return { vertices: new Map(graph.vertices), edges: new Map(graph.edges), surfaces: new Map(graph.surfaces), nextVertex, nextEdge, nextSurface };
+    return { vertices: new Map(graph.vertices), edges: new Map(graph.edges), surfaces: new Map(graph.surfaces), objectNames: new Map(graph.objectNames), nextVertex, nextEdge, nextSurface };
   }
 
   function prepare(command: Command) {
     const draft = makeDraft();
     const selection = edit(draft, command);
-    validateGraph(draft);
-    const meshes = generateSurfaceMeshes(draft);
+    if (command.type !== 'rename-object') validateGraph(draft);
+    const meshes = command.type === 'rename-object' ? surfaceMeshes() : generateSurfaceMeshes(draft);
     for (const [id, minimalPartition] of surfacePartitions(draft, meshes)) {
       draft.surfaces.set(id, { ...draft.surfaces.get(id)!, minimalPartition });
     }
-    const snapshot = { vertices: draft.vertices, edges: draft.edges, surfaces: draft.surfaces };
+    if (draft.objectNames.size) {
+      const { objects } = constructionObjects(draft);
+      for (const id of draft.objectNames.keys()) if (!objects.has(id)) draft.objectNames.delete(id);
+    }
+    const snapshot = { vertices: draft.vertices, edges: draft.edges, surfaces: draft.surfaces,
+      ...(draft.objectNames.size ? { objectNames: draft.objectNames } : {}) };
     meshCache.set(snapshot, meshes);
     return { draft, selection, snapshot };
   }
@@ -288,7 +329,8 @@ export function createDocument() {
       for (const [id, minimalPartition] of surfacePartitions(source, meshes)) {
         surfaces.set(id, { ...surfaces.get(id)!, minimalPartition });
       }
-      graph = { vertices: new Map(source.vertices), edges: new Map(source.edges), surfaces };
+      graph = { vertices: new Map(source.vertices), edges: new Map(source.edges), surfaces,
+        ...(source.objectNames?.size ? { objectNames: new Map(source.objectNames) } : {}) };
       meshCache.set(graph, meshes);
       nextVertex = next.vertex;
       nextEdge = next.edge;

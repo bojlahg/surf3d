@@ -50,7 +50,16 @@ export interface ConstructionGraph {
   readonly vertices: ReadonlyMap<Id, Vertex>;
   readonly edges: ReadonlyMap<Id, Edge>;
   readonly surfaces: ReadonlyMap<Id, Surface>;
+  readonly objectNames?: ReadonlyMap<Id, string>;
 }
+
+export interface ObjectTransform {
+  readonly translation: Vec3;
+  readonly quaternion: readonly [number, number, number, number];
+  readonly scale: number;
+}
+
+export type ObjectTransformMode = 'translate' | 'rotate' | 'scale';
 
 export interface EntityRef {
   kind: 'vertex' | 'edge' | 'surface';

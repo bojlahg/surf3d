@@ -63,6 +63,7 @@
       <div class="tool-strip">
         <nav class="tool-buttons" aria-label="Framework tools" id="tools">
           <button type="button" data-tool="select" aria-pressed="true">Select</button>
+          <button type="button" data-tool="object" aria-pressed="false">Objects</button>
           <button type="button" data-tool="vertex" aria-pressed="false">Vertex</button>
           <button type="button" data-tool="line" aria-pressed="false">Line</button>
           <button type="button" data-tool="bezier" aria-pressed="false">Bézier</button>
@@ -97,12 +98,16 @@
       <details class="panel outline" id="outline" open>
         <summary>Outline</summary>
         <div class="panel-body">
+          <h2>Objects <output id="object-count">0</output></h2>
+          <ul id="object-list" class="entity-list"></ul>
+          <div id="outline-geometry">
           <h2>Vertices <output id="vertex-count">0</output></h2>
           <ul id="vertex-list" class="entity-list"></ul>
           <h2>Edges <output id="edge-count">0</output></h2>
           <ul id="edge-list" class="entity-list"></ul>
           <h2>Surfaces <output id="surface-count">0</output></h2>
           <ul id="surface-list" class="entity-list"></ul>
+          </div>
           <p id="mesh-status" hidden></p>
           <p id="empty-scene">Empty scene</p>
         </div>
@@ -135,6 +140,28 @@
         <summary>Inspector</summary>
         <div class="panel-body">
           <p id="no-selection">No selection</p>
+          <section id="object-section" hidden>
+            <h2 id="object-title"></h2>
+            <form id="object-name-form">
+              <label for="object-name">Name</label>
+              <input id="object-name" type="text" maxlength="120" required />
+              <button type="submit">Rename</button>
+            </form>
+            <form id="object-transform-form">
+              <label for="object-mode">Transform</label>
+              <select id="object-mode">
+                <option value="translate">Move</option><option value="rotate">Rotate</option><option value="scale">Uniform scale</option>
+              </select>
+              <label id="object-transform-units" for="object-transform-x">Offset (m)</label>
+              <div id="object-vector" class="xyz">
+                <label>X <input id="object-transform-x" name="x" type="number" step="any" value="0" required /></label>
+                <label>Y <input name="y" type="number" step="any" value="0" required /></label>
+                <label>Z <input name="z" type="number" step="any" value="0" required /></label>
+              </div>
+              <label id="object-scale-row" hidden>Factor <input name="factor" type="number" min="0" step="any" value="1" required disabled /></label>
+              <button type="submit">Apply transform</button>
+            </form>
+          </section>
           <p id="contour-status" hidden></p>
           <section id="vertex-section" hidden>
             <h2 id="vertex-title"></h2>

@@ -3,6 +3,7 @@ import type { ConstructionGraph, DirectedEdge, Edge, GuideSample, Id, Quad, Refi
 import { surfaceComponents, validateSurfaces } from '../core/surfaces.ts';
 import { nextEntityCounters } from './document.ts';
 import type { EntityCounters } from './document.ts';
+import { constructionObjects } from '../core/objects.ts';
 
 export const projectExtension = 's3d';
 const format = 'Surfer3D';
@@ -50,7 +51,7 @@ function vector(value: unknown, field: string): Vec3 {
   return [x, y, z];
 }
 
-function entityId(value: unknown, kind: 'v' | 'e' | 's', field: string): Id {
+function entityId(value: unknown, kind: 'v' | 'e' | 's' | 'o', field: string): Id {
   const id = text(value, field);
   const number = id.slice(1);
   if (id[0] !== kind || !/^[1-9][0-9]*$/.test(number) || !Number.isSafeInteger(Number(number))) {
@@ -190,7 +191,17 @@ export function parseProject(source: string): ProjectFile {
     edge: finite(counters.edge, 'Next edge ID'),
     surface: finite(counters.surface, 'Next surface ID'),
   });
-  return { projectId, name, units, graph, nextIds };
+  const objectNames = new Map<Id, string>();
+  if (raw.objectNames !== undefined) {
+    const { objects } = constructionObjects(graph);
+    for (const [key, value] of Object.entries(record(raw.objectNames, 'Object names'))) {
+      const id = entityId(key, 'o', 'Object ID');
+      const name = text(value, `Object name for ${id}`).trim();
+      if (!objects.has(id) || name.length > 120) throw new Error(`Invalid object name entry for ${id}.`);
+      objectNames.set(id, name);
+    }
+  }
+  return { projectId, name, units, graph: objectNames.size ? { ...graph, objectNames } : graph, nextIds };
 }
 
 export function serializeProject(project: ProjectFile): string {
@@ -210,6 +221,7 @@ export function serializeProject(project: ProjectFile): string {
     format, version, project: { id: projectId, name, units },
     construction: { vertices: [...graph.vertices.values()], edges: [...graph.edges.values()] },
     surfaces, componentRefinement, nextIds,
+    ...(graph.objectNames?.size ? { objectNames: Object.fromEntries(graph.objectNames) } : {}),
   };
   return `${JSON.stringify(value, null, 2)}\n`;
 }

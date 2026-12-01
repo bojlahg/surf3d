@@ -3,6 +3,8 @@ import type { Raycaster } from 'three';
 import type { EntityRef, Id, Vec3 } from '../core/model.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { sub } from '../core/vector.ts';
+import { objectTransformFunctions } from '../core/objects.ts';
+import type { ObjectMotion } from '../core/objects.ts';
 
 type Entry = [Id, SurfaceMesh];
 const batchSize = 64;
@@ -19,6 +21,7 @@ export function createSurfaceBatches() {
   transparent.depthWrite = false;
   const lineMaterial = new LineBasicMaterial({ color: 0xc6d4e0, transparent: true, opacity: 0.65 });
   let batches = new Map<Id, ReturnType<typeof build>>();
+  let paintedMotion: ObjectMotion | null | undefined;
 
   function build(origin: Vec3, entries: Entry[], preview: boolean) {
     const vertices: number[] = [], faces: number[] = [], linePositions: number[] = [];
@@ -57,7 +60,7 @@ export function createSurfaceBatches() {
 
     let activeSelection: ReadonlyMap<Id, EntityRef> | undefined;
     return {
-      entries, preview, mesh, wire, owners,
+      entries, origin, preview, mesh, wire, owners,
       select(selection: ReadonlyMap<Id, EntityRef>) {
         if (activeSelection === selection) return;
         const colors = geometry.getAttribute('color');
@@ -111,6 +114,7 @@ export function createSurfaceBatches() {
     }
     for (const batch of batches.values()) batch.dispose();
     batches = next;
+    paintedMotion = undefined;
   }
 
   function pick(ray: Raycaster): Id | null {
@@ -127,5 +131,28 @@ export function createSurfaceBatches() {
     return id;
   }
 
-  return { group, update, pick };
+  function paintObjectMotion(motion: ObjectMotion | null) {
+    if (paintedMotion === motion) return;
+    paintedMotion = motion;
+    const point = motion && objectTransformFunctions(motion.target.pivot, motion.transform).point;
+    for (const batch of batches.values()) {
+      // A batch shares a surface-component origin, so all of its surfaces belong to the same object.
+      if (motion && point && motion.target.surfaces.has(batch.entries[0][0])) {
+        const position = point(batch.origin);
+        for (const node of [batch.mesh, batch.wire]) {
+          node.position.set(...position);
+          node.quaternion.set(...motion.transform.quaternion);
+          node.scale.setScalar(motion.transform.scale);
+        }
+      } else {
+        for (const node of [batch.mesh, batch.wire]) {
+          node.position.set(...batch.origin);
+          node.quaternion.identity();
+          node.scale.setScalar(1);
+        }
+      }
+    }
+  }
+
+  return { group, update, pick, paintObjectMotion };
 }

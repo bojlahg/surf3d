@@ -40,6 +40,12 @@ Use **Primitive** to create a circle, ellipse, rectangle, regular polygon, or st
 
 To verify the checkpoint, build a box with dimensions `2 × 1 × 0.5 m` from eight vertices and twelve edges. Inspect the frame from Front, Right, and Top. Draw a line between two workplane depths, verify that moving the active plane changes vertex snap eligibility, and undo the line while keeping the current workplane offset.
 
+## Objects
+
+Use **Objects** to select a connected part in the viewport or in the Outline. `Shift` adds to the selection and `Ctrl` removes from it. For example, select a tire and its rim together to move the full wheel. Pick **Move**, **Rotate**, or **Uniform scale** in the Inspector. Use the gizmo or enter a world offset, rotation in degrees, or positive scale factor. Rotation and scale use the center of the selected construction bounds. Each transform is one Undo step.
+
+Rename a single object in the Inspector. Custom names are saved in `.s3d`. The objects follow the construction connections, so parts that share a vertex form one object. Switch to **Select** to edit individual vertices, edges, or surfaces.
+
 ## Surfaces
 
 Select one boundary edge and Shift-click the rest in any order. You can select edges in the viewport or in the Outline. The editor assembles a closed contour of three to six edges through shared vertices. Choose **Create Surface**, set the topology and shape in the Inspector, and click **Apply**.

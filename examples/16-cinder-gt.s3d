@@ -71929,5 +71929,16 @@
     "vertex": 1129,
     "edge": 2324,
     "surface": 1157
+  },
+  "objectNames": {
+    "o1": "Body",
+    "o489": "Rear Left Tire",
+    "o569": "Rear Left Rim",
+    "o649": "Rear Right Tire",
+    "o729": "Rear Right Rim",
+    "o809": "Front Left Tire",
+    "o889": "Front Left Rim",
+    "o969": "Front Right Tire",
+    "o1049": "Front Right Rim"
   }
 }

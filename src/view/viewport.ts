@@ -4,7 +4,9 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import type { ConstructionGraph, EntityRef, Id, MoveTarget, Vec3 } from '../core/model.ts';
+import type { ConstructionGraph, EntityRef, Id, MoveTarget, ObjectTransform, ObjectTransformMode, Vec3 } from '../core/model.ts';
+import type { ObjectMotion, ObjectTarget } from '../core/objects.ts';
+import { sub } from '../core/vector.ts';
 import { chooseWorkplane, workplaneAxis } from '../tools/plane-snap.ts';
 import type { ScreenPoint, Workplane } from '../tools/plane-snap.ts';
 import { createWorkplaneGrid } from './workplane.ts';
@@ -23,9 +25,12 @@ interface ViewportEvents {
   draw: () => void;
   move: (target: MoveTarget, position: Vec3) => void;
   endMove: (target: MoveTarget, position: Vec3 | null) => void;
+  moveObject: (motion: ObjectMotion) => void;
+  endObject: (transform: ObjectTransform | null) => void;
 }
 
 interface MovePlane { point: Vec3; normal: Vec3 }
+interface ObjectHandle { target: ObjectTarget; mode: ObjectTransformMode }
 const modelOrigin: Vec3 = [0, 0, 0];
 
 export function createViewport(container: HTMLElement) {
@@ -60,6 +65,7 @@ export function createViewport(container: HTMLElement) {
   let pointerHeld = false;
   let frameQueued = false;
   let moveTarget: MoveTarget | null = null;
+  let objectHandle: ObjectHandle | undefined;
   let movePlane: { point: Vector3; normal: Vector3 } | undefined;
   let canceled = false;
   let events: ViewportEvents | undefined;
@@ -209,13 +215,25 @@ export function createViewport(container: HTMLElement) {
     const distance = handle.position.clone().sub(movePlane.point).dot(movePlane.normal);
     handle.position.addScaledVector(movePlane.normal, -distance);
   }
+  function readObjectTransform(): ObjectTransform {
+    const { target, mode } = objectHandle!;
+    const factors = handle.scale.toArray();
+    return {
+      translation: mode === 'translate' ? sub(handle.position.toArray(), target.pivot) : modelOrigin,
+      quaternion: mode === 'rotate' ? handle.quaternion.toArray() : [0, 0, 0, 1],
+      // Axis handles use the same uniform factor as the center handle.
+      scale: mode === 'scale' ? factors.reduce((a, b) => Math.abs(b - 1) > Math.abs(a - 1) ? b : a, 1) : 1,
+    };
+  }
   transform.addEventListener('objectChange', () => {
+    if (objectHandle && !canceled) events?.moveObject({ target: objectHandle.target, transform: readObjectTransform() });
     if (moveTarget && !canceled) {
       constrainHandle();
       events?.move(moveTarget, handle.position.toArray());
     }
   });
   transform.addEventListener('mouseUp', () => {
+    if (objectHandle) events?.endObject(canceled ? null : readObjectTransform());
     if (moveTarget) {
       constrainHandle();
       events?.endMove(moveTarget, canceled ? null : handle.position.toArray());
@@ -319,14 +337,19 @@ export function createViewport(container: HTMLElement) {
       wire.group.position.set(...position);
       surfaces.setOffset(position);
     },
-    showMoveHandle(target: MoveTarget | null, position?: Vec3, plane?: MovePlane) {
+    paintObjectMotion: surfaces.paintObjectMotion,
+    showMoveHandle(target: MoveTarget | null, position?: Vec3, plane?: MovePlane, object?: ObjectHandle) {
       moveTarget = target;
-      if (target && position) {
+      objectHandle = object;
+      const pivot = object?.target.pivot ?? position;
+      if ((target || object) && pivot) {
         movePlane = plane && { point: new Vector3(...plane.point), normal: new Vector3(...plane.normal) };
-        handle.position.set(...position);
+        handle.position.set(...pivot);
+        handle.scale.setScalar(1);
         if (movePlane) handle.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), movePlane.normal);
         else handle.quaternion.identity();
         transform.setSpace(movePlane ? 'local' : 'world');
+        transform.setMode(object?.mode ?? 'translate');
         transform.showZ = !movePlane;
         transform.attach(handle);
       } else {

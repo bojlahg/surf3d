@@ -3,7 +3,9 @@ import { distance, edgeCurve, geometryEpsilon, sampledEdge, vertexPosition } fro
 import { dependentSurfaces, surfaceAdjacency, vertexSurfaceInfo } from '../core/surfaces.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { centroid } from '../core/surface-topology.ts';
-import type { ConstructionGraph, Endpoint, EntityRef, Handle, Id, MoveTarget, Unit, Vec3, Vertex } from '../core/model.ts';
+import type { ConstructionGraph, Endpoint, EntityRef, Handle, Id, MoveTarget, ObjectTransform, Unit, Vec3, Vertex } from '../core/model.ts';
+import { constructionObjects, isIdentityTransform, objectTarget } from '../core/objects.ts';
+import type { ObjectMotion, ObjectTarget } from '../core/objects.ts';
 import { primitiveContour } from '../core/primitives.ts';
 import { sub } from '../core/vector.ts';
 import { createDocument } from '../project/document.ts';
@@ -21,8 +23,9 @@ import { createSurfaceEditor, shapeLabel } from './surfaces.ts';
 import { createProjectActions } from './project.ts';
 import { setupSidePanels } from './panels.ts';
 import { createPrimitiveEditor } from './primitives.ts';
+import { createObjectEditor } from './objects.ts';
 
-type Tool = 'select' | 'vertex' | 'line' | 'bezier' | 'primitive' | 'move' | 'connect';
+type Tool = 'select' | 'object' | 'vertex' | 'line' | 'bezier' | 'primitive' | 'move' | 'connect';
 type SelectionMode = 'replace' | 'add' | 'subtract';
 type Viewport = NonNullable<ReturnType<typeof createViewport>>;
 interface Proposal { endpoint: Endpoint; position: Vec3; source: string }
@@ -35,6 +38,7 @@ const numberFormat = new Intl.NumberFormat('en-US', { useGrouping: false, maximu
 const offsetFormat = new Intl.NumberFormat('en-US', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 8 });
 const defaultStatus: Record<Tool, string> = {
   select: 'Click or drag to select. Shift adds, Ctrl subtracts. Press 1, 2, or 3 to filter.',
+  object: 'Select an object in the viewport or Outline. Shift adds, Ctrl subtracts.',
   vertex: 'Click to place a vertex or enter coordinates.',
   line: 'Pick the start of a line.',
   bezier: 'Pick the start of a Bézier edge.',
@@ -113,6 +117,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   let gridStep = 0.1;
   let selection: ReadonlyMap<Id, EntityRef> = new Map();
   let selected: EntityRef | null = null;
+  let objectIds: ReadonlySet<Id> = new Set();
+  let objectMotion: ObjectMotion | null = null;
+  let objectState: { graph: ConstructionGraph; ids: typeof objectIds; target: ObjectTarget; paint: typeof selection } | undefined;
   let contour: Id[] = [];
   let start: Endpoint | null = null;
   let moving: { target: MoveTarget; position: Vec3 } | null = null;
@@ -142,6 +149,10 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const depth = () => pane === sketch ? view.offset : 0;
   const primitivePlane = () => drawingPlane() ?? view.plane;
   const surfaceEditor = createSurfaceEditor(model, apply, requestDraw, refreshGizmo, () => ({ name: unit, scale: unitScale[unit] }), hiddenSurfaces);
+  const objectEditor = createObjectEditor((id, event) => selectObject(id, selectionMode(event)), renameObject, applyObjectTransform, () => {
+    view.cancelMove();
+    refreshGizmo();
+  });
   const project = createProjectActions(model, () => unit, resetWorkspace, notify);
 
   function requestDraw() {
@@ -165,6 +176,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   function validSelection() {
     const graph = model.graph;
+    const { objects } = constructionObjects(graph);
+    if ([...objectIds].some(id => !objects.has(id))) objectIds = new Set([...objectIds].filter(id => objects.has(id)));
     const exists = ({ kind, id }: EntityRef) => (kind === 'vertex' ? graph.vertices : kind === 'edge' ? graph.edges : graph.surfaces).has(id);
     if ([...selection.values()].every(exists)) return;
     storeSelection(new Map([...selection].filter(([, entity]) => exists(entity))));
@@ -206,6 +219,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   function refreshPanels() {
     validSelection();
     const graph = model.graph;
+    const objectMode = tool === 'object';
+    objectEditor.refresh(graph, objectIds, objectMode, unit, unitScale[unit]);
+    get('outline-geometry').hidden = objectMode;
     const vertex = selected?.kind === 'vertex' ? graph.vertices.get(selected.id) : undefined;
     const edge = selected?.kind === 'edge' ? graph.edges.get(selected.id) : undefined;
     if (outlineState?.graph !== graph || outlineState.unit !== unit) {
@@ -228,7 +244,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     get('vertex-section').hidden = !vertex;
     get('edge-section').hidden = !edge;
     const selectionSummary = get('no-selection');
-    selectionSummary.hidden = Boolean(selected) || tool === 'vertex' || tool === 'primitive';
+    selectionSummary.hidden = Boolean(selected) || tool === 'vertex' || tool === 'primitive' || objectIds.size > 0;
     selectionSummary.textContent = selection.size ? `${selection.size} selected` : 'No selection';
     get('delete-entity').hidden = !selected;
     addForm.hidden = tool !== 'vertex';
@@ -300,9 +316,50 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     if (!drawing() && tool !== 'connect' && surfaceEditor.target) target = surfaceEditor.target;
     const position = target ? targetPosition(target) : undefined;
     const plane = target?.kind === 'guide' ? surfaceEditor.guidePlane(target) : undefined;
+    const object = currentObjectState()?.target;
     for (const candidate of panes) {
-      candidate.viewport.showMoveHandle(candidate === pane && position ? target : null, position, plane);
+      candidate.viewport.showMoveHandle(candidate === pane && position ? target : null, position, plane,
+        candidate === pane && object ? { target: object, mode: objectEditor.mode() } : undefined);
     }
+  }
+
+  function currentObjectState() {
+    if (tool !== 'object' || !objectIds.size) return;
+    const graph = model.graph;
+    if (objectState?.graph !== graph || objectState.ids !== objectIds) {
+      const target = objectTarget(graph, objectIds)!;
+      const paint = new Map<Id, EntityRef>();
+      for (const [kind, ids] of [['vertex', target.vertices], ['edge', target.edges], ['surface', target.surfaces]] as const) {
+        for (const id of ids) paint.set(id, { id, kind });
+      }
+      objectState = { graph, ids: objectIds, target, paint };
+    }
+    return objectState;
+  }
+
+  function selectObject(id: Id | null, mode: SelectionMode) {
+    if (tool !== 'object') switchTool('object');
+    const next = mode === 'replace' ? new Set<Id>() : new Set(objectIds);
+    if (id) {
+      if (mode === 'subtract') next.delete(id);
+      else next.add(id);
+    }
+    if (next.size === objectIds.size && [...next].every(candidate => objectIds.has(candidate))) return;
+    objectIds = next;
+    refreshPanels();
+    notify(next.size === 1 ? constructionObjects(model.graph).objects.get(next.values().next().value!)!.name :
+      next.size ? `${next.size} objects selected.` : defaultStatus.object);
+  }
+
+  function renameObject(name: string) {
+    if (objectIds.size !== 1) return;
+    const id = objectIds.values().next().value!;
+    if (name.trim() !== constructionObjects(model.graph).objects.get(id)?.name) apply({ type: 'rename-object', id, name }, 'Object renamed.');
+  }
+
+  function applyObjectTransform(transform: ObjectTransform) {
+    if (isIdentityTransform(transform)) return true;
+    return apply({ type: 'transform-objects', ids: [...objectIds], transform }, 'Object transform applied.');
   }
 
   function updateSelection(entities: readonly EntityRef[], mode: SelectionMode) {
@@ -331,7 +388,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
         const entities: EntityRef[] = edges.length <= 6 ? edges.map(id => ({ kind: 'edge', id })) :
           [...model.graph.vertices.keys()].filter(id => !before.vertices.has(id)).map(id => ({ kind: 'vertex', id }));
         storeSelection(new Map(entities.map(entity => [entity.id, entity])));
-      } else if (command.type !== 'translate-vertices') storeSelection(new Map(next ? [[next.id, next]] : []));
+      } else if (command.type !== 'translate-vertices' && command.type !== 'transform-objects' && command.type !== 'rename-object') {
+        storeSelection(new Map(next ? [[next.id, next]] : []));
+      }
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), true);
       view.requestDraw();
@@ -348,6 +407,10 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     cancelPress();
     if (view.transforming) view.cancelMove();
     tool = next;
+    if (next === 'object') {
+      storeSelection(new Map());
+      inspector.open = true;
+    } else if (objectIds.size) objectIds = new Set();
     filter = nextFilter;
     start = null;
     wheelRemainder = 0;
@@ -433,6 +496,16 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     return [];
   }
 
+  function pickObject(point: ScreenPoint): Id | null {
+    const graph = model.graph;
+    const owners = constructionObjects(graph).owners;
+    const surface = view.pickSurface(point);
+    if (surface && !hiddenSurfaces.has(surface)) return owners.get(surface) ?? null;
+    if (!frameworkVisible()) return null;
+    const id = pickVertex(graph.vertices.values(), point, view.project) ?? view.pickEdge(graph, point, hiddenEdges);
+    return id ? owners.get(id) ?? null : null;
+  }
+
   function bezierControls(startPoint: Vec3, endPoint: Vec3): [Vec3, Vec3] {
     const plane = drawingPlane()!;
     const axis = workplaneAxis[plane];
@@ -472,7 +545,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     }
 
     const cursor = active && !camera.flying ? pointer : null;
-    const hover = cursor && !camera.navigating && !drawing() && !moving && !down?.dragged ? pick(cursor) : null;
+    const hover = cursor && tool !== 'object' && !camera.navigating && !drawing() && !moving && !down?.dragged ? pick(cursor) : null;
     const proposal = cursor && drawing() ? drawingProposal(cursor) : hover?.kind === 'vertex' && tool === 'connect' ? fromVertex(hover.id) : null;
     const pendingPosition = start && positionOf(start);
     const snapPlane = drawingPlane();
@@ -505,19 +578,21 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     camera.setModelOffset(offset);
     const patches = surfaceEditor.paint(previewMove);
     const showFramework = frameworkVisible();
-    const wireKey = JSON.stringify([hover?.id, snap?.key, draftPoints, draftPath, previewMove, activeHandle, visibilityRevision, showFramework, surfaceEditor.contourColor]);
+    const visualSelection = currentObjectState()?.paint ?? selection;
+    const wireKey = JSON.stringify([hover?.id, snap?.key, draftPoints, draftPath, previewMove, objectMotion?.transform, activeHandle, visibilityRevision, showFramework, surfaceEditor.contourColor]);
     const surfaceKey = JSON.stringify([visibilityRevision, showFramework, patches.mode, patches.previewId, patches.activeGuide, patches.ribbons.length,
       patches.guides.map(guide => [guide.surfaceId, guide.edgeId, guide.t])]);
     const frame = frames.get(target);
-    const changed = frame?.graph !== model.graph || frame.selection !== selection;
+    const changed = frame?.graph !== model.graph || frame.selection !== visualSelection;
     if (showFramework && (changed || frame?.wireKey !== wireKey)) {
-      camera.paint(model.graph, { selection, hover, snapIds: snap?.ids ?? new Set(), draftPoints, draftPath, moving: previewMove, activeHandle, hiddenEdges,
-        contour: new Set(contour.length > 1 ? contour : []), contourColor: surfaceEditor.contourColor, visibilityRevision });
+      camera.paint(model.graph, { selection: visualSelection, hover, snapIds: snap?.ids ?? new Set(), draftPoints, draftPath, moving: previewMove, activeHandle, hiddenEdges,
+        contour: new Set(contour.length > 1 ? contour : []), contourColor: surfaceEditor.contourColor, visibilityRevision, objectMotion });
     }
     if (changed || frame?.surfaces !== patches.meshes || frame.surfaceKey !== surfaceKey) {
-      camera.paintSurfaces(patches, showFramework, selection);
+      camera.paintSurfaces(patches, showFramework, visualSelection);
     }
-    frames.set(target, { graph: model.graph, surfaces: patches.meshes, selection, wireKey, surfaceKey });
+    camera.paintObjectMotion(objectMotion);
+    frames.set(target, { graph: model.graph, surfaces: patches.meshes, selection: visualSelection, wireKey, surfaceKey });
 
     const edge = selected?.kind === 'edge' ? model.graph.edges.get(selected.id) : undefined;
     if (edge) {
@@ -569,6 +644,10 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   function activate(point: ScreenPoint, mode: SelectionMode = 'replace') {
+    if (tool === 'object') {
+      selectObject(pickObject(point), mode);
+      return;
+    }
     if (!drawing()) {
       if (mode !== 'replace' && tool === 'select') {
         const boundary = filter === 'edge' || (filter === 'all' && contour.length > 0);
@@ -637,6 +716,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     view.stopFly();
     view.cancelMove();
     storeSelection(new Map());
+    objectIds = new Set();
+    objectMotion = null;
     cancelPress();
     moving = pointer = null;
     hiddenEdges.clear();
@@ -674,6 +755,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   function frameSelection() {
+    const objects = currentObjectState();
+    if (objects) { view.framePoint(objects.target.pivot); return; }
     if (!selection.size) {
       view.frameOrigin();
       return;
@@ -764,6 +847,15 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     camera.subscribe({
       draw: () => draw(targetPane),
       move(target, position) { moving = { target, position }; requestDraw(); },
+      moveObject(motion) {
+        objectMotion = motion.transform.scale > 0 && Number.isFinite(motion.transform.scale) ? motion : null;
+        requestDraw();
+      },
+      endObject(transform) {
+        objectMotion = null;
+        if (!transform || isIdentityTransform(transform) || !applyObjectTransform(transform)) refreshGizmo();
+        requestDraw();
+      },
       endMove(target, position) {
         moving = null;
         const current = targetPosition(target);
@@ -975,6 +1067,11 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
         switchTool('select');
         return;
       }
+      if (tool === 'object') {
+        if (view.transforming) view.cancelMove();
+        else selectObject(null, 'replace');
+        return;
+      }
       if (surfaceEditor.cancelPreview()) return;
       start = null;
       view.cancelMove();
@@ -995,7 +1092,10 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       case '1': switchTool('select', 'vertex'); break;
       case '2': switchTool('select', 'edge'); break;
       case '3': switchTool('select', 'surface'); break;
-      case 'g': switchTool('move'); break;
+      case 'g':
+        if (tool === 'object') { view.cancelMove(); objectEditor.setMode('translate'); refreshGizmo(); }
+        else switchTool('move');
+        break;
       case 'delete': deleteSelection(); break;
       case 'n': inspector.open = !inspector.open; break;
       case 'enter':
