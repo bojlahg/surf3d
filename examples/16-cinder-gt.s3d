@@ -71928,7 +71928,8 @@
   "nextIds": {
     "vertex": 1129,
     "edge": 2324,
-    "surface": 1157
+    "surface": 1157,
+    "group": 6
   },
   "objectNames": {
     "o1": "Body",
@@ -71939,6 +71940,27 @@
     "o809": "Front Left Tire",
     "o889": "Front Left Rim",
     "o969": "Front Right Tire",
-    "o1049": "Front Right Rim"
+    "o1049": "Front Right Rim",
+    "g1": "Cinder GT",
+    "g2": "Rear Left Wheel",
+    "g3": "Rear Right Wheel",
+    "g4": "Front Left Wheel",
+    "g5": "Front Right Wheel"
+  },
+  "objectGroups": ["g1", "g2", "g3", "g4", "g5"],
+  "objectParents": {
+    "o1": "g1",
+    "g2": "g1",
+    "g3": "g1",
+    "g4": "g1",
+    "g5": "g1",
+    "o489": "g2",
+    "o569": "g2",
+    "o649": "g3",
+    "o729": "g3",
+    "o809": "g4",
+    "o889": "g4",
+    "o969": "g5",
+    "o1049": "g5"
   }
 }

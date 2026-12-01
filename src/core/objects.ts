@@ -4,6 +4,7 @@ import { add, cross, scale, sub } from './vector.ts';
 export interface ConstructionObject {
   readonly id: Id;
   readonly name: string;
+  readonly group: boolean;
   readonly vertices: ReadonlySet<Id>;
   readonly edges: ReadonlySet<Id>;
   readonly surfaces: ReadonlySet<Id>;
@@ -21,6 +22,7 @@ export interface ObjectMotion { readonly target: ObjectTarget; readonly transfor
 interface ObjectIndex {
   readonly objects: ReadonlyMap<Id, ConstructionObject>;
   readonly owners: ReadonlyMap<Id, Id>;
+  readonly children: ReadonlyMap<Id | null, readonly Id[]>;
 }
 
 const cache = new WeakMap<ConstructionGraph, ObjectIndex>();
@@ -43,11 +45,15 @@ export function constructionObjects(graph: ConstructionGraph): ObjectIndex {
     if (Number(a.slice(1)) < Number(b.slice(1))) parents.set(b, a);
     else parents.set(a, b);
   }
-  const objects = new Map<Id, { id: Id; name: string; vertices: Set<Id>; edges: Set<Id>; surfaces: Set<Id> }>();
+  const objects = new Map<Id, { id: Id; name: string; group: boolean; vertices: Set<Id>; edges: Set<Id>; surfaces: Set<Id> }>();
+  const addObject = (id: Id, group: boolean) => objects.set(id, {
+    id, group, name: graph.objectNames?.get(id) ?? `${group ? 'Group' : 'Object'} ${id.slice(1)}`,
+    vertices: new Set(), edges: new Set(), surfaces: new Set(),
+  });
   const owners = new Map<Id, Id>();
   for (const vertex of graph.vertices.keys()) {
     const id = `o${root(vertex).slice(1)}`;
-    if (!objects.has(id)) objects.set(id, { id, name: graph.objectNames?.get(id) ?? `Object ${id.slice(1)}`, vertices: new Set(), edges: new Set(), surfaces: new Set() });
+    if (!objects.has(id)) addObject(id, false);
     objects.get(id)!.vertices.add(vertex);
     owners.set(vertex, id);
   }
@@ -61,20 +67,55 @@ export function constructionObjects(graph: ConstructionGraph): ObjectIndex {
     objects.get(id)!.surfaces.add(surface.id);
     owners.set(surface.id, id);
   }
-  const index = { objects, owners };
+  for (const id of graph.objectGroups ?? []) addObject(id, true);
+  const children = new Map<Id | null, Id[]>();
+  for (const id of objects.keys()) {
+    const parent = graph.objectParents?.get(id) ?? null;
+    const siblings = children.get(parent);
+    if (siblings) siblings.push(id);
+    else children.set(parent, [id]);
+  }
+  const index = { objects, owners, children };
   cache.set(graph, index);
   return index;
 }
 
+export function validateObjectParents(graph: ConstructionGraph) {
+  const links = graph.objectParents;
+  if (!links?.size) return;
+  const { objects } = constructionObjects(graph);
+  const visited = new Set<Id>();
+  for (const id of links.keys()) {
+    const path = new Set<Id>();
+    for (let next: Id | undefined = id; next !== undefined && !visited.has(next); next = links.get(next)) {
+      if (!objects.has(next)) throw new Error(`Unknown scene node ${next}.`);
+      if (path.has(next)) throw new Error('Object hierarchy cannot contain a cycle.');
+      path.add(next);
+    }
+    for (const node of path) visited.add(node);
+  }
+}
+
+export function invalidObjectParent(graph: ConstructionGraph, id: Id, parent: Id | null): string | undefined {
+  const { objects } = constructionObjects(graph);
+  if (!objects.has(id) || (parent !== null && !objects.has(parent))) return 'The object no longer exists.';
+  for (let node = parent; node !== null; node = graph.objectParents?.get(node) ?? null) {
+    if (node === id) return 'An object cannot be parented to itself or its descendants.';
+  }
+}
+
 export function objectTarget(graph: ConstructionGraph, ids: ReadonlySet<Id>): ObjectTarget | undefined {
   const vertices = new Set<Id>(), edges = new Set<Id>(), surfaces = new Set<Id>();
-  const index = constructionObjects(graph);
-  for (const id of ids) {
-    const object = index.objects.get(id);
+  const { objects, children } = constructionObjects(graph);
+  const included = new Set(ids);
+  // Set iteration also visits descendants appended during iteration and deduplicates overlapping selections.
+  for (const id of included) {
+    const object = objects.get(id);
     if (!object) throw new Error('The object no longer exists.');
     for (const vertex of object.vertices) vertices.add(vertex);
     for (const edge of object.edges) edges.add(edge);
     for (const surface of object.surfaces) surfaces.add(surface);
+    for (const child of children.get(id) ?? []) included.add(child);
   }
   if (!vertices.size) return;
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];

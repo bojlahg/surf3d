@@ -51,6 +51,8 @@ export interface ConstructionGraph {
   readonly edges: ReadonlyMap<Id, Edge>;
   readonly surfaces: ReadonlyMap<Id, Surface>;
   readonly objectNames?: ReadonlyMap<Id, string>;
+  readonly objectGroups?: ReadonlySet<Id>;
+  readonly objectParents?: ReadonlyMap<Id, Id>;
 }
 
 export interface ObjectTransform {

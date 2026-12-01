@@ -3,7 +3,7 @@ import type { ConstructionGraph, DirectedEdge, Edge, GuideSample, Id, Quad, Refi
 import { surfaceComponents, validateSurfaces } from '../core/surfaces.ts';
 import { nextEntityCounters } from './document.ts';
 import type { EntityCounters } from './document.ts';
-import { constructionObjects } from '../core/objects.ts';
+import { constructionObjects, validateObjectParents } from '../core/objects.ts';
 
 export const projectExtension = 's3d';
 const format = 'Surfer3D';
@@ -51,13 +51,17 @@ function vector(value: unknown, field: string): Vec3 {
   return [x, y, z];
 }
 
-function entityId(value: unknown, kind: 'v' | 'e' | 's' | 'o', field: string): Id {
+function entityId(value: unknown, kind: 'v' | 'e' | 's' | 'o' | 'g', field: string): Id {
   const id = text(value, field);
   const number = id.slice(1);
   if (id[0] !== kind || !/^[1-9][0-9]*$/.test(number) || !Number.isSafeInteger(Number(number))) {
     throw new Error(`${field} must be a ${kind}-prefixed entity ID with a positive safe integer.`);
   }
   return id;
+}
+
+function sceneNodeId(value: unknown, field: string): Id {
+  return entityId(value, typeof value === 'string' && value.startsWith('g') ? 'g' : 'o', field);
 }
 
 function entities<T extends { id: Id }>(value: unknown, field: string, parse: (item: Record<string, unknown>) => T) {
@@ -177,7 +181,15 @@ export function parseProject(source: string): ProjectFile {
   const vertices = entities(raw.vertices, 'Vertices', readVertex);
   const edges = entities(raw.edges, 'Edges', item => readEdge(item, vertices));
   const surfaces = entities(raw.surfaces, 'Surfaces', item => readSurface(item, edges));
-  const graph = { vertices, edges, surfaces };
+  const objectGroups = new Set<Id>();
+  if (raw.objectGroups !== undefined) {
+    for (const value of list(raw.objectGroups, 'Object groups')) {
+      const id = entityId(value, 'g', 'Object group ID');
+      if (objectGroups.has(id)) throw new Error(`Duplicate object group ${id}.`);
+      objectGroups.add(id);
+    }
+  }
+  const graph = { vertices, edges, surfaces, ...(objectGroups.size ? { objectGroups } : {}) };
   applyRefinement(graph, surfaces, raw.componentRefinement);
   validateGraph(graph);
   for (const [id, minimalPartition] of validateSurfaces(graph)) {
@@ -190,18 +202,27 @@ export function parseProject(source: string): ProjectFile {
     vertex: finite(counters.vertex, 'Next vertex ID'),
     edge: finite(counters.edge, 'Next edge ID'),
     surface: finite(counters.surface, 'Next surface ID'),
+    ...(counters.group === undefined ? {} : { group: finite(counters.group, 'Next group ID') }),
   });
   const objectNames = new Map<Id, string>();
   if (raw.objectNames !== undefined) {
     const { objects } = constructionObjects(graph);
     for (const [key, value] of Object.entries(record(raw.objectNames, 'Object names'))) {
-      const id = entityId(key, 'o', 'Object ID');
+      const id = sceneNodeId(key, 'Object ID');
       const name = text(value, `Object name for ${id}`).trim();
       if (!objects.has(id) || name.length > 120) throw new Error(`Invalid object name entry for ${id}.`);
       objectNames.set(id, name);
     }
   }
-  return { projectId, name, units, graph: objectNames.size ? { ...graph, objectNames } : graph, nextIds };
+  const objectParents = new Map<Id, Id>();
+  if (raw.objectParents !== undefined) {
+    for (const [key, value] of Object.entries(record(raw.objectParents, 'Object parents'))) {
+      objectParents.set(sceneNodeId(key, 'Child ID'), sceneNodeId(value, `Parent of ${key}`));
+    }
+  }
+  const scene = { ...graph, ...(objectNames.size ? { objectNames } : {}), ...(objectParents.size ? { objectParents } : {}) };
+  validateObjectParents(scene);
+  return { projectId, name, units, graph: scene, nextIds };
 }
 
 export function serializeProject(project: ProjectFile): string {
@@ -222,6 +243,8 @@ export function serializeProject(project: ProjectFile): string {
     construction: { vertices: [...graph.vertices.values()], edges: [...graph.edges.values()] },
     surfaces, componentRefinement, nextIds,
     ...(graph.objectNames?.size ? { objectNames: Object.fromEntries(graph.objectNames) } : {}),
+    ...(graph.objectGroups?.size ? { objectGroups: [...graph.objectGroups] } : {}),
+    ...(graph.objectParents?.size ? { objectParents: Object.fromEntries(graph.objectParents) } : {}),
   };
   return `${JSON.stringify(value, null, 2)}\n`;
 }

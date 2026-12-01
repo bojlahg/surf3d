@@ -312,6 +312,8 @@ Workplane Sketch is an optional workspace for drawing vertices, segments, and sp
 - Partition the construction graph into connected components through shared vertex IDs. A component contains its vertices, edges, and surfaces. The lowest vertex ID anchors the object's ID. Optional custom names are stored in the S3D `objectNames` map keyed by object ID.
 - Object mode supports single and additive selection from the Outline and viewport. Translate, rotate, or uniformly scale the selection with a gizmo or numeric input. Rotation and scale use the center of the selected vertex bounds. Transform vertices, relative Bézier and surface guide offsets, and bulge consistently.
 - A confirmed transformation validates the resulting graph and surfaces as one undoable edit. Gizmo previews are transient.
+- The Outline displays a hierarchy of construction objects and geometry-free groups. Drag a node onto a parent or the scene root. Reject cycles and retain world geometry when changing parents. Selecting a parent includes all descendant geometry in its gizmo and numeric transforms, with overlapping selections applied once. Ungrouping promotes children to the removed group's parent.
+- Rename a node in place in the Outline. Scene hierarchy edits support Undo and Redo. Optional S3D fields `objectGroups`, `objectParents`, and `nextIds.group` store group IDs, child-to-parent links, and the next group counter. Read projects without these fields as a flat hierarchy.
 
 ## 6. Creating a surface from a closed contour
 

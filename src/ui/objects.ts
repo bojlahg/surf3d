@@ -4,13 +4,10 @@ import type { ConstructionGraph, Id, ObjectTransform, ObjectTransformMode, Unit 
 function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 
 export function createObjectEditor(
-  select: (id: Id, event: MouseEvent) => void,
   rename: (name: string) => void,
   apply: (transform: ObjectTransform) => boolean,
   modeChanged: () => void,
 ) {
-  const list = get<HTMLUListElement>('object-list');
-  const count = get<HTMLOutputElement>('object-count');
   const section = get('object-section');
   const title = get('object-title');
   const nameForm = get<HTMLFormElement>('object-name-form');
@@ -22,7 +19,6 @@ export function createObjectEditor(
   const scaleRow = get('object-scale-row');
   const [x, y, z] = [...vector.querySelectorAll('input')];
   const factor = scaleRow.querySelector('input')!;
-  const rows = new Map<Id, HTMLButtonElement>();
   let revision: ConstructionGraph | undefined;
   let selection: ReadonlySet<Id> | undefined;
   let unit: Unit = 'm';
@@ -42,10 +38,6 @@ export function createObjectEditor(
     factor.value = '1';
   }
   modeSelect.addEventListener('change', () => { resetValues(); updateFields(); modeChanged(); });
-  list.addEventListener('click', event => {
-    const id = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-object]')?.dataset.object;
-    if (id) select(id, event as MouseEvent);
-  });
   nameForm.addEventListener('submit', event => { event.preventDefault(); rename(name.value); });
   transformForm.addEventListener('submit', event => {
     event.preventDefault();
@@ -62,35 +54,18 @@ export function createObjectEditor(
       resetValues();
       updateFields();
     },
-    refresh(graph: ConstructionGraph, selected: ReadonlySet<Id>, objectMode: boolean, displayUnit: Unit, scale: number) {
+    refresh(graph: ConstructionGraph, selected: ReadonlySet<Id>, canTransform: boolean, displayUnit: Unit, scale: number) {
       const { objects } = constructionObjects(graph);
-      if (revision !== graph) {
-        rows.clear();
-        list.replaceChildren(...[...objects.values()].map(object => {
-          const item = document.createElement('li');
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.dataset.object = object.id;
-          button.append(object.name);
-          const detail = document.createElement('span');
-          detail.textContent = object.surfaces.size ? `${object.surfaces.size} surfaces` : `${object.vertices.size} vertices`;
-          button.append(detail);
-          item.append(button);
-          rows.set(object.id, button);
-          return item;
-        }));
-        count.value = String(objects.size);
-      }
       if (revision !== graph || selection !== selected) {
-        for (const [id, button] of rows) button.setAttribute('aria-pressed', String(selected.has(id)));
         title.textContent = selected.size === 1 ? objects.get(selected.values().next().value!)!.name : `${selected.size} objects selected`;
         if (selected.size === 1) name.value = title.textContent;
         if (selection !== selected) resetValues();
         selection = selected;
         revision = graph;
       }
-      section.hidden = !objectMode || !selected.size;
+      section.hidden = !selected.size;
       nameForm.hidden = selected.size !== 1;
+      transformForm.hidden = !canTransform;
       if (unit !== displayUnit && mode() === 'translate') {
         for (const field of [x, y, z]) if (Number.isFinite(field.valueAsNumber)) field.value = String(field.valueAsNumber / unitScale * scale);
       }

@@ -98,8 +98,15 @@
       <details class="panel outline" id="outline" open>
         <summary>Outline</summary>
         <div class="panel-body">
-          <h2>Objects <output id="object-count">0</output></h2>
-          <ul id="object-list" class="entity-list"></ul>
+          <section id="object-tree" aria-label="Scene hierarchy">
+            <h2>Objects <output id="object-count">0</output></h2>
+            <div class="object-actions">
+              <button type="button" id="add-object-group">New Group</button>
+              <button type="button" id="dissolve-object-group" hidden>Ungroup</button>
+            </div>
+            <div class="scene-root" data-scene-root title="Drop here to move an object to the scene root">Scene Root</div>
+            <ul id="object-list" class="entity-list object-list" aria-label="Scene root objects"></ul>
+          </section>
           <div id="outline-geometry">
           <h2>Vertices <output id="vertex-count">0</output></h2>
           <ul id="vertex-list" class="entity-list"></ul>

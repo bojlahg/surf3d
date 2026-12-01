@@ -24,6 +24,7 @@ import { createProjectActions } from './project.ts';
 import { setupSidePanels } from './panels.ts';
 import { createPrimitiveEditor } from './primitives.ts';
 import { createObjectEditor } from './objects.ts';
+import { createObjectTree } from './object-tree.ts';
 
 type Tool = 'select' | 'object' | 'vertex' | 'line' | 'bezier' | 'primitive' | 'move' | 'connect';
 type SelectionMode = 'replace' | 'add' | 'subtract';
@@ -119,7 +120,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   let selected: EntityRef | null = null;
   let objectIds: ReadonlySet<Id> = new Set();
   let objectMotion: ObjectMotion | null = null;
-  let objectState: { graph: ConstructionGraph; ids: typeof objectIds; target: ObjectTarget; paint: typeof selection } | undefined;
+  let objectState: { graph: ConstructionGraph; ids: typeof objectIds; target: ObjectTarget | undefined; paint: typeof selection } | undefined;
   let contour: Id[] = [];
   let start: Endpoint | null = null;
   let moving: { target: MoveTarget; position: Vec3 } | null = null;
@@ -149,7 +150,19 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const depth = () => pane === sketch ? view.offset : 0;
   const primitivePlane = () => drawingPlane() ?? view.plane;
   const surfaceEditor = createSurfaceEditor(model, apply, requestDraw, refreshGizmo, () => ({ name: unit, scale: unitScale[unit] }), hiddenSurfaces);
-  const objectEditor = createObjectEditor((id, event) => selectObject(id, selectionMode(event)), renameObject, applyObjectTransform, () => {
+  const objectTree = createObjectTree({
+    select: (id, event) => selectObject(id, selectionMode(event)),
+    rename: renameObject,
+    reparent: (id, parent) => apply({ type: 'reparent-object', id, parent }, 'Object parent changed.'),
+    createGroup() {
+      const id = `g${model.nextIds.group ?? 1}`;
+      if (!apply({ type: 'create-object-group' }, 'Object group created.')) return;
+      selectObject(id, 'replace');
+      objectTree.renameInline(id);
+    },
+    dissolveGroup: id => apply({ type: 'dissolve-object-group', id }, 'Object group dissolved.'),
+  });
+  const objectEditor = createObjectEditor(name => { if (objectIds.size === 1) renameObject(objectIds.values().next().value!, name); }, applyObjectTransform, () => {
     view.cancelMove();
     refreshGizmo();
   });
@@ -220,14 +233,16 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     validSelection();
     const graph = model.graph;
     const objectMode = tool === 'object';
-    objectEditor.refresh(graph, objectIds, objectMode, unit, unitScale[unit]);
+    objectTree.refresh(graph, objectIds);
+    objectEditor.refresh(graph, objectIds, Boolean(currentObjectState()?.target), unit, unitScale[unit]);
     get('outline-geometry').hidden = objectMode;
+    get('empty-scene').hidden = graph.vertices.size > 0 || Boolean(graph.objectGroups?.size);
     const vertex = selected?.kind === 'vertex' ? graph.vertices.get(selected.id) : undefined;
     const edge = selected?.kind === 'edge' ? graph.edges.get(selected.id) : undefined;
-    if (outlineState?.graph !== graph || outlineState.unit !== unit) {
+    if (outlineState?.graph.vertices !== graph.vertices || outlineState.graph.edges !== graph.edges ||
+        outlineState.graph.surfaces !== graph.surfaces || outlineState.unit !== unit) {
       get<HTMLOutputElement>('vertex-count').value = String(graph.vertices.size);
       get<HTMLOutputElement>('edge-count').value = String(graph.edges.size);
-      get('empty-scene').hidden = graph.vertices.size > 0;
       const openEdges = [...surfaceAdjacency(graph).values()].filter(surfaces => surfaces.length === 1).length;
       const meshStatus = get('mesh-status');
       meshStatus.hidden = graph.surfaces.size === 0;
@@ -327,10 +342,12 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     if (tool !== 'object' || !objectIds.size) return;
     const graph = model.graph;
     if (objectState?.graph !== graph || objectState.ids !== objectIds) {
-      const target = objectTarget(graph, objectIds)!;
+      const target = objectTarget(graph, objectIds);
       const paint = new Map<Id, EntityRef>();
-      for (const [kind, ids] of [['vertex', target.vertices], ['edge', target.edges], ['surface', target.surfaces]] as const) {
-        for (const id of ids) paint.set(id, { id, kind });
+      if (target) {
+        for (const [kind, ids] of [['vertex', target.vertices], ['edge', target.edges], ['surface', target.surfaces]] as const) {
+          for (const id of ids) paint.set(id, { id, kind });
+        }
       }
       objectState = { graph, ids: objectIds, target, paint };
     }
@@ -351,10 +368,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       next.size ? `${next.size} objects selected.` : defaultStatus.object);
   }
 
-  function renameObject(name: string) {
-    if (objectIds.size !== 1) return;
-    const id = objectIds.values().next().value!;
-    if (name.trim() !== constructionObjects(model.graph).objects.get(id)?.name) apply({ type: 'rename-object', id, name }, 'Object renamed.');
+  function renameObject(id: Id, name: string): boolean {
+    if (name.trim() === constructionObjects(model.graph).objects.get(id)?.name) return true;
+    return apply({ type: 'rename-object', id, name }, 'Object renamed.');
   }
 
   function applyObjectTransform(transform: ObjectTransform) {
@@ -388,7 +404,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
         const entities: EntityRef[] = edges.length <= 6 ? edges.map(id => ({ kind: 'edge', id })) :
           [...model.graph.vertices.keys()].filter(id => !before.vertices.has(id)).map(id => ({ kind: 'vertex', id }));
         storeSelection(new Map(entities.map(entity => [entity.id, entity])));
-      } else if (command.type !== 'translate-vertices' && command.type !== 'transform-objects' && command.type !== 'rename-object') {
+      } else if (command.type !== 'translate-vertices' && command.type !== 'transform-objects' && command.type !== 'rename-object' &&
+          command.type !== 'reparent-object' && command.type !== 'create-object-group' && command.type !== 'dissolve-object-group') {
         storeSelection(new Map(next ? [[next.id, next]] : []));
       }
     } catch (error) {
@@ -718,6 +735,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     storeSelection(new Map());
     objectIds = new Set();
     objectMotion = null;
+    objectTree.reset();
     cancelPress();
     moving = pointer = null;
     hiddenEdges.clear();
@@ -756,7 +774,10 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   function frameSelection() {
     const objects = currentObjectState();
-    if (objects) { view.framePoint(objects.target.pivot); return; }
+    if (objects) {
+      if (objects.target) view.framePoint(objects.target.pivot);
+      return;
+    }
     if (!selection.size) {
       view.frameOrigin();
       return;
@@ -1089,6 +1110,12 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       return;
     }
     switch (key) {
+      case 'f2':
+        if (objectIds.size === 1) {
+          event.preventDefault();
+          objectTree.renameInline(objectIds.values().next().value!);
+        }
+        break;
       case '1': switchTool('select', 'vertex'); break;
       case '2': switchTool('select', 'edge'); break;
       case '3': switchTool('select', 'surface'); break;

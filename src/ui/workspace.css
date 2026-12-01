@@ -129,6 +129,19 @@ button:disabled { opacity: 0.48; }
   white-space: nowrap;
 }
 .entity-list button span { color: var(--muted); font: 0.73rem ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
+.object-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.45rem; }
+.object-actions button { padding: 0.2rem 0.4rem; }
+.scene-root { padding: 0.25rem 0.4rem; color: var(--muted); border-bottom: 1px solid var(--border); }
+.object-list { padding: 0; list-style: none; }
+.object-list .object-list { margin-left: 0.65rem; border-left: 1px solid var(--border); }
+.object-row { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr); align-items: center; border-radius: 4px; }
+.object-row button[data-object-toggle] { justify-content: center; padding-inline: 0; color: var(--muted); }
+.object-row button[data-object] { justify-content: flex-start; padding-inline: 0.25rem; cursor: grab; }
+.object-row button[data-group]::before { content: ''; flex: 0 0 0.63rem; height: 0.43rem; border: 1px solid #8fa8b8; border-radius: 2px; border-top-width: 2px; }
+.object-row button .object-label { color: inherit; font: inherit; }
+.object-row button[hidden] { display: none; }
+.object-rename { min-width: 0; width: 100%; padding: 0.2rem 0.25rem; border: 1px solid #528f84; border-radius: 4px; font: inherit; color: inherit; background: #252f3a; }
+.object-drop-target { background: #26423f; outline: 1px solid #69aa9e; outline-offset: -1px; }
 
 .viewport {
   position: relative;

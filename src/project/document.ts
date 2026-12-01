@@ -5,7 +5,7 @@ import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT
 import { add } from '../core/vector.ts';
 import { primitiveContour } from '../core/primitives.ts';
 import type { PrimitivePlacement } from '../core/primitives.ts';
-import { constructionObjects, objectTarget, objectTransformFunctions, validateObjectTransform } from '../core/objects.ts';
+import { constructionObjects, invalidObjectParent, objectTarget, objectTransformFunctions, validateObjectParents, validateObjectTransform } from '../core/objects.ts';
 
 type SurfaceSettings = {
   shape: SurfaceShape;
@@ -15,7 +15,7 @@ type SurfaceSettings = {
   refinement?: Refinement;
 };
 
-export interface EntityCounters { vertex: number; edge: number; surface: number }
+export interface EntityCounters { vertex: number; edge: number; surface: number; group?: number }
 
 export function emptyGraph(): ConstructionGraph {
   return { vertices: new Map(), edges: new Map(), surfaces: new Map() };
@@ -33,6 +33,7 @@ export function nextEntityCounters(graph: ConstructionGraph, saved?: EntityCount
     vertex: next(graph.vertices.keys(), saved?.vertex),
     edge: next(graph.edges.keys(), saved?.edge),
     surface: next(graph.surfaces.keys(), saved?.surface),
+    ...(graph.objectGroups?.size || saved?.group !== undefined ? { group: next(graph.objectGroups ?? [], saved?.group) } : {}),
   };
 }
 
@@ -42,6 +43,9 @@ export type Command =
   | { type: 'translate-vertices'; ids: readonly Id[]; delta: Vec3 }
   | { type: 'transform-objects'; ids: readonly Id[]; transform: ObjectTransform }
   | { type: 'rename-object'; id: Id; name: string }
+  | { type: 'create-object-group' }
+  | { type: 'dissolve-object-group'; id: Id }
+  | { type: 'reparent-object'; id: Id; parent: Id | null }
   | { type: 'add-edge'; start: Endpoint; end: Endpoint; controls?: readonly [Vec3, Vec3] }
   | ({ type: 'add-primitive' } & PrimitivePlacement)
   | { type: 'edit-bezier-handle'; id: Id; handle: Handle; position: Vec3 }
@@ -60,12 +64,15 @@ interface DraftGraph {
   edges: Map<Id, Edge>;
   surfaces: Map<Id, Surface>;
   objectNames: Map<Id, string>;
+  objectGroups: Set<Id>;
+  objectParents: Map<Id, Id>;
   nextVertex: number;
   nextEdge: number;
   nextSurface: number;
+  nextGroup: number;
 }
 
-function allocateId(draft: DraftGraph, counter: 'nextVertex' | 'nextEdge' | 'nextSurface', prefix: 'v' | 'e' | 's'): Id {
+function allocateId(draft: DraftGraph, counter: 'nextVertex' | 'nextEdge' | 'nextSurface' | 'nextGroup', prefix: 'v' | 'e' | 's' | 'g'): Id {
   if (draft[counter] >= Number.MAX_SAFE_INTEGER) throw new Error('This project has exhausted its entity IDs.');
   return `${prefix}${draft[counter]++}`;
 }
@@ -181,6 +188,28 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
       draft.objectNames.set(command.id, name);
       return null;
     }
+    case 'create-object-group':
+      draft.objectGroups.add(allocateId(draft, 'nextGroup', 'g'));
+      return null;
+    case 'dissolve-object-group': {
+      if (!draft.objectGroups.delete(command.id)) throw new Error('Select an object group to ungroup it.');
+      const parent = draft.objectParents.get(command.id);
+      for (const [child, current] of draft.objectParents) {
+        if (current !== command.id) continue;
+        if (parent !== undefined) draft.objectParents.set(child, parent);
+        else draft.objectParents.delete(child);
+      }
+      draft.objectParents.delete(command.id);
+      draft.objectNames.delete(command.id);
+      return null;
+    }
+    case 'reparent-object': {
+      const error = invalidObjectParent(draft, command.id, command.parent);
+      if (error) throw new Error(error);
+      if (command.parent === null) draft.objectParents.delete(command.id);
+      else draft.objectParents.set(command.id, command.parent);
+      return null;
+    }
     case 'add-edge': {
       const startVertexId = resolveEndpoint(draft, command.start);
       const endVertexId = resolveEndpoint(draft, command.end);
@@ -280,6 +309,7 @@ export function createDocument() {
   let nextVertex = 1;
   let nextEdge = 1;
   let nextSurface = 1;
+  let nextGroup = 1;
   const past: ConstructionGraph[] = [];
   const future: ConstructionGraph[] = [];
   const meshCache = new WeakMap<ConstructionGraph, ReadonlyMap<Id, SurfaceMesh>>();
@@ -294,47 +324,68 @@ export function createDocument() {
   }
 
   function makeDraft(): DraftGraph {
-    return { vertices: new Map(graph.vertices), edges: new Map(graph.edges), surfaces: new Map(graph.surfaces), objectNames: new Map(graph.objectNames), nextVertex, nextEdge, nextSurface };
+    return {
+      vertices: new Map(graph.vertices), edges: new Map(graph.edges), surfaces: new Map(graph.surfaces),
+      objectNames: new Map(graph.objectNames), objectGroups: new Set(graph.objectGroups), objectParents: new Map(graph.objectParents),
+      nextVertex, nextEdge, nextSurface, nextGroup,
+    };
   }
 
   function prepare(command: Command) {
     const draft = makeDraft();
     const selection = edit(draft, command);
-    if (command.type !== 'rename-object') validateGraph(draft);
-    const meshes = command.type === 'rename-object' ? surfaceMeshes() : generateSurfaceMeshes(draft);
-    for (const [id, minimalPartition] of surfacePartitions(draft, meshes)) {
-      draft.surfaces.set(id, { ...draft.surfaces.get(id)!, minimalPartition });
+    const sceneOnly = command.type === 'rename-object' || command.type === 'create-object-group' ||
+      command.type === 'dissolve-object-group' || command.type === 'reparent-object';
+    if (!sceneOnly) validateGraph(draft);
+    const meshes = sceneOnly ? surfaceMeshes() : generateSurfaceMeshes(draft);
+    if (!sceneOnly) {
+      for (const [id, minimalPartition] of surfacePartitions(draft, meshes)) {
+        draft.surfaces.set(id, { ...draft.surfaces.get(id)!, minimalPartition });
+      }
+      if (draft.objectNames.size || draft.objectParents.size) {
+        const { objects } = constructionObjects(draft);
+        for (const id of draft.objectNames.keys()) if (!objects.has(id)) draft.objectNames.delete(id);
+        // Geometry edits can remove an object's anchor. Surviving children then become roots.
+        for (const [id, parent] of draft.objectParents) {
+          if (!objects.has(id) || !objects.has(parent)) draft.objectParents.delete(id);
+        }
+      }
     }
-    if (draft.objectNames.size) {
-      const { objects } = constructionObjects(draft);
-      for (const id of draft.objectNames.keys()) if (!objects.has(id)) draft.objectNames.delete(id);
-    }
-    const snapshot = { vertices: draft.vertices, edges: draft.edges, surfaces: draft.surfaces,
-      ...(draft.objectNames.size ? { objectNames: draft.objectNames } : {}) };
+    const geometry = sceneOnly ? graph : draft;
+    const snapshot = { vertices: geometry.vertices, edges: geometry.edges, surfaces: geometry.surfaces,
+      ...(draft.objectNames.size ? { objectNames: draft.objectNames } : {}),
+      ...(draft.objectGroups.size ? { objectGroups: draft.objectGroups } : {}),
+      ...(draft.objectParents.size ? { objectParents: draft.objectParents } : {}) };
     meshCache.set(snapshot, meshes);
     return { draft, selection, snapshot };
   }
 
   return {
     get graph() { return graph; },
-    get nextIds(): EntityCounters { return { vertex: nextVertex, edge: nextEdge, surface: nextSurface }; },
+    get nextIds(): EntityCounters {
+      return { vertex: nextVertex, edge: nextEdge, surface: nextSurface, ...(nextGroup > 1 ? { group: nextGroup } : {}) };
+    },
     get canUndo() { return past.length > 0; },
     get canRedo() { return future.length > 0; },
     surfaceMeshes,
     replace(source: ConstructionGraph, counters?: EntityCounters) {
       const next = nextEntityCounters(source, counters);
       validateGraph(source);
+      validateObjectParents(source);
       const surfaces = new Map(source.surfaces);
       const meshes = generateSurfaceMeshes(source);
       for (const [id, minimalPartition] of surfacePartitions(source, meshes)) {
         surfaces.set(id, { ...surfaces.get(id)!, minimalPartition });
       }
       graph = { vertices: new Map(source.vertices), edges: new Map(source.edges), surfaces,
-        ...(source.objectNames?.size ? { objectNames: new Map(source.objectNames) } : {}) };
+        ...(source.objectNames?.size ? { objectNames: new Map(source.objectNames) } : {}),
+        ...(source.objectGroups?.size ? { objectGroups: new Set(source.objectGroups) } : {}),
+        ...(source.objectParents?.size ? { objectParents: new Map(source.objectParents) } : {}) };
       meshCache.set(graph, meshes);
       nextVertex = next.vertex;
       nextEdge = next.edge;
       nextSurface = next.surface;
+      nextGroup = next.group ?? 1;
       past.length = 0;
       future.length = 0;
     },
@@ -371,6 +422,7 @@ export function createDocument() {
       nextVertex = draft.nextVertex;
       nextEdge = draft.nextEdge;
       nextSurface = draft.nextSurface;
+      nextGroup = draft.nextGroup;
       return selection;
     },
     undo() {

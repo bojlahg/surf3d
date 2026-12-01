@@ -44,7 +44,9 @@ To verify the checkpoint, build a box with dimensions `2 × 1 × 0.5 m` from eig
 
 Use **Objects** to select a connected part in the viewport or in the Outline. `Shift` adds to the selection and `Ctrl` removes from it. For example, select a tire and its rim together to move the full wheel. Pick **Move**, **Rotate**, or **Uniform scale** in the Inspector. Use the gizmo or enter a world offset, rotation in degrees, or positive scale factor. Rotation and scale use the center of the selected construction bounds. Each transform is one Undo step.
 
-Rename a single object in the Inspector. Custom names are saved in `.s3d`. The objects follow the construction connections, so parts that share a vertex form one object. Switch to **Select** to edit individual vertices, edges, or surfaces.
+The Outline shows the scene hierarchy. Use **New Group** to create a parent with no geometry. Drag an object or group onto another row to make it a child, or onto **Scene Root** to return it to the top level. Reparenting preserves the geometry's world position. Transforming a parent transforms its descendants together. To remove a group and keep its children, select it and choose **Ungroup**.
+
+Double-click a row or press `F2` with one object selected to rename it in place. Press `Enter` to save or `Esc` to cancel. The hierarchy and names are saved in `.s3d`. Parts that share a construction vertex form one object. Switch to **Select** to edit individual vertices, edges, or surfaces.
 
 ## Surfaces
 

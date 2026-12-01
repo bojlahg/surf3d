@@ -31,7 +31,7 @@ Choose **Open** in Surfer3D and select a `.s3d` file. Click a viewport name to m
 
 | Project | What to look for |
 | --- | --- |
-| [Cinder GT](16-cinder-gt.s3d) | An original 4.48 m concept body with four cutout wheel arches, recessed side intakes, and four five-spoke wheels. In Objects, select the named body, tires, and rims independently or Shift-select a tire and its rim. The body shell is open underneath. |
+| [Cinder GT](16-cinder-gt.s3d) | An original 4.48 m concept body with four cutout wheel arches, recessed side intakes, and four five-spoke wheels. Select the car, a wheel group, or an individual body, tire, or rim node in the Outline. The body shell is open underneath. |
 | [Vortex Brake Rotor](17-vortex-brake-rotor.s3d) | A single closed 348 mm rotor with a stepped hat, mounting openings, and slotted friction faces. Zoom in and orbit low in Perspective to see the swept channels between the two friction plates. |
 | [Delta Control Arm](18-delta-control-arm.s3d) | A single closed suspension link with three bored bosses, three curved ribs, and a central opening. Zoom in and use Overlay to trace how the ribs share seams with the boss walls. |
 
