@@ -39,6 +39,7 @@ export interface UvPackingSettings {
   readonly padding: number;
   readonly rotate: boolean;
 }
+export type UvIslandEdit = ReadonlyMap<Id, readonly Vec2[]>;
 export interface UvSettings {
   readonly layout?: 'relaxed' | 'patches' | 'joined';
   readonly sharpAngle?: number;
@@ -46,6 +47,7 @@ export interface UvSettings {
   readonly axis: 'x' | 'y' | 'z';
   readonly seams: ReadonlySet<Id>;
   readonly packing?: UvPackingSettings;
+  readonly edits?: readonly UvIslandEdit[];
 }
 
 export interface Surface {

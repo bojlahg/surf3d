@@ -141,6 +141,15 @@
           <button type="button" id="uv-fit" disabled title="Fit atlas (Home)">Fit</button>
           <button type="button" id="uv-checker" aria-pressed="false" disabled>3D Checker</button>
           <output id="uv-island-count" aria-live="polite"></output>
+          <div class="uv-edit-tools" role="group" aria-label="UV editing tools">
+            <button type="button" data-uv-tool="select" aria-pressed="true" title="Select (Q)">Select</button>
+            <button type="button" data-uv-tool="move" aria-pressed="false" title="Move islands (G)">Move</button>
+            <button type="button" data-uv-tool="rotate" aria-pressed="false" title="Rotate islands around their center (R)">Rotate</button>
+            <button type="button" data-uv-tool="scale" aria-pressed="false" title="Scale islands around their center (S)">Scale</button>
+            <button type="button" data-uv-tool="ffd" aria-pressed="false" title="Deform islands with a 3×3 lattice (F)">FFD</button>
+            <button type="button" id="uv-ffd-apply" hidden>Apply FFD</button>
+            <button type="button" id="uv-ffd-cancel" hidden>Cancel</button>
+          </div>
           <p id="uv-pack-error" role="status" hidden></p>
         </header>
         <div class="uv-stage">

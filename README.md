@@ -86,7 +86,11 @@ In the Inspector, **Mesh diagnostics → Check solid** reports issues by object.
 
 Open **UV Editor** in the toolbar and choose **Generate UV** to create a packed atlas beside the 3D workspace. Saved layouts appear automatically when the editor is open. Scroll to zoom, drag to pan, and use **Fit** to frame the atlas. Click an island to select its patches in 3D. `Shift` adds to the selection and `Ctrl` removes from it. Use **3D Checker** to toggle the texture on the model.
 
+Use **Move** (`G`), **Rotate** (`R`), and **Scale** (`S`) to drag the selected islands. Rotation and uniform scaling use the selection center. **FFD** (`F`) uses a 3 × 3 control lattice. Drag several controls, then choose **Apply FFD** or press `Enter` to commit one edit. Use `Esc` or **Cancel** to discard the preview. `Q` returns to **Select**. Each editing tool operates on complete islands, including when you select a single patch of a joined island.
+
 Use **Pack** to rearrange the generated islands. In **UV layout → Packing**, set the square atlas size, minimum padding in pixels, and whether to rotate islands by 90°. Packing uses island bounds and keeps one scale for the entire atlas. The atlas displays the share of space occupied by the island bounds. Packing is an undoable edit and saves its settings in `.s3d`.
+
+UV edits are undoable and save with the project. **Pack** preserves manually deformed island shapes. **Generate UV** rebuilds the atlas from the surface geometry. Changes to construction topology may invalidate an island's manual coordinates. **Check UV** reports overlaps and coordinates outside the atlas after editing.
 
 The default **Relaxed · Sharp seams** mode joins smoothly connected patches and cuts where the generated mesh normals differ by more than the **Sharp seam angle**, which starts at 45°. It relaxes the islands to reduce angular distortion. Mark a construction edge with **Cut at selected edge** to force a seam. **One per patch** and **Join by projection** remain available for manual workflows. **Check UV** previews the current settings and flags overlapping, degenerate, and out-of-bounds UVs. **Generate UV** saves those settings in `.s3d` and includes UVs in GLB and OBJ exports.
 

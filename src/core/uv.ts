@@ -6,6 +6,7 @@ import { cross, dot, magnitude, sub } from './vector.ts';
 import { packUvBounds } from './uv-packing.ts';
 import { defaultSharpAngle, relaxedUvCharts } from './uv-charts.ts';
 import { orientUv, uvBounds, visitUvOverlaps } from './uv-overlap.ts';
+import { applyUvEdits } from './uv-edit.ts';
 
 export const defaultUv: UvSettings = { layout: 'relaxed', sharpAngle: defaultSharpAngle, projection: 'planar', axis: 'y', seams: new Set() };
 const axisIndex = { x: 0, y: 1, z: 2 } as const;
@@ -118,7 +119,17 @@ function projectedCharts(graph: ConstructionGraph, meshes: ReadonlyMap<Id, Surfa
   return { projected: new Map([...projection].map(([id, item]) => [id, item.coordinates])), charts };
 }
 
-export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh> = generateSurfaceMeshes(graph), settings = graph.uv ?? defaultUv) {
+export interface UvAtlas {
+  uv: ReadonlyMap<Id, readonly Vec2[]>;
+  islands: number;
+  charts: readonly (readonly Id[])[];
+  coverage: number;
+  packingError?: string;
+  fallbackPatches: readonly Id[];
+  staleEdits?: number;
+}
+
+function generateUvAtlas(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>, settings: UvSettings): UvAtlas {
   const relaxed = settings.layout === 'relaxed' ? relaxedUvCharts(graph, meshes, settings.seams, settings.sharpAngle ?? defaultSharpAngle) : undefined;
   const { projected, charts: groups } = relaxed ?? projectedCharts(graph, meshes, settings);
   const fallbackPatches = relaxed?.fallback ?? [];
@@ -171,8 +182,23 @@ function shelfLayout(sizes: readonly Vec2[], extent: number) {
   return { placements, scale: 1, side };
 }
 
-export type UvAtlas = ReturnType<typeof unwrapUv>;
 const atlasCache = new WeakMap<ConstructionGraph, { meshes: ReadonlyMap<Id, SurfaceMesh>; atlas: UvAtlas }>();
+const baseAtlasCache = new WeakMap<ReadonlyMap<Id, SurfaceMesh>, { graph: ConstructionGraph; settings: UvSettings; atlas: UvAtlas }>();
+
+export function sameUvGeneration(a: UvSettings, b: UvSettings) {
+  return (a.layout ?? 'patches') === (b.layout ?? 'patches') && a.projection === b.projection && a.axis === b.axis &&
+    (a.layout !== 'relaxed' || (a.sharpAngle ?? defaultSharpAngle) === (b.sharpAngle ?? defaultSharpAngle)) &&
+    a.seams.size === b.seams.size && [...a.seams].every(id => b.seams.has(id)) &&
+    a.packing?.resolution === b.packing?.resolution && a.packing?.padding === b.packing?.padding && a.packing?.rotate === b.packing?.rotate;
+}
+
+export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh> = generateSurfaceMeshes(graph), settings = graph.uv ?? defaultUv) {
+  const cache = baseAtlasCache.get(meshes);
+  const sameGeometry = cache?.graph.vertices === graph.vertices && cache.graph.edges === graph.edges && cache.graph.surfaces === graph.surfaces;
+  const base = sameGeometry && sameUvGeneration(cache.settings, settings) ? cache.atlas : generateUvAtlas(graph, meshes, settings);
+  if (base !== cache?.atlas) baseAtlasCache.set(meshes, { graph, settings, atlas: base });
+  return applyUvEdits(base, settings.edits ?? []);
+}
 
 export function documentUvAtlas(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>): UvAtlas {
   const cached = atlasCache.get(graph);
@@ -182,7 +208,7 @@ export function documentUvAtlas(graph: ConstructionGraph, meshes: ReadonlyMap<Id
   return atlas;
 }
 
-export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: Pick<UvAtlas, 'uv' | 'islands'> & Partial<Pick<UvAtlas, 'coverage' | 'packingError' | 'fallbackPatches'>>) {
+export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: Pick<UvAtlas, 'uv' | 'islands'> & Partial<Pick<UvAtlas, 'coverage' | 'packingError' | 'fallbackPatches' | 'staleEdits'>>) {
   const degenerate = new Set<Id>(), outside = new Set<Id>(), overlapped = new Set<Id>();
   let maxStretch = 1;
   let overlapPairs = 0;
@@ -205,6 +231,6 @@ export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: Pick<UvAt
     }
   }
   visitUvOverlaps(triangles, (a, b) => { overlapPairs++; overlapped.add(a.id); overlapped.add(b.id); });
-  return { islands: atlas.islands, coverage: atlas.coverage, packingError: atlas.packingError, fallbackPatches: atlas.fallbackPatches,
+  return { islands: atlas.islands, coverage: atlas.coverage, packingError: atlas.packingError, fallbackPatches: atlas.fallbackPatches, staleEdits: atlas.staleEdits,
     degenerate: [...degenerate], outside: [...outside], overlapped: [...overlapped], overlapPairs, maxStretch };
 }

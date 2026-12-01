@@ -2,11 +2,12 @@ import { inspectSolids } from '../core/check-mesh.ts';
 import type { ConstructionGraph, EntityRef, Id, UvSettings } from '../core/model.ts';
 import { constructionObjects } from '../core/objects.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
-import { defaultUv, documentUvAtlas, inspectUv, unwrapUv } from '../core/uv.ts';
+import { defaultUv, documentUvAtlas, inspectUv, sameUvGeneration, unwrapUv } from '../core/uv.ts';
 import type { UvAtlas } from '../core/uv.ts';
 import { createUvViewport } from './uv-viewport.ts';
 import { defaultUvPacking } from '../core/uv-packing.ts';
 import { defaultSharpAngle } from '../core/uv-charts.ts';
+import { mergeUvEdits, packEditedUv } from '../core/uv-edit.ts';
 
 function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 
@@ -26,7 +27,10 @@ export function createMeshTools(
   const pack = get<HTMLButtonElement>('pack-uv'), packForm = get<HTMLFormElement>('uv-pack-form'), packError = get('uv-pack-error');
   const resolution = get<HTMLInputElement>('uv-pack-resolution'), padding = get<HTMLInputElement>('uv-pack-padding'), rotate = get<HTMLInputElement>('uv-pack-rotate');
   const checker = get<HTMLButtonElement>('uv-checker'), display = get<HTMLSelectElement>('display-mode');
-  const viewport = createUvViewport(selectIsland);
+  const viewport = createUvViewport(selectIsland, updates => {
+    if (!graph.uv) return false;
+    return saveUv({ ...graph.uv, edits: mergeUvEdits(graph.uv.edits ?? [], updates) });
+  });
   let previousDisplay = display.value;
   let preview: UvAtlas | undefined;
   let graph: ConstructionGraph;
@@ -63,11 +67,7 @@ export function createMeshTools(
   }
 
   function sameSettings(settings: UvSettings) {
-    const saved = graph.uv;
-    return !!saved && (saved.layout ?? 'patches') === settings.layout && saved.projection === settings.projection &&
-      saved.axis === settings.axis && saved.seams.size === settings.seams.size && [...settings.seams].every(id => saved.seams.has(id)) &&
-      (settings.layout !== 'relaxed' || (saved.sharpAngle ?? defaultSharpAngle) === settings.sharpAngle) &&
-      saved.packing?.resolution === settings.packing?.resolution && saved.packing?.padding === settings.packing?.padding && saved.packing?.rotate === settings.packing?.rotate;
+    return !!graph.uv && sameUvGeneration(graph.uv, settings);
   }
 
   function showAtlas() {
@@ -75,8 +75,9 @@ export function createMeshTools(
     const source = meshes();
     viewport.emptyMessage(graph.surfaces.size ? 'Generate UVs to view the atlas.' : 'Create a surface to generate UVs.');
     const atlas = source.size ? preview ?? (graph.uv ? documentUvAtlas(graph, source) : undefined) : undefined;
-    packError.hidden = !atlas?.packingError;
-    packError.textContent = atlas?.packingError ? `Showing the default packing. ${atlas.packingError}` : '';
+    packError.textContent = [atlas?.packingError ? `Showing the default packing. ${atlas.packingError}` : '',
+      atlas?.staleEdits ? `${atlas.staleEdits} edited UV islands no longer match the current geometry.` : ''].filter(Boolean).join(' ');
+    packError.hidden = !packError.textContent;
     viewport.show(source, atlas, !!preview);
   }
 
@@ -88,7 +89,7 @@ export function createMeshTools(
       get<HTMLDetailsElement>('inspector').open = true;
       (uvTools as HTMLDetailsElement).open = true;
       showAtlas();
-    }
+    } else viewport.cancel();
   }
 
   function setDisplay(mode: string) {
@@ -123,10 +124,18 @@ export function createMeshTools(
   packForm.addEventListener('submit', event => {
     event.preventDefault();
     if (!graph.uv || !graph.surfaces.size) return;
-    const settings = { ...graph.uv, layout: graph.uv.layout ?? 'patches',
-      packing: { resolution: resolution.valueAsNumber, padding: padding.valueAsNumber, rotate: rotate.checked } };
+    const packing = { resolution: resolution.valueAsNumber, padding: padding.valueAsNumber, rotate: rotate.checked };
+    const settings = { ...graph.uv, packing };
     clearPreview();
-    if (!sameSettings(settings) && !saveUv(settings)) return;
+    if (settings.edits?.length) {
+      const packed = packEditedUv(documentUvAtlas(graph, meshes()), packing);
+      if (!packed) {
+        packError.textContent = 'The edited islands cannot fit. Increase the atlas size or reduce the padding.';
+        packError.hidden = false;
+        return;
+      }
+      if (!saveUv({ ...settings, edits: packed })) return;
+    } else if (!sameSettings(settings) && !saveUv(settings)) return;
     showAtlas();
     viewport.resetView();
   });
@@ -135,7 +144,7 @@ export function createMeshTools(
     if (!graph.surfaces.size) return;
     const settings = fields();
     clearPreview();
-    if (!sameSettings(settings) && !saveUv(settings)) return;
+    if ((!sameSettings(settings) || graph.uv?.edits?.length) && !saveUv(settings)) return;
     setEditor(true);
     setDisplay('uv');
   });

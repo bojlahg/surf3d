@@ -8,6 +8,7 @@ import type { PrimitivePlacement } from '../core/primitives.ts';
 import { constructionObjects, invalidObjectParent, objectTarget, objectTransformFunctions, validateObjectParents, validateObjectTransform } from '../core/objects.ts';
 import { documentUvAtlas } from '../core/uv.ts';
 import { validateSharpAngle } from '../core/uv-charts.ts';
+import { validateUvEdits } from '../core/uv-edit.ts';
 
 type SurfaceSettings = {
   shape: SurfaceShape;
@@ -148,6 +149,7 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
     case 'set-uv':
       if ([...command.settings.seams].some(id => !draft.edges.has(id))) throw new Error('A UV seam references a missing edge.');
       if (command.settings.sharpAngle !== undefined) validateSharpAngle(command.settings.sharpAngle);
+      if (command.settings.edits) validateUvEdits(command.settings.edits, draft.surfaces);
       draft.uv = { ...command.settings, seams: new Set(command.settings.seams),
         ...(command.settings.packing ? { packing: { ...command.settings.packing } } : {}) };
       return null;
@@ -363,8 +365,19 @@ export function createDocument() {
       }
     }
     const geometry = sceneOnly ? graph : draft;
-    const uv = draft.uv && [...draft.uv.seams].some(id => !draft.edges.has(id))
+    let uv = draft.uv && [...draft.uv.seams].some(id => !draft.edges.has(id))
       ? { ...draft.uv, seams: new Set([...draft.uv.seams].filter(id => draft.edges.has(id))) } : draft.uv;
+    if (!sceneOnly && uv?.edits?.length) {
+      const edits = uv.edits.filter(chart => [...chart.keys()].every(id => {
+        const before = graph.surfaces.get(id), after = draft.surfaces.get(id);
+        if (!before || !after || before.topology !== after.topology || before.refinement !== after.refinement) return false;
+        if (before.boundary.length !== after.boundary.length || !before.boundary.every((side, i) =>
+          side.edgeId === after.boundary[i].edgeId && side.reversed === after.boundary[i].reversed)) return false;
+        if (before.minimalPartition === after.minimalPartition) return true;
+        return JSON.stringify(before.minimalPartition) === JSON.stringify(after.minimalPartition);
+      }));
+      if (edits.length !== uv.edits.length) uv = { ...uv, edits };
+    }
     const snapshot = { vertices: geometry.vertices, edges: geometry.edges, surfaces: geometry.surfaces,
       ...(draft.objectNames.size ? { objectNames: draft.objectNames } : {}),
       ...(draft.objectGroups.size ? { objectGroups: draft.objectGroups } : {}),

@@ -9,12 +9,82 @@ import { inspectSolids } from '../src/core/check-mesh.ts';
 import { inspectUv, unwrapUv } from '../src/core/uv.ts';
 import { generateSurfaceMeshes } from '../src/core/surfaces.ts';
 import { packUvBounds } from '../src/core/uv-packing.ts';
+import { deformUv, editUvCharts, mergeUvEdits, moveUv, packEditedUv, rotateUv, scaleUv, selectedUvCharts, uvFfdLattice, uvPivot, uvSelectionBounds } from '../src/core/uv-edit.ts';
+import { exportObj } from '../src/io/polygon-export.ts';
 import { createDocument } from '../src/project/document.ts';
 import { buildRecipe, RecipeError } from '../src/project/recipe.ts';
 import { parseProject, serializeProject } from '../src/project/file.ts';
 
 const rotor = JSON.parse(readFileSync(new URL('../examples/20-hollow-cylinder.recipe.json', import.meta.url), 'utf8'));
 const recipe = operations => ({ version: 1, name: 'Automation fixture', operations });
+
+test('UV edits apply to whole joined islands and preserve hand-edited shapes through packing and save', () => {
+  const input = structuredClone(rotor);
+  input.uv = { layout: 'joined', projection: 'cylindrical', axis: 'y' };
+  const { project } = buildRecipe(input);
+  const doc = createDocument();
+  doc.replace(project.graph);
+  const meshes = doc.surfaceMeshes();
+  const old = unwrapUv(doc.graph, meshes);
+  const selected = selectedUvCharts(old, new Set(['s1']));
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].length, 16);
+  const bounds = uvSelectionBounds(old, selected), pivot = uvPivot(bounds);
+  const transform = point => scaleUv(pivot, .8)(rotateUv(pivot, .2)(moveUv([.1, -.06])(point)));
+  const affine = editUvCharts(old, selected, transform);
+  assert.deepEqual(affine[0].get('s1')[0], transform(old.uv.get('s1')[0]));
+  doc.dispatch({ type: 'set-uv', settings: { ...doc.graph.uv, edits: affine } });
+  const ready = unwrapUv(doc.graph, meshes);
+  const handles = uvFfdLattice(uvSelectionBounds(ready, selected));
+  assert.equal(handles.length, 9);
+  const offsets = handles.map((_, i) => i === 4 ? [.004, .004] : [0, 0]);
+  const ffdBounds = uvSelectionBounds(ready, selected);
+  const ffd = deformUv(ffdBounds, offsets);
+  assert.deepEqual(ffd(ffdBounds.low), ffdBounds.low);
+  const center = uvPivot(ffdBounds);
+  assert.ok(Math.abs(ffd(center)[0] - center[0] - .001) < 1e-10);
+  const edits = mergeUvEdits(doc.graph.uv.edits, editUvCharts(ready, selected, ffd));
+  doc.dispatch({ type: 'set-uv', settings: { ...doc.graph.uv, edits } });
+  const deformed = unwrapUv(doc.graph, meshes);
+  assert.equal(doc.graph.uv.edits.length, 1);
+  assert.notDeepEqual(deformed.uv.get('s1'), ready.uv.get('s1'));
+  const unaffected = old.charts.find(chart => !chart.includes('s1'))[0];
+  assert.equal(deformed.uv.get(unaffected), old.uv.get(unaffected));
+  assert.ok(doc.undo());
+  assert.deepEqual(unwrapUv(doc.graph, meshes).uv, ready.uv);
+  assert.ok(doc.redo());
+  assert.deepEqual(unwrapUv(doc.graph, meshes).uv, deformed.uv);
+
+  const packing = { resolution: 1024, padding: 6, rotate: true };
+  doc.dispatch({ type: 'set-uv', settings: { ...doc.graph.uv, packing, edits: packEditedUv(deformed, packing) } });
+  const packed = unwrapUv(doc.graph, meshes);
+  assert.equal(packed.charts.length, old.charts.length);
+  const points = deformed.uv.get('s1'), packedPoints = packed.uv.get('s1');
+  const distance = (coordinates, a, b) => Math.hypot(coordinates[a][0] - coordinates[b][0], coordinates[a][1] - coordinates[b][1]);
+  assert.ok(Math.abs(distance(points, 0, 1) / distance(points, 0, 5) - distance(packedPoints, 0, 1) / distance(packedPoints, 0, 5)) < 1e-10);
+  assert.deepEqual(inspectUv(meshes, packed).outside, []);
+  const saved = parseProject(serializeProject({ ...project, graph: doc.graph }));
+  assert.deepEqual(saved.graph.uv.edits, doc.graph.uv.edits);
+  assert.deepEqual(unwrapUv(saved.graph).uv, packed.uv);
+  const firstUv = exportObj(saved.graph, true).split('\n').find(line => line.startsWith('vt '));
+  assert.equal(firstUv, `vt ${packedPoints[0].join(' ')}`);
+});
+
+test('a topology edit discards incompatible hand-edited coordinates even when vertex counts are equal', () => {
+  const input = recipe([{ op: 'box', size: [1, 2, 3], refinement: 0 }]);
+  input.uv = { layout: 'patches' };
+  const { project } = buildRecipe(input);
+  const doc = createDocument();
+  doc.replace(project.graph);
+  const atlas = unwrapUv(doc.graph, doc.surfaceMeshes());
+  const edit = editUvCharts(atlas, [['s1']], moveUv([.2, 0]));
+  doc.dispatch({ type: 'set-uv', settings: { ...doc.graph.uv, edits: edit } });
+  doc.dispatch({ type: 'update-surface', id: 's1', shape: 'flat', normalFlipped: false, topology: 'radial' });
+  assert.equal(doc.surfaceMeshes().get('s1').vertices.length, atlas.uv.get('s1').length);
+  assert.equal(doc.graph.uv.edits.length, 0);
+  assert.ok(doc.undo());
+  assert.deepEqual(doc.graph.uv.edits, edit);
+});
 
 test('relaxed UVs join smooth patches and separate sharp and manually marked seams', () => {
   const operations = [];

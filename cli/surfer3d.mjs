@@ -2,11 +2,12 @@ import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { buildRecipe, RecipeError } from '../src/project/recipe.ts';
-import { parseProject, serializeProject } from '../src/project/file.ts';
+import { parseProject, serializeProject, serializeUvSettings } from '../src/project/file.ts';
 import { inspectSolids } from '../src/core/check-mesh.ts';
 import { generateSurfaceMeshes } from '../src/core/surfaces.ts';
 import { constructionObjects } from '../src/core/objects.ts';
-import { defaultUv, inspectUv, unwrapUv } from '../src/core/uv.ts';
+import { defaultUv, inspectUv, sameUvGeneration, unwrapUv } from '../src/core/uv.ts';
+import { packEditedUv } from '../src/core/uv-edit.ts';
 import { defaultUvPacking, validateUvPacking } from '../src/core/uv-packing.ts';
 import { validateSharpAngle } from '../src/core/uv-charts.ts';
 import { exportMesh } from '../src/io/mesh-export.ts';
@@ -136,7 +137,7 @@ async function execute(command, input, flags) {
     return { ok: true, name: project.name, units: project.units, objects: [...objects.values()].map(part => ({
       id: part.id, name: part.name, parent: graph.objectParents?.get(part.id) ?? null, group: part.group,
       vertices: [...part.vertices], edges: [...part.edges], surfaces: [...part.surfaces],
-    })), uv: graph.uv && { ...graph.uv, seams: [...graph.uv.seams] } };
+    })), uv: graph.uv && serializeUvSettings(graph.uv) };
   }
   if (command === 'check') {
     const meshes = generateSurfaceMeshes(graph);
@@ -167,6 +168,11 @@ async function execute(command, input, flags) {
       ...(sharpAngle === undefined ? {} : { sharpAngle }),
     };
     const meshes = generateSurfaceMeshes(graph);
+    if (previous.edits?.length && sameUvGeneration(previous, { ...uv, packing: previous.packing })) {
+      const repack = packing && ['resolution', 'padding', 'rotate', 'no-rotate'].some(flag => flags.has(flag));
+      uv.edits = repack ? packEditedUv(unwrapUv(graph, meshes), packing) : previous.edits;
+      if (!uv.edits) return { ok: false, code: 'UV_PACKING_FAILED', message: 'The edited UV islands cannot fit with these packing settings.' };
+    }
     const report = inspectUv(meshes, unwrapUv(graph, meshes, uv));
     if (report.packingError) return { ok: false, code: 'UV_PACKING_FAILED', message: report.packingError, uv: report };
     await writeAtomic(out, serializeProject({ ...project, graph: { ...graph, uv } }));

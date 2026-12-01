@@ -1,11 +1,12 @@
 import { validateGraph } from '../core/graph.ts';
-import type { ConstructionGraph, DirectedEdge, Edge, GuideSample, Id, Quad, Refinement, Surface, Unit, UvSettings, Vec3, Vertex } from '../core/model.ts';
+import type { ConstructionGraph, DirectedEdge, Edge, GuideSample, Id, Quad, Refinement, Surface, Unit, UvSettings, Vec2, Vec3, Vertex } from '../core/model.ts';
 import { surfaceComponents, validateSurfaces } from '../core/surfaces.ts';
 import { nextEntityCounters } from './document.ts';
 import type { EntityCounters } from './document.ts';
 import { constructionObjects, validateObjectParents } from '../core/objects.ts';
 import { validateUvPacking } from '../core/uv-packing.ts';
 import { validateSharpAngle } from '../core/uv-charts.ts';
+import { validateUvEdits } from '../core/uv-edit.ts';
 
 export const projectExtension = 's3d';
 const format = 'Surfer3D';
@@ -233,15 +234,28 @@ export function parseProject(source: string): ProjectFile {
     if (packing) validateUvPacking(packing);
     const sharpAngle = settings.sharpAngle === undefined ? undefined : finite(settings.sharpAngle, 'Sharp seam angle');
     if (sharpAngle !== undefined) validateSharpAngle(sharpAngle);
+    const edits = settings.edits === undefined ? undefined : list(settings.edits, 'Edited UV islands').map(chart => new Map(
+      Object.entries(record(chart, 'Edited UV island')).map(([key, points]) => [entityId(key, 's', 'Edited UV surface'), list(points, 'UV points').map((point): Vec2 => {
+        const coordinates = list(point, 'UV point');
+        if (coordinates.length !== 2) throw new Error('A UV point needs two coordinates.');
+        return [finite(coordinates[0], 'U coordinate'), finite(coordinates[1], 'V coordinate')];
+      })]),
+    ));
+    if (edits) validateUvEdits(edits, surfaces);
     uv = { projection: choice(settings.projection, ['planar', 'cylindrical', 'spherical'], 'UV projection'),
       axis: choice(settings.axis, ['x', 'y', 'z'], 'UV axis'), seams,
       ...(settings.layout === undefined ? {} : { layout: choice(settings.layout, ['relaxed', 'patches', 'joined'] as const, 'UV layout') }),
       ...(sharpAngle === undefined ? {} : { sharpAngle }),
+      ...(edits?.length ? { edits } : {}),
       ...(packing ? { packing } : {}) };
   }
   const scene = { ...graph, ...(objectNames.size ? { objectNames } : {}), ...(objectParents.size ? { objectParents } : {}), ...(uv ? { uv } : {}) };
   validateObjectParents(scene);
   return { projectId, name, units, graph: scene, nextIds };
+}
+
+export function serializeUvSettings({ edits, seams, ...settings }: UvSettings) {
+  return { ...settings, seams: [...seams], ...(edits?.length ? { edits: edits.map(chart => Object.fromEntries(chart)) } : {}) };
 }
 
 export function serializeProject(project: ProjectFile): string {
@@ -264,7 +278,7 @@ export function serializeProject(project: ProjectFile): string {
     ...(graph.objectNames?.size ? { objectNames: Object.fromEntries(graph.objectNames) } : {}),
     ...(graph.objectGroups?.size ? { objectGroups: [...graph.objectGroups] } : {}),
     ...(graph.objectParents?.size ? { objectParents: Object.fromEntries(graph.objectParents) } : {}),
-    ...(graph.uv ? { uv: { ...graph.uv, seams: [...graph.uv.seams] } } : {}),
+    ...(graph.uv ? { uv: serializeUvSettings(graph.uv) } : {}),
   };
   return `${JSON.stringify(value, null, 2)}\n`;
 }
