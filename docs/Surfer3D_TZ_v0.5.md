@@ -671,6 +671,7 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 - A versioned local JSON recipe creates editable geometry and a scene hierarchy through the same geometry validators as the editor. The CLI reports recipe errors and geometric findings with stable IDs, supports dry runs and atomic output, and exposes project inspection and all four mesh exporters.
 - Solid validation checks authored boundary loops and the stitched quad mesh. A failed required solid check prevents CLI build or export output. The Inspector exposes mesh issues and selects their geometry on demand.
 - UV layout defaults to source patches as islands. Grid uses the patch parameterization. A joined layout uses planar, cylindrical, or spherical projection with optional construction-edge cuts. Pack the resulting islands into one non-overlapping chart layout per project where the projection permits it. Save layout settings in `.s3d`, expose a checker and atlas preview, and report projection overlap, degeneracy, bounds, and stretch. See [CLI and recipe usage](CLI.md).
+- The **UV Editor** opens a 2D atlas beside the active 3D workspace. It displays saved UVs on open and offers generation, fit, zoom, pan, and selection of islands and their corresponding 3D patches. Checker display and atlas framing are workspace controls.
 - If any patch is invalid, list the errors and do not silently export partially corrupted geometry as if the operation succeeded.
 
 ---

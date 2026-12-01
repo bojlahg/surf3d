@@ -150,11 +150,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const depth = () => pane === sketch ? view.offset : 0;
   const primitivePlane = () => drawingPlane() ?? view.plane;
   const surfaceEditor = createSurfaceEditor(model, apply, requestDraw, refreshGizmo, () => ({ name: unit, scale: unitScale[unit] }), hiddenSurfaces);
-  const meshTools = createMeshTools(model.surfaceMeshes, settings => apply({ type: 'set-uv', settings }, 'UV layout applied.'), selectIssue, () => {
-    const display = get<HTMLSelectElement>('display-mode');
-    display.value = 'uv';
-    display.dispatchEvent(new Event('change'));
-  });
+  const meshTools = createMeshTools(model.surfaceMeshes, settings => apply({ type: 'set-uv', settings }, 'UV layout applied.'), selectIssue, selectUvIsland);
   const objectTree = createObjectTree({
     select: (id, event) => selectObject(id, selectionMode(event)),
     rename: renameObject,
@@ -276,7 +272,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       }
     }
     surfaceEditor.refresh(selected, contour);
-    meshTools.refresh(graph, selected, objectIds.size ? currentObjectState()?.target?.surfaces ?? new Set() : undefined);
+    const objectSurfaces = objectIds.size ? currentObjectState()?.target?.surfaces ?? new Set<Id>() : undefined;
+    const highlightedSurfaces = objectSurfaces ?? new Set([...selection.values()].filter(entity => entity.kind === 'surface').map(entity => entity.id));
+    meshTools.refresh(graph, selected, objectSurfaces, highlightedSurfaces);
     refreshGizmo();
     requestDraw();
   }
@@ -383,6 +381,11 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     visibilityRevision++;
     switchTool('select');
     updateSelection(matches, 'replace');
+  }
+
+  function selectUvIsland(ids: readonly Id[], event: PointerEvent) {
+    if (tool !== 'select') switchTool('select');
+    updateSelection(ids.map(id => ({ kind: 'surface', id })), selectionMode(event));
   }
 
   function apply(command: Command, message: string): boolean {
@@ -726,6 +729,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     objectIds = new Set();
     objectMotion = null;
     objectTree.reset();
+    meshTools.resetViewport();
     geometryLookup.open = false;
     geometryIds.value = '';
     cancelPress();

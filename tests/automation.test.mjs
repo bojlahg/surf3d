@@ -56,10 +56,12 @@ test('authored patches form default UV islands and manual seams separate joined 
   const { project, meshes } = buildRecipe(rotor);
   const atlas = unwrapUv(project.graph, meshes);
   assert.equal(atlas.islands, project.graph.surfaces.size);
+  assert.ok(atlas.charts.every(chart => chart.length === 1));
   assert.equal(inspectUv(meshes, atlas).overlapPairs, 0);
   const joined = { layout: 'joined', projection: 'cylindrical', axis: 'y', seams: new Set() };
   const paired = unwrapUv(project.graph, meshes, joined);
   assert.equal(paired.islands, 4);
+  assert.ok(paired.charts.every(chart => chart.length === 16));
   assert.deepEqual(inspectUv(meshes, paired).degenerate, []);
   assert.equal(inspectUv(meshes, paired).overlapPairs, 0);
   const adjacentWall = [...project.graph.surfaces.get('s1').boundary].find(entry =>

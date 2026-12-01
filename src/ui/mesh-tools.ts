@@ -2,8 +2,9 @@ import { inspectSolids } from '../core/check-mesh.ts';
 import type { ConstructionGraph, EntityRef, Id, UvSettings } from '../core/model.ts';
 import { constructionObjects } from '../core/objects.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
-import { defaultUv, inspectUv, unwrapUv } from '../core/uv.ts';
+import { defaultUv, documentUvAtlas, inspectUv, unwrapUv } from '../core/uv.ts';
 import type { UvAtlas } from '../core/uv.ts';
+import { createUvViewport } from './uv-viewport.ts';
 
 function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 
@@ -11,13 +12,18 @@ export function createMeshTools(
   meshes: () => ReadonlyMap<Id, SurfaceMesh>,
   saveUv: (settings: UvSettings) => boolean,
   selectIssue: (ids: readonly Id[]) => void,
-  showChecker: () => void,
+  selectIsland: (ids: readonly Id[], event: PointerEvent) => void,
 ) {
   const diagnostics = get('mesh-diagnostics'), meshReport = get('mesh-report'), meshIssues = get('mesh-issues');
   const uvTools = get('uv-tools'), uvReport = get('uv-report'), uvIssues = get('uv-issues');
   const layout = get<HTMLSelectElement>('uv-layout'), projection = get<HTMLSelectElement>('uv-projection'), axis = get<HTMLSelectElement>('uv-axis');
   const seam = get<HTMLInputElement>('uv-seam'), seamRow = get('uv-seam-row');
-  const canvas = get<HTMLCanvasElement>('uv-atlas');
+  const workspace = get('workspace'), editor = get('uv-editor');
+  const toggle = get<HTMLButtonElement>('toggle-uv-editor'), generate = get<HTMLButtonElement>('generate-uv');
+  const checker = get<HTMLButtonElement>('uv-checker'), display = get<HTMLSelectElement>('display-mode');
+  const viewport = createUvViewport(selectIsland);
+  let previousDisplay = display.value;
+  let preview: UvAtlas | undefined;
   let graph: ConstructionGraph;
   let selected: EntityRef | null;
   let scope: ReadonlySet<Id> | undefined;
@@ -48,44 +54,71 @@ export function createMeshTools(
     seamRow.hidden = selected?.kind !== 'edge';
   }
 
-  function drawAtlas(source: ReadonlyMap<Id, SurfaceMesh>, atlas: UvAtlas) {
-    const context = canvas.getContext('2d');
-    if (!context) return;
-    const { width, height } = canvas;
-    context.clearRect(0, 0, width, height);
-    context.strokeStyle = '#92bdc4';
-    context.lineWidth = 0.65;
-    context.beginPath();
-    for (const [id, mesh] of source) {
-      const coordinates = atlas.uv.get(id)!;
-      for (const quad of mesh.quads) {
-        for (const [i, index] of quad.entries()) {
-          const [u, v] = coordinates[index];
-          if (i === 0) context.moveTo(u * width, (1 - v) * height);
-          else context.lineTo(u * width, (1 - v) * height);
-        }
-        context.closePath();
-      }
-    }
-    context.stroke();
-    canvas.hidden = false;
+  function sameSettings(settings: UvSettings) {
+    const saved = graph.uv;
+    return !!saved && (saved.layout ?? 'patches') === settings.layout && saved.projection === settings.projection &&
+      saved.axis === settings.axis && saved.seams.size === settings.seams.size && [...settings.seams].every(id => saved.seams.has(id));
   }
 
-  layout.addEventListener('change', showFields);
+  function showAtlas() {
+    if (editor.hidden) return;
+    const source = meshes();
+    viewport.emptyMessage(graph.surfaces.size ? 'Generate UVs to view the atlas.' : 'Create a surface to generate UVs.');
+    const atlas = source.size ? preview ?? (graph.uv ? documentUvAtlas(graph, source) : undefined) : undefined;
+    viewport.show(source, atlas, !!preview);
+  }
+
+  function setEditor(open: boolean) {
+    editor.hidden = !open;
+    workspace.toggleAttribute('data-uv-open', open);
+    toggle.setAttribute('aria-pressed', String(open));
+    if (open) {
+      get<HTMLDetailsElement>('inspector').open = true;
+      (uvTools as HTMLDetailsElement).open = true;
+      showAtlas();
+    }
+  }
+
+  function setDisplay(mode: string) {
+    if (mode === display.value) return;
+    display.value = mode;
+    display.dispatchEvent(new Event('change'));
+  }
+
+  function clearPreview() {
+    if (!preview) return;
+    preview = undefined;
+    uvReport.hidden = true;
+    uvIssues.replaceChildren();
+    showAtlas();
+  }
+
+  toggle.addEventListener('click', () => setEditor(editor.hasAttribute('hidden')));
+  checker.addEventListener('click', () => setDisplay(display.value === 'uv' ? previousDisplay : 'uv'));
+  display.addEventListener('change', () => {
+    if (display.value !== 'uv') previousDisplay = display.value;
+    checker.setAttribute('aria-pressed', String(display.value === 'uv'));
+  });
+  for (const control of [layout, projection, axis, seam]) control.addEventListener('change', () => {
+    showFields();
+    clearPreview();
+  });
   get('uv-form').addEventListener('submit', event => {
     event.preventDefault();
+    if (!graph.surfaces.size) return;
     const settings = fields();
-    if (saveUv(settings)) {
-      const source = meshes();
-      drawAtlas(source, unwrapUv(graph, source, settings));
-      showChecker();
-    }
+    clearPreview();
+    if (!sameSettings(settings) && !saveUv(settings)) return;
+    setEditor(true);
+    setDisplay('uv');
   });
   get('check-uv').addEventListener('click', () => {
     const source = meshes();
-    const atlas = unwrapUv(graph, source, fields());
+    const settings = fields();
+    preview = sameSettings(settings) ? undefined : unwrapUv(graph, source, settings);
+    const atlas = preview ?? documentUvAtlas(graph, source);
     const report = inspectUv(source, atlas);
-    drawAtlas(source, atlas);
+    setEditor(true);
     uvReport.hidden = false;
     uvReport.textContent = `${report.islands} islands · ${report.maxStretch.toFixed(2)}× maximum stretch`;
     uvIssues.replaceChildren();
@@ -105,11 +138,13 @@ export function createMeshTools(
   });
 
   return {
-    refresh(next: ConstructionGraph, entity: EntityRef | null, selectedSurfaces?: ReadonlySet<Id>) {
+    resetViewport: viewport.resetView,
+    refresh(next: ConstructionGraph, entity: EntityRef | null, selectedSurfaces: ReadonlySet<Id> | undefined, highlighted: ReadonlySet<Id>) {
       const changed = graph !== next;
       const uvChanged = changed && (!graph || graph.uv !== next.uv);
       if (changed) {
-        meshReport.hidden = uvReport.hidden = canvas.hidden = true;
+        preview = undefined;
+        meshReport.hidden = uvReport.hidden = true;
         meshIssues.replaceChildren();
         uvIssues.replaceChildren();
       }
@@ -124,7 +159,11 @@ export function createMeshTools(
       selected = entity;
       scope = selectedSurfaces;
       diagnostics.hidden = uvTools.hidden = !next.surfaces.size;
+      checker.disabled = generate.disabled = !next.surfaces.size;
+      checker.setAttribute('aria-pressed', String(display.value === 'uv'));
       showFields();
+      viewport.select(highlighted);
+      if (changed) showAtlas();
     },
   };
 }

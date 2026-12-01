@@ -124,7 +124,7 @@ export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, Surfa
     charts.push({ patches, ...bounds(points) });
   }
   const uv = new Map<Id, Vec2[]>();
-  if (!charts.length) return { uv, islands: 0 };
+  if (!charts.length) return { uv, islands: 0, charts: [] as readonly Id[][] };
   const width = (chart: Chart) => chart.high[0] - chart.low[0];
   const height = (chart: Chart) => chart.high[1] - chart.low[1];
   const extent = charts.reduce((max, chart) => Math.max(max, width(chart), height(chart)), 1e-12);
@@ -132,9 +132,12 @@ export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, Surfa
   const shelfWidth = Math.max(extent + pad * 2, Math.sqrt(charts.reduce((area, chart) => area + (width(chart) + 2 * pad) * (height(chart) + 2 * pad), 0)));
   const layout: { chart: Chart; x: number; y: number }[] = [];
   let x = 0, y = 0, row = 0, usedWidth = 0;
-  for (const chart of charts.sort((a, b) => height(b) - height(a))) {
+  // Keep equally sized charts ordered by their source IDs despite floating-point noise in projection.
+  const heightRank = (chart: Chart) => Math.round(height(chart) / extent * 1e9);
+  charts.sort((a, b) => heightRank(b) - heightRank(a) || Number(a.patches[0].slice(1)) - Number(b.patches[0].slice(1)));
+  for (const chart of charts) {
     const w = width(chart) + pad * 2, h = height(chart) + pad * 2;
-    if (x > 0 && x + w > shelfWidth) { y += row; x = 0; row = 0; }
+    if (x > 0 && x + w > shelfWidth + extent * 1e-10) { y += row; x = 0; row = 0; }
     layout.push({ chart, x: x + pad, y: y + pad });
     x += w;
     row = Math.max(row, h);
@@ -147,10 +150,19 @@ export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, Surfa
       (point[0] - chart.low[0] + entry.x) / side, (point[1] - chart.low[1] + entry.y) / side,
     ]));
   }
-  return { uv, islands: charts.length };
+  return { uv, islands: charts.length, charts: charts.map(chart => chart.patches) };
 }
 
 export type UvAtlas = ReturnType<typeof unwrapUv>;
+const atlasCache = new WeakMap<ConstructionGraph, { meshes: ReadonlyMap<Id, SurfaceMesh>; atlas: UvAtlas }>();
+
+export function documentUvAtlas(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>): UvAtlas {
+  const cached = atlasCache.get(graph);
+  if (cached?.meshes === meshes) return cached.atlas;
+  const atlas = unwrapUv(graph, meshes);
+  atlasCache.set(graph, { meshes, atlas });
+  return atlas;
+}
 
 const orient = (a: Vec2, b: Vec2, p: Vec2) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
 
@@ -177,7 +189,7 @@ function overlap(a: readonly Vec2[], b: readonly Vec2[]) {
   return Math.abs(area) > 1e-12;
 }
 
-export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: UvAtlas) {
+export function inspectUv(meshes: ReadonlyMap<Id, SurfaceMesh>, atlas: Pick<UvAtlas, 'uv' | 'islands'>) {
   const degenerate = new Set<Id>(), outside = new Set<Id>(), overlapped = new Set<Id>();
   let maxStretch = 1;
   let overlapPairs = 0;

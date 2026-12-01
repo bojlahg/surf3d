@@ -6,7 +6,7 @@ import type { ConstructionGraph, EntityRef, GuideT, Id, MoveTarget, Refinement, 
 import { add, scale, sub } from '../core/vector.ts';
 import type { Command, createDocument, MotionCommand } from '../project/document.ts';
 import type { DisplayMode, SurfacePaint } from '../view/generated-mesh.ts';
-import { unwrapUv } from '../core/uv.ts';
+import { documentUvAtlas } from '../core/uv.ts';
 
 type GuideTarget = Extract<MoveTarget, { kind: 'guide' }>;
 type SurfaceCommand = Extract<Command, { type: 'create-surface' | 'update-surface' }>;
@@ -273,7 +273,6 @@ export function createSurfaceEditor(
     });
   }
 
-  let uvPreview: { graph: ConstructionGraph; meshes: SurfacePaint['meshes']; uv: SurfacePaint['uv'] } | undefined;
   const showsFramework = () => display.value === 'wire' || display.value === 'overlay';
 
   function paint(moving: Drag | null): SurfacePaint {
@@ -291,16 +290,14 @@ export function createSurfaceEditor(
     const ids = selected?.kind === 'surface' ? [selected.id] : selected?.kind === 'edge' ?
       (surfaceAdjacency(model.graph).get(selected.id) ?? []).map(patch => patch.id) : [];
     const mode = display.value as DisplayMode;
-    if (mode === 'uv' && (uvPreview?.graph !== graph || uvPreview.meshes !== collection)) {
-      uvPreview = { graph, meshes: collection, uv: unwrapUv(graph, collection).uv };
-    }
     const sides = !draft && showsFramework() && (showGuides.checked || showRibbon.checked) ? ids.filter(id => !hidden.has(id)).map((id, index) => ({
       id, color: surfaceColors[index % surfaceColors.length],
       guides: (collection.get(id)?.guides ?? []).filter(guide => selected?.kind !== 'edge' || guide.edgeId === selected.id),
     })) : [];
     const guides = showGuides.checked ? sides.flatMap(side => side.guides.map(guide => ({ ...guide, surfaceId: side.id, color: side.color }))) : [];
     const ribbons = showRibbon.checked ? sides.flatMap(side => ribbon(graph, side.id, side.color, side.guides)) : [];
-    return { meshes: collection, hidden, previewId: preview?.selection?.id ?? null, mode, uv: mode === 'uv' ? uvPreview?.uv : undefined, guides, ribbons, activeGuide };
+    return { meshes: collection, hidden, previewId: preview?.selection?.id ?? null, mode,
+      uv: mode === 'uv' ? documentUvAtlas(graph, collection).uv : undefined, guides, ribbons, activeGuide };
   }
 
   function cancelPreview() {

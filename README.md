@@ -82,7 +82,11 @@ For a scale and orientation check, close the `2 × 1 × 0.5 m` box with six Grid
 
 Use the [local CLI](docs/CLI.md) to build editable `.s3d` projects from JSON, inspect IDs and hierarchy, check solids, apply UV layouts, and export meshes. Run `npm run --silent surfer3d -- --help` from the repository. The [hollow cylinder recipe](examples/20-hollow-cylinder.recipe.json) demonstrates a complete solid with a through-bore and optional joined cylindrical UVs.
 
-In the Inspector, **Mesh diagnostics → Check solid** reports issues by object. Select an issue to reveal its edges, vertices, or patches. Open **UV layout** to apply a packed atlas, preview its islands, or check for overlapping, degenerate, and out-of-bounds UVs. Each construction patch is an island by default. Choose **Join by projection** for planar, cylindrical, or spherical mapping, with optional cuts on selected construction edges. **Display → UV Checker** shows the UVs on the model. Applied settings persist in `.s3d` and export to GLB and OBJ.
+In the Inspector, **Mesh diagnostics → Check solid** reports issues by object. Select an issue to reveal its edges, vertices, or patches.
+
+Open **UV Editor** in the toolbar and choose **Generate UV** to create a packed atlas beside the 3D workspace. Saved layouts appear automatically when the editor is open. Scroll to zoom, drag to pan, and use **Fit** to frame the atlas. Click an island to select its patches in 3D. `Shift` adds to the selection and `Ctrl` removes from it. Use **3D Checker** to toggle the texture on the model.
+
+Each construction patch is an island by default. In the Inspector, choose **Join by projection** for planar, cylindrical, or spherical mapping, with optional cuts on selected construction edges. **Check UV** can preview the current settings and flag overlapping, degenerate, and out-of-bounds UVs. **Generate UV** saves those settings in `.s3d` and includes UVs in GLB and OBJ exports.
 
 ## MVP limitations
 
