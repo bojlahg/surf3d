@@ -674,6 +674,12 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 - The **UV Editor** opens a 2D atlas beside the active 3D workspace. It displays saved UVs on open and offers generation, fit, zoom, pan, and selection of islands and their corresponding 3D patches. Checker display and atlas framing are workspace controls.
 - If any patch is invalid, list the errors and do not silently export partially corrupted geometry as if the operation succeeded.
 
+### Future feature — shared UV islands
+
+- Allow users to opt in per group of repeated parts. Use one part as the UV source and stack matching islands from the other parts onto the same atlas space. Require a verified patch and vertex correspondence before sharing. Parts use independent islands by default.
+- Preserve the sharing groups in `.s3d` and show them in the UV Editor. The UV check should recognize declared, matching overlaps and keep reporting overlaps with unrelated islands. Allow any part to return to independent UVs for unique markings, texture details, or baking.
+- Track mesh instancing separately. UV sharing reuses atlas space across parts. Instancing reuses the mesh data and gives each instance its own transform.
+
 ---
 
 ## 13. Acceptance scenarios
