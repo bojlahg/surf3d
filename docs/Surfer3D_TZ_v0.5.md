@@ -660,11 +660,17 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 ### Mesh export
 
 - Export **generated surfaces only**. Construction lines and helpers are not exported as polygons.
-- Geometry only; UVs, textures, and material slots are not required. One neutral material is acceptable.
+- The original geometry-only export remains supported. When a project has applied UV settings, GLB and OBJ include the generated UV atlas. FBX and PLY use geometry and normals. One neutral material is acceptable.
 - Binary FBX 7.4, text OBJ, and binary little-endian PLY retain quad polygons. Three.js `GLTFExporter` writes triangles for GLB. All four formats carry normals.
 - Each connected component uses a shared local mesh origin for FBX and GLB and stores its offset in node transforms. OBJ stores world positions as decimal text. PLY stores world positions as 64-bit values and normals as 32-bit values.
 - Use meters and the Three.js/glTF coordinate convention (Y-up). Verify orientation and scale on a simple test cube imported into Unity.
 - Export must not modify the open project document.
+
+### Local automation and UV extension
+
+- A versioned local JSON recipe creates editable geometry and a scene hierarchy through the same geometry validators as the editor. The CLI reports recipe errors and geometric findings with stable IDs, supports dry runs and atomic output, and exposes project inspection and all four mesh exporters.
+- Solid validation checks authored boundary loops and the stitched quad mesh. A failed required solid check prevents CLI build or export output. The Inspector exposes mesh issues and selects their geometry on demand.
+- UV layout defaults to source patches as islands. Grid uses the patch parameterization. A joined layout uses planar, cylindrical, or spherical projection with optional construction-edge cuts. Pack the resulting islands into one non-overlapping chart layout per project where the projection permits it. Save layout settings in `.s3d`, expose a checker and atlas preview, and report projection overlap, degeneracy, bounds, and stretch. See [CLI and recipe usage](CLI.md).
 - If any patch is invalid, list the errors and do not silently export partially corrupted geometry as if the operation succeeded.
 
 ---

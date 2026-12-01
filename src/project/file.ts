@@ -1,5 +1,5 @@
 import { validateGraph } from '../core/graph.ts';
-import type { ConstructionGraph, DirectedEdge, Edge, GuideSample, Id, Quad, Refinement, Surface, Unit, Vec3, Vertex } from '../core/model.ts';
+import type { ConstructionGraph, DirectedEdge, Edge, GuideSample, Id, Quad, Refinement, Surface, Unit, UvSettings, Vec3, Vertex } from '../core/model.ts';
 import { surfaceComponents, validateSurfaces } from '../core/surfaces.ts';
 import { nextEntityCounters } from './document.ts';
 import type { EntityCounters } from './document.ts';
@@ -220,7 +220,16 @@ export function parseProject(source: string): ProjectFile {
       objectParents.set(sceneNodeId(key, 'Child ID'), sceneNodeId(value, `Parent of ${key}`));
     }
   }
-  const scene = { ...graph, ...(objectNames.size ? { objectNames } : {}), ...(objectParents.size ? { objectParents } : {}) };
+  let uv: UvSettings | undefined;
+  if (raw.uv !== undefined) {
+    const settings = record(raw.uv, 'UV settings');
+    const seams = new Set(list(settings.seams, 'UV seams').map(value => entityId(value, 'e', 'UV seam')));
+    for (const id of seams) if (!edges.has(id)) throw new Error(`UV seam ${id} references a missing edge.`);
+    uv = { projection: choice(settings.projection, ['planar', 'cylindrical', 'spherical'], 'UV projection'),
+      axis: choice(settings.axis, ['x', 'y', 'z'], 'UV axis'), seams,
+      ...(settings.layout === undefined ? {} : { layout: choice(settings.layout, ['patches', 'joined'] as const, 'UV layout') }) };
+  }
+  const scene = { ...graph, ...(objectNames.size ? { objectNames } : {}), ...(objectParents.size ? { objectParents } : {}), ...(uv ? { uv } : {}) };
   validateObjectParents(scene);
   return { projectId, name, units, graph: scene, nextIds };
 }
@@ -245,6 +254,7 @@ export function serializeProject(project: ProjectFile): string {
     ...(graph.objectNames?.size ? { objectNames: Object.fromEntries(graph.objectNames) } : {}),
     ...(graph.objectGroups?.size ? { objectGroups: [...graph.objectGroups] } : {}),
     ...(graph.objectParents?.size ? { objectParents: Object.fromEntries(graph.objectParents) } : {}),
+    ...(graph.uv ? { uv: { ...graph.uv, seams: [...graph.uv.seams] } } : {}),
   };
   return `${JSON.stringify(value, null, 2)}\n`;
 }

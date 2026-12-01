@@ -114,6 +114,11 @@ button:disabled { opacity: 0.48; }
 #selection-visibility:not([hidden]) { display: block; margin-top: 0.8rem; }
 #show-hidden-geometry, #geometry-lookup { margin-top: 0.8rem; }
 #geometry-lookup-form { margin-top: 0.45rem; }
+#mesh-diagnostics, #uv-tools { margin-top: 0.8rem; }
+#mesh-diagnostics > button, #uv-form { margin-top: 0.45rem; }
+#uv-projection-options:not([hidden]) { display: grid; gap: 0.35rem; }
+#uv-atlas:not([hidden]) { display: block; width: 100%; max-width: 256px; height: auto; margin-top: 0.6rem; border: 1px solid var(--border); background: #171f28; }
+#mesh-issues button, #uv-issues button { white-space: normal; }
 #geometry-ids { min-width: 0; border: 1px solid #414e5d; border-radius: 4px; padding: 0.35rem 0.6rem; font: inherit; color: inherit; background: #25303c; }
 #primitive-plane, .primitive-center legend { color: var(--muted); }
 .primitive-center { min-width: 0; padding: 0.4rem; border: 1px solid var(--border); border-radius: 4px; }

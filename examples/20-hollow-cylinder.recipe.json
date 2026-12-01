@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "Hollow Cylinder",
+  "units": "mm",
+  "operations": [
+    { "op": "cylinder", "id": "Rotor", "radius": 0.17, "innerRadius": 0.075, "height": 0.028, "segments": 16, "refinement": 1 },
+    { "op": "group", "id": "Assembly", "children": ["Rotor"] }
+  ],
+  "uv": { "layout": "patches" }
+}

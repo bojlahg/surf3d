@@ -37,3 +37,7 @@ Choose **Open** in Surfer3D and select a `.s3d` file. Click a viewport name to m
 | [Delta Control Arm](18-delta-control-arm.s3d) | A single closed suspension link with three bored bosses, three curved ribs, and a central opening. Zoom in and use Overlay to trace how the ribs share seams with the boss walls. |
 
 All designs were created for this repository from original construction geometry. The files contain no third-party assets, so no third-party redistribution permission is required.
+
+## CLI recipe
+
+[Hollow Cylinder](20-hollow-cylinder.recipe.json) builds a solid with an open bore, a group, and one UV island per construction patch. Set `caps` to `"top"` on the cylinder operation to reproduce two open boundary loops. See the [CLI guide](../docs/CLI.md) for the build, check, and export commands.

@@ -87,7 +87,7 @@
           <label><input type="checkbox" id="grid-snap" checked /> Grid snap</label>
           <label for="display-mode">Display</label>
           <select id="display-mode">
-            <option value="overlay">Overlay</option><option value="surface">Surface</option><option value="wire">Wire</option>
+            <option value="overlay">Overlay</option><option value="surface">Surface</option><option value="wire">Wire</option><option value="uv">UV Checker</option>
           </select>
           <label><input type="checkbox" id="show-guides" checked /> Surface handles</label>
           <label><input type="checkbox" id="show-guide-preview" /> Guide preview</label>
@@ -297,6 +297,33 @@
           <label id="selection-visibility" hidden><input type="checkbox" id="show-selected-geometry" /> Show in viewport</label>
           <button type="button" id="show-hidden-geometry" hidden>Show hidden geometry</button>
           <p id="mesh-status" hidden></p>
+          <details id="mesh-diagnostics" hidden>
+            <summary>Mesh diagnostics</summary>
+            <button id="check-mesh" type="button">Check solid</button>
+            <p id="mesh-report" role="status" hidden></p>
+            <ul id="mesh-issues" class="entity-list"></ul>
+          </details>
+          <details id="uv-tools" hidden>
+            <summary>UV layout</summary>
+            <form id="uv-form">
+              <label for="uv-layout">Islands</label>
+              <select id="uv-layout"><option value="patches">One per patch</option><option value="joined">Join by projection</option></select>
+              <div id="uv-projection-options" hidden>
+                <label for="uv-projection">Projection</label>
+                <select id="uv-projection"><option value="planar">Planar</option><option value="cylindrical">Cylindrical</option><option value="spherical">Spherical</option></select>
+                <label for="uv-axis">Axis</label>
+                <select id="uv-axis"><option value="x">X</option><option value="y" selected>Y</option><option value="z">Z</option></select>
+                <label id="uv-seam-row" hidden><input id="uv-seam" type="checkbox" /> Cut at selected edge</label>
+              </div>
+              <div class="tool-buttons">
+                <button type="submit">Apply UV</button>
+                <button type="button" id="check-uv">Check UV</button>
+              </div>
+            </form>
+            <canvas id="uv-atlas" width="256" height="256" aria-label="Packed UV island preview" hidden></canvas>
+            <p id="uv-report" role="status" hidden></p>
+            <ul id="uv-issues" class="entity-list"></ul>
+          </details>
           <details id="geometry-lookup" hidden>
             <summary>Select by ID</summary>
             <form id="geometry-lookup-form">

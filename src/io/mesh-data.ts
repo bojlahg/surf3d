@@ -1,8 +1,9 @@
 import { validateGraph } from '../core/graph.ts';
-import type { ConstructionGraph, Vec3 } from '../core/model.ts';
+import type { ConstructionGraph, Id, Vec3 } from '../core/model.ts';
 import { generateSurfaceMeshes } from '../core/surfaces.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { add, cross, magnitude, normalize, sub } from '../core/vector.ts';
+import { assembleMesh } from '../core/assembled-mesh.ts';
 
 export function exportSurfaces(graph: ConstructionGraph) {
   validateGraph(graph);
@@ -11,7 +12,16 @@ export function exportSurfaces(graph: ConstructionGraph) {
   return patches;
 }
 
-export function vertexNormals(mesh: SurfaceMesh): Vec3[] {
+export function meshComponents(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>) {
+  const groups = new Map<Vec3, Map<Id, SurfaceMesh>>();
+  for (const [id, mesh] of meshes) {
+    if (!groups.has(mesh.origin)) groups.set(mesh.origin, new Map());
+    groups.get(mesh.origin)!.set(id, mesh);
+  }
+  return [...groups].map(([origin, patches]) => ({ origin, id: patches.keys().next().value!, mesh: assembleMesh(graph, patches) }));
+}
+
+export function vertexNormals(mesh: Pick<SurfaceMesh, 'vertices' | 'quads' | 'normal'>): Vec3[] {
   const normals: Vec3[] = mesh.vertices.map(() => [0, 0, 0]);
   const vertices = mesh.vertices;
   for (const [a, b, c, d] of mesh.quads) {

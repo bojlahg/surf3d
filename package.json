@@ -7,6 +7,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
+    "surfer3d": "node --experimental-strip-types --disable-warning=ExperimentalWarning cli/surfer3d.mjs",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test",

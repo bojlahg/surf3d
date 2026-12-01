@@ -1,7 +1,7 @@
 import { distance, edgePositions, geometryEpsilon, validateGraph, vertexPosition } from '../core/graph.ts';
 import { buildSurface, defaultTopology, dependentSurfaces, generateSurfaceMeshes, orderBoundary, sharedEdgeSamples, surfaceComponent, surfacePartitions } from '../core/surfaces.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
-import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, ObjectTransform, Refinement, Surface, SurfaceShape, SurfaceTopology, Vec3, Vertex } from '../core/model.ts';
+import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, ObjectTransform, Refinement, Surface, SurfaceShape, SurfaceTopology, UvSettings, Vec3, Vertex } from '../core/model.ts';
 import { add } from '../core/vector.ts';
 import { primitiveContour } from '../core/primitives.ts';
 import type { PrimitivePlacement } from '../core/primitives.ts';
@@ -46,6 +46,7 @@ export type Command =
   | { type: 'create-object-group' }
   | { type: 'dissolve-object-group'; id: Id }
   | { type: 'reparent-object'; id: Id; parent: Id | null }
+  | { type: 'set-uv'; settings: UvSettings }
   | { type: 'add-edge'; start: Endpoint; end: Endpoint; controls?: readonly [Vec3, Vec3] }
   | ({ type: 'add-primitive' } & PrimitivePlacement)
   | { type: 'edit-bezier-handle'; id: Id; handle: Handle; position: Vec3 }
@@ -66,6 +67,7 @@ interface DraftGraph {
   objectNames: Map<Id, string>;
   objectGroups: Set<Id>;
   objectParents: Map<Id, Id>;
+  uv?: UvSettings;
   nextVertex: number;
   nextEdge: number;
   nextSurface: number;
@@ -141,6 +143,10 @@ function updateGuide(draft: DraftGraph, command: Extract<Command, { type: 'edit-
 
 function edit(draft: DraftGraph, command: Command): EntityRef | null {
   switch (command.type) {
+    case 'set-uv':
+      if ([...command.settings.seams].some(id => !draft.edges.has(id))) throw new Error('A UV seam references a missing edge.');
+      draft.uv = { ...command.settings, seams: new Set(command.settings.seams) };
+      return null;
     case 'add-vertex':
       return { kind: 'vertex', id: addVertex(draft, command.position) };
     case 'move-vertex': {
@@ -327,6 +333,7 @@ export function createDocument() {
     return {
       vertices: new Map(graph.vertices), edges: new Map(graph.edges), surfaces: new Map(graph.surfaces),
       objectNames: new Map(graph.objectNames), objectGroups: new Set(graph.objectGroups), objectParents: new Map(graph.objectParents),
+      uv: graph.uv,
       nextVertex, nextEdge, nextSurface, nextGroup,
     };
   }
@@ -335,7 +342,7 @@ export function createDocument() {
     const draft = makeDraft();
     const selection = edit(draft, command);
     const sceneOnly = command.type === 'rename-object' || command.type === 'create-object-group' ||
-      command.type === 'dissolve-object-group' || command.type === 'reparent-object';
+      command.type === 'dissolve-object-group' || command.type === 'reparent-object' || command.type === 'set-uv';
     if (!sceneOnly) validateGraph(draft);
     const meshes = sceneOnly ? surfaceMeshes() : generateSurfaceMeshes(draft);
     if (!sceneOnly) {
@@ -352,10 +359,12 @@ export function createDocument() {
       }
     }
     const geometry = sceneOnly ? graph : draft;
+    const uv = draft.uv && [...draft.uv.seams].some(id => !draft.edges.has(id))
+      ? { ...draft.uv, seams: new Set([...draft.uv.seams].filter(id => draft.edges.has(id))) } : draft.uv;
     const snapshot = { vertices: geometry.vertices, edges: geometry.edges, surfaces: geometry.surfaces,
       ...(draft.objectNames.size ? { objectNames: draft.objectNames } : {}),
       ...(draft.objectGroups.size ? { objectGroups: draft.objectGroups } : {}),
-      ...(draft.objectParents.size ? { objectParents: draft.objectParents } : {}) };
+      ...(draft.objectParents.size ? { objectParents: draft.objectParents } : {}), ...(uv ? { uv } : {}) };
     meshCache.set(snapshot, meshes);
     return { draft, selection, snapshot };
   }
@@ -380,7 +389,8 @@ export function createDocument() {
       graph = { vertices: new Map(source.vertices), edges: new Map(source.edges), surfaces,
         ...(source.objectNames?.size ? { objectNames: new Map(source.objectNames) } : {}),
         ...(source.objectGroups?.size ? { objectGroups: new Set(source.objectGroups) } : {}),
-        ...(source.objectParents?.size ? { objectParents: new Map(source.objectParents) } : {}) };
+        ...(source.objectParents?.size ? { objectParents: new Map(source.objectParents) } : {}),
+        ...(source.uv ? { uv: { ...source.uv, seams: new Set(source.uv.seams) } } : {}) };
       meshCache.set(graph, meshes);
       nextVertex = next.vertex;
       nextEdge = next.edge;

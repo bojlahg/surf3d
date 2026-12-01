@@ -1,5 +1,6 @@
 export type Id = string;
 export type Vec3 = readonly [number, number, number];
+export type Vec2 = readonly [number, number];
 export type Quad = readonly [number, number, number, number];
 export type Unit = 'm' | 'cm' | 'mm';
 
@@ -33,6 +34,12 @@ export interface DirectedEdge {
 export type SurfaceShape = 'flat' | 'guided' | 'convex' | 'concave';
 export type SurfaceTopology = 'grid' | 'radial' | 'minimal';
 export type Refinement = 0 | 1 | 2;
+export interface UvSettings {
+  readonly layout?: 'patches' | 'joined';
+  readonly projection: 'planar' | 'cylindrical' | 'spherical';
+  readonly axis: 'x' | 'y' | 'z';
+  readonly seams: ReadonlySet<Id>;
+}
 
 export interface Surface {
   readonly id: Id;
@@ -53,6 +60,7 @@ export interface ConstructionGraph {
   readonly objectNames?: ReadonlyMap<Id, string>;
   readonly objectGroups?: ReadonlySet<Id>;
   readonly objectParents?: ReadonlyMap<Id, Id>;
+  readonly uv?: UvSettings;
 }
 
 export interface ObjectTransform {

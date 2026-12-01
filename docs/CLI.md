@@ -1,0 +1,44 @@
+# Surfer3D CLI
+
+Run the local CLI from the repository after installing the project dependencies with `npm ci`. It uses the project's Node runtime and works on the same `.s3d` files as the editor.
+
+```sh
+npm run --silent surfer3d -- build examples/20-hollow-cylinder.recipe.json --out rotor.s3d --require-solid Rotor
+npm run --silent surfer3d -- inspect rotor.s3d --json
+npm run --silent surfer3d -- check rotor.s3d --require-solid Rotor --uv --json
+npm run --silent surfer3d -- uv rotor.s3d --out rotor-joined.s3d --projection cylindrical --axis y
+npm run --silent surfer3d -- export rotor-joined.s3d --out rotor.glb --require-solid Rotor
+```
+
+`--json` emits one report on stdout. Exit status `0` means success, `1` means a check failed, and `2` means a recipe, project, argument, or I/O error. `build --dry-run` validates without writing a project. A failed build or export leaves the destination untouched. `build` reports the stable IDs assigned to named recipe references. `inspect` lists those ID types as well as object names, hierarchy, and saved UV settings.
+
+## Recipe version 1
+
+The recipe is a JSON object with `version: 1`, a `name`, and an `operations` array. Optional `units` sets the displayed units (`m`, `cm`, or `mm`). All input distances and positions are in meters. Y is up. An operation's optional `id` makes its result available under a unique name. `vertex`, `edge`, `ring`, and `group` require an ID. Geometry operations refer to earlier aliases. Groups may refer to any alias in the recipe. Unknown fields and references produce an error.
+
+| Operation | Fields and behavior |
+| --- | --- |
+| `vertex` | `position: [x, y, z]`. |
+| `edge` | `from` and `to` reference vertices. Optional `controls: [[x, y, z], [x, y, z]]` sets the two absolute Bézier handle positions. |
+| `surface` | `edges` references a loop of three to six edges in any order. Optional `shape` is `flat`, `guided`, `convex`, or `concave`. Optional `topology` is `grid`, `radial`, or `minimal`. `bulge` is a distance and `flip` reverses the chosen winding. |
+| `box` | `size: [width, height, depth]` and optional `center`. Creates an outward closed shell. |
+| `sphere` | `radius`, optional `center`, and optional `divisions` per cube side (2–10, default 4). Creates a closed Bézier approximation. |
+| `cylinder` | `radius`, `height`, optional `innerRadius`, `center`, and `segments` (4–128, default 16). `caps` is `both`, `top`, `bottom`, or `none`. A positive `innerRadius` creates a through-bore. |
+| `ring` | `radius`, optional `center`, `axis` (`x`, `y`, or `z`), `rotation` in degrees, `segments` (3–128, default 12), and `curved` (default `true`). Creates edges and saves the ordered vertices under its alias. |
+| `loft` | `from` and `to` take ring aliases or arrays of ordered vertex aliases. The two loops need equal lengths and corresponding vertices. `flip` reverses the resulting patch winding. |
+| `cap` | `outer` is a ring alias or ordered vertex array. Optional `inner` creates an annular cap with equal loop counts and matching order. Without `inner`, the cap uses a central fan and expects a convex, planar loop. `flip` reverses the resulting winding. If an ID is supplied, it identifies the first patch. |
+| `group` | `children` lists part or group aliases. A geometry reference points to the construction object containing it. |
+
+Surface-creating operations accept `refinement: 0`, `1`, or `2`, with default `1`. Patches that share edges use the highest specified level in their connected shell. Optional `uv` accepts `layout` (`patches` or `joined`), `projection` (`planar`, `cylindrical`, or `spherical`), `axis` (`x`, `y`, or `z`), and `seams` as an array of edge aliases. Layout defaults to `patches`, projection to `planar`, and axis to `y`.
+
+## Solid validation and export
+
+`check` reports by construction object with open loops, inconsistent winding, non-manifold edges or vertices, degenerate faces, and mismatches between authored and generated boundaries. Geometry validation reports intersections before the solid check runs. Signed volume is available for closed, consistently oriented shells. Use `--require-solid` with an object ID, unique name, or group. Repeat it for multiple objects. `--require-solid all` targets every surface object. Open, valid shells are otherwise allowed. `build` and `export` also accept the solid requirement.
+
+`export` selects the format by the destination extension and stitches topology from shared construction seams. Separately modeled geometry retains separate vertices. `--patches` exports the original per-patch layout. FBX, OBJ, and PLY preserve quads. GLB exports triangles. OBJ UVs and normals use separate indices. GLB uses a single index and can split it at UV seams even when positions match. FBX and PLY currently export normals and geometry only.
+
+## UV layout and checks
+
+One-per-patch mode preserves the parameter grid of each four-sided Grid patch and projects other patch layouts onto a plane. Joined mode groups adjacent patches where their projected UVs agree, with automatic angular cuts and optional cuts at construction edges. Cylindrical mapping projects end caps onto planes. Manual seams can introduce an extra chart boundary when cutting through a connected set.
+
+Use `uv --layout patches` for individual islands or `uv --layout joined --projection cylindrical` for joined islands. Pass `--seam e12` repeatedly to add cuts and `--clear-seams` to clear existing cuts. The resulting `.s3d` stores the settings and edge IDs. `check --uv` reports overlaps, degenerate triangles, out-of-bounds UVs, and the maximum ratio of edge stretch within a triangle. Some projected layouts need additional seams or a different projection to pass. The Inspector lets you preview the atlas and click a finding to select the affected geometry.

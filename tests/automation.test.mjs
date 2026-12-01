@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { inspectSolids } from '../src/core/check-mesh.ts';
+import { inspectUv, unwrapUv } from '../src/core/uv.ts';
+import { createDocument } from '../src/project/document.ts';
+import { buildRecipe, RecipeError } from '../src/project/recipe.ts';
+import { parseProject, serializeProject } from '../src/project/file.ts';
+
+const rotor = JSON.parse(readFileSync(new URL('../examples/20-hollow-cylinder.recipe.json', import.meta.url), 'utf8'));
+const recipe = operations => ({ version: 1, name: 'Automation fixture', operations });
+
+test('recipe primitives produce positive closed volumes and report both boundaries of an uncapped tube', () => {
+  const { project, meshes, references } = buildRecipe(rotor);
+  const [closed] = inspectSolids(project.graph, meshes);
+  assert.equal(closed.id, references.Rotor);
+  assert.equal(project.graph.objectParents.get(references.Rotor), references.Assembly);
+  assert.deepEqual(closed.issues, []);
+  const expected = Math.PI * (.17 ** 2 - .075 ** 2) * .028;
+  assert.ok(Math.abs(closed.volumeM3 / expected - 1) < .003);
+  const openRecipe = structuredClone(rotor);
+  openRecipe.operations[0].caps = 'top';
+  const open = buildRecipe(openRecipe);
+  const [report] = inspectSolids(open.project.graph, open.meshes);
+  assert.equal(report.solid, false);
+  assert.equal(report.volumeM3, null);
+  assert.deepEqual(report.issues.map(issue => [issue.code, issue.entities.length]), [['OPEN_LOOP', 16], ['OPEN_LOOP', 16]]);
+  const solids = buildRecipe(recipe([{ op: 'box', size: [1, 2, 3] }, { op: 'sphere', radius: 1, divisions: 3, center: [4, 0, 0] }]));
+  const [box, sphere] = inspectSolids(solids.project.graph, solids.meshes);
+  assert.equal(box.solid, true);
+  assert.ok(Math.abs(box.volumeM3 - 6) < 1e-10);
+  assert.equal(sphere.solid, true);
+  assert.ok(Math.abs(sphere.volumeM3 / (Math.PI * 4 / 3) - 1) < .02);
+  const flipped = { ...solids.project.graph, surfaces: new Map(solids.project.graph.surfaces) };
+  flipped.surfaces.set('s1', { ...flipped.surfaces.get('s1'), normalFlipped: true });
+  assert.ok(inspectSolids(flipped)[0].issues.some(issue => issue.code === 'INCONSISTENT_WINDING'));
+});
+
+test('ring, loft, and cap share authored seam IDs and preserve a single shell', () => {
+  const { project, meshes } = buildRecipe(recipe([
+    { op: 'ring', id: 'low', radius: 1, center: [0, 0, 0], segments: 8 },
+    { op: 'ring', id: 'high', radius: .75, center: [0, 1, 0], segments: 8 },
+    { op: 'loft', id: 'shell', from: 'low', to: 'high' },
+    { op: 'cap', outer: 'low', flip: true }, { op: 'cap', outer: 'high' },
+  ]));
+  assert.equal(project.graph.surfaces.size, 24);
+  assert.ok(inspectSolids(project.graph, meshes)[0].solid);
+  assert.ok([...project.graph.edges.values()].some(edge => edge.curve === 'cubicBezier'));
+});
+
+test('authored patches form default UV islands and manual seams separate joined charts', () => {
+  const { project, meshes } = buildRecipe(rotor);
+  const atlas = unwrapUv(project.graph, meshes);
+  assert.equal(atlas.islands, project.graph.surfaces.size);
+  assert.equal(inspectUv(meshes, atlas).overlapPairs, 0);
+  const joined = { layout: 'joined', projection: 'cylindrical', axis: 'y', seams: new Set() };
+  const paired = unwrapUv(project.graph, meshes, joined);
+  assert.equal(paired.islands, 4);
+  assert.deepEqual(inspectUv(meshes, paired).degenerate, []);
+  assert.equal(inspectUv(meshes, paired).overlapPairs, 0);
+  const adjacentWall = [...project.graph.surfaces.get('s1').boundary].find(entry =>
+    project.graph.surfaces.get('s2').boundary.some(other => other.edgeId === entry.edgeId));
+  const seam = { ...joined, seams: new Set([adjacentWall.edgeId]) };
+  const split = unwrapUv(project.graph, meshes, seam);
+  assert.equal(split.islands, 5);
+  const doc = createDocument();
+  doc.replace(project.graph);
+  doc.dispatch({ type: 'set-uv', settings: seam });
+  assert.ok(doc.graph.uv.seams.has(adjacentWall.edgeId));
+  assert.equal(doc.undo(), true);
+  assert.equal(doc.graph.uv.layout, 'patches');
+  assert.equal(doc.redo(), true);
+  assert.deepEqual(parseProject(serializeProject({ ...project, graph: doc.graph })).graph.uv, seam);
+  const corrupted = new Map(atlas.uv);
+  corrupted.set('s2', atlas.uv.get('s1'));
+  const overlap = inspectUv(meshes, { uv: corrupted, islands: atlas.islands });
+  assert.ok(overlap.overlapPairs > 0 && overlap.overlapped.includes('s1') && overlap.overlapped.includes('s2'));
+});
+
+test('recipe errors identify an invalid operation or generated geometry', () => {
+  assert.throws(() => buildRecipe(recipe([{ op: 'vertex', id: 'p', position: [0, 0, 0] }, { op: 'edge', id: 'e', from: 'p', to: 'missing' }])),
+    error => error instanceof RecipeError && error.code === 'INVALID_OPERATION' && error.operations[0] === 2);
+  assert.throws(() => buildRecipe(recipe([{ op: 'box', size: [1, 1, 1] }, { op: 'box', size: [1, 1, 1], center: [.5, 0, 0] }])),
+    error => error instanceof RecipeError && error.code === 'INVALID_GEOMETRY' && error.operations.includes(1) && error.operations.includes(2));
+});
+
+test('CLI builds atomically, returns machine-readable failures, and exports stitched geometry with UV', () => {
+  const root = mkdtempSync(join(tmpdir(), 'surf3d-cli-'));
+  const entry = fileURLToPath(new URL('../cli/surfer3d.mjs', import.meta.url));
+  const call = (...args) => {
+    const execution = spawnSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', entry, ...args, '--json'], { encoding: 'utf8' });
+    assert.ifError(execution.error);
+    assert.equal(execution.stderr, '');
+    return { code: execution.status, result: JSON.parse(execution.stdout) };
+  };
+  try {
+    const input = join(root, 'recipe.json'), openInput = join(root, 'open.json'), output = join(root, 'rotor.s3d');
+    const open = structuredClone(rotor);
+    open.operations[0].caps = 'top';
+    writeFileSync(input, JSON.stringify(rotor));
+    writeFileSync(openInput, JSON.stringify(open));
+    assert.equal(call('build', input, '--out', output, '--dry-run').result.dryRun, true);
+    assert.equal(existsSync(output), false);
+    writeFileSync(output, 'existing-content');
+    const rejection = call('build', openInput, '--out', output, '--require-solid', 'Rotor');
+    assert.equal(rejection.code, 1);
+    assert.equal(rejection.result.parts[0].issues.length, 2);
+    assert.equal(readFileSync(output, 'utf8'), 'existing-content');
+    assert.equal(call('build', input, '--out', output, '--require-solid', 'Assembly').code, 0);
+    const mapped = join(root, 'mapped.s3d');
+    assert.equal(call('uv', output, '--out', mapped, '--projection', 'cylindrical').result.uv.islands, 4);
+    assert.equal(call('check', mapped, '--require-solid', 'o1', '--uv').code, 0);
+    assert.equal(call('inspect', mapped).result.objects.find(part => part.name === 'Rotor').parent, 'g1');
+    const formats = Object.fromEntries(['obj', 'glb', 'fbx', 'ply'].map(format => {
+      const path = join(root, `rotor.${format}`);
+      assert.equal(call('export', mapped, '--out', path, '--require-solid', 'Rotor').code, 0);
+      return [format, readFileSync(path)];
+    }));
+    const obj = formats.obj.toString('utf8').split('\n');
+    const directions = new Map();
+    for (const line of obj.filter(line => line.startsWith('f '))) {
+      const positions = line.slice(2).split(' ').map(corner => {
+        const [vertex, uv, normal] = corner.split('/').map(Number);
+        assert.ok(vertex > 0 && uv > 0 && normal > 0);
+        return vertex;
+      });
+      positions.forEach((from, index) => {
+        const to = positions[(index + 1) % positions.length];
+        const edge = [from, to].sort((a, b) => a - b).join(':');
+        const [uses, winding] = directions.get(edge) ?? [0, 0];
+        directions.set(edge, [uses + 1, winding + (from < to ? 1 : -1)]);
+      });
+    }
+    assert.ok([...directions.values()].every(([uses, winding]) => uses === 2 && winding === 0));
+    assert.ok(obj.some(line => line.startsWith('vt ')));
+    assert.equal(formats.glb.toString('ascii', 0, 4), 'glTF');
+    const bin = 28 + formats.glb.readUInt32LE(12);
+    const gltf = JSON.parse(formats.glb.toString('utf8', 20, bin - 8));
+    assert.ok(gltf.meshes.every(mesh => mesh.primitives.every(primitive => Number.isInteger(primitive.attributes.TEXCOORD_0))));
+    assert.equal(gltf.meshes.length, 1);
+    const [primitive] = gltf.meshes[0].primitives;
+    const accessor = index => {
+      const value = gltf.accessors[index];
+      const offset = bin + (gltf.bufferViews[value.bufferView].byteOffset ?? 0) + (value.byteOffset ?? 0);
+      return { ...value, offset };
+    };
+    const p = accessor(primitive.attributes.POSITION), indices = accessor(primitive.indices);
+    const positions = Array.from({ length: p.count }, (_, i) => [0, 1, 2].map(c => formats.glb.readFloatLE(p.offset + i * 12 + c * 4)).join(','));
+    const glbEdges = new Map();
+    for (let i = 0; i < indices.count; i += 3) {
+      const triangle = [0, 1, 2].map(local => indices.componentType === 5123
+        ? formats.glb.readUInt16LE(indices.offset + (i + local) * 2)
+        : formats.glb.readUInt32LE(indices.offset + (i + local) * 4));
+      triangle.forEach((from, index) => {
+        const to = triangle[(index + 1) % 3];
+        const [a, b] = [positions[from], positions[to]];
+        const edge = [a, b].sort().join(':');
+        const [uses, winding] = glbEdges.get(edge) ?? [0, 0];
+        glbEdges.set(edge, [uses + 1, winding + (a < b ? 1 : -1)]);
+      });
+    }
+    // A UV cut duplicates attributes, but the exported position at the seam must remain exact.
+    assert.ok([...glbEdges.values()].every(([uses, winding]) => uses === 2 && winding === 0));
+    assert.match(formats.fbx.toString('ascii', 0, 20), /^Kaydara FBX Binary/);
+    assert.match(formats.ply.toString('ascii', 0, 80), /^ply\nformat binary_little_endian/);
+  } finally {
+    for (const name of readdirSync(root)) unlinkSync(join(root, name));
+    rmdirSync(root);
+  }
+});

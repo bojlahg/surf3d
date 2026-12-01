@@ -25,6 +25,7 @@ import { setupSidePanels } from './panels.ts';
 import { createPrimitiveEditor } from './primitives.ts';
 import { createObjectEditor } from './objects.ts';
 import { createObjectTree } from './object-tree.ts';
+import { createMeshTools } from './mesh-tools.ts';
 
 type Tool = 'select' | 'object' | 'vertex' | 'line' | 'bezier' | 'primitive' | 'move' | 'connect';
 type SelectionMode = 'replace' | 'add' | 'subtract';
@@ -149,6 +150,11 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const depth = () => pane === sketch ? view.offset : 0;
   const primitivePlane = () => drawingPlane() ?? view.plane;
   const surfaceEditor = createSurfaceEditor(model, apply, requestDraw, refreshGizmo, () => ({ name: unit, scale: unitScale[unit] }), hiddenSurfaces);
+  const meshTools = createMeshTools(model.surfaceMeshes, settings => apply({ type: 'set-uv', settings }, 'UV layout applied.'), selectIssue, () => {
+    const display = get<HTMLSelectElement>('display-mode');
+    display.value = 'uv';
+    display.dispatchEvent(new Event('change'));
+  });
   const objectTree = createObjectTree({
     select: (id, event) => selectObject(id, selectionMode(event)),
     rename: renameObject,
@@ -270,6 +276,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       }
     }
     surfaceEditor.refresh(selected, contour);
+    meshTools.refresh(graph, selected, objectIds.size ? currentObjectState()?.target?.surfaces ?? new Set() : undefined);
     refreshGizmo();
     requestDraw();
   }
@@ -362,6 +369,22 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     updateSelection(entity ? [entity] : [], 'replace');
   }
 
+  function selectIssue(ids: readonly Id[]) {
+    const { vertices, edges, surfaces } = model.graph;
+    const matches: EntityRef[] = [];
+    for (const id of ids) {
+      if (edges.has(id)) { matches.push({ kind: 'edge', id }); hiddenEdges.delete(id); }
+      else if (surfaces.has(id)) { matches.push({ kind: 'surface', id }); hiddenSurfaces.delete(id); }
+      else if (vertices.has(id)) matches.push({ kind: 'vertex', id });
+    }
+    if (!matches.length) return;
+    const display = get<HTMLSelectElement>('display-mode');
+    if (matches.some(entity => entity.kind !== 'surface') && display.value !== 'wire') display.value = 'overlay';
+    visibilityRevision++;
+    switchTool('select');
+    updateSelection(matches, 'replace');
+  }
+
   function apply(command: Command, message: string): boolean {
     try {
       const before = model.graph;
@@ -372,7 +395,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
           [...model.graph.vertices.keys()].filter(id => !before.vertices.has(id)).map(id => ({ kind: 'vertex', id }));
         storeSelection(new Map(entities.map(entity => [entity.id, entity])));
       } else if (command.type !== 'translate-vertices' && command.type !== 'transform-objects' && command.type !== 'rename-object' &&
-          command.type !== 'reparent-object' && command.type !== 'create-object-group' && command.type !== 'dissolve-object-group') {
+          command.type !== 'reparent-object' && command.type !== 'create-object-group' && command.type !== 'dissolve-object-group' && command.type !== 'set-uv') {
         storeSelection(new Map(next ? [[next.id, next]] : []));
       }
     } catch (error) {

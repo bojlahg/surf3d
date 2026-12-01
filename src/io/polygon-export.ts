@@ -1,25 +1,37 @@
 import type { ConstructionGraph } from '../core/model.ts';
 import { BinaryWriter } from './binary-writer.ts';
-import { exportSurfaces, vertexNormals } from './mesh-data.ts';
+import { assembleMesh } from '../core/assembled-mesh.ts';
+import { unwrapUv } from '../core/uv.ts';
+import { exportSurfaces, meshComponents, vertexNormals } from './mesh-data.ts';
 
-export function exportObj(graph: ConstructionGraph): string {
+export function exportObj(graph: ConstructionGraph, weld = false): string {
   const patches = exportSurfaces(graph);
+  const assembled = weld ? assembleMesh(graph, patches) : undefined;
+  const atlas = graph.uv ? unwrapUv(graph, patches) : undefined;
   const lines = ['# Surfer3D', '# Y-up, meters'];
+  if (assembled) for (const position of assembled.positions) lines.push(`v ${position.join(' ')}`);
   let offset = 1;
   for (const [id, mesh] of patches) {
-    lines.push(`o Surface_${id.slice(1)}`);
-    for (const position of mesh.vertices) lines.push(`v ${position.join(' ')}`);
+    lines.push(`${weld ? 'g' : 'o'} Surface_${id.slice(1)}`);
+    if (!assembled) for (const position of mesh.vertices) lines.push(`v ${position.join(' ')}`);
     for (const normal of vertexNormals(mesh)) lines.push(`vn ${normal.join(' ')}`);
+    if (atlas) for (const point of atlas.uv.get(id)!) lines.push(`vt ${point.join(' ')}`);
+    const indices = assembled?.indices.get(id);
     for (const quad of mesh.quads) {
-      lines.push(`f ${quad.map(i => `${offset + i}//${offset + i}`).join(' ')}`);
+      lines.push(`f ${quad.map(i => {
+        const attribute = offset + i;
+        const position = indices ? indices[i] + 1 : attribute;
+        return `${position}/${atlas ? attribute : ''}/${attribute}`;
+      }).join(' ')}`);
     }
     offset += mesh.vertices.length;
   }
   return `${lines.join('\n')}\n`;
 }
 
-export function exportPly(graph: ConstructionGraph): ArrayBuffer {
-  const patches = [...exportSurfaces(graph).values()];
+export function exportPly(graph: ConstructionGraph, weld = false): ArrayBuffer {
+  const raw = exportSurfaces(graph);
+  const patches = weld ? meshComponents(graph, raw).map(({ mesh, id }) => ({ vertices: mesh.positions, quads: mesh.faces.map(face => face.quad), normal: raw.get(id)!.normal })) : [...raw.values()];
   const vertices = patches.reduce((count, mesh) => count + mesh.vertices.length, 0);
   const faces = patches.reduce((count, mesh) => count + mesh.quads.length, 0);
   if (vertices > 0x7fffffff) throw new Error('This mesh exceeds the PLY vertex index range.');

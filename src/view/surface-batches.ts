@@ -1,6 +1,7 @@
-import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshLambertMaterial } from 'three';
+import { BufferGeometry, Color, DataTexture, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshLambertMaterial, NearestFilter, RepeatWrapping } from 'three';
 import type { Raycaster } from 'three';
-import type { EntityRef, Id, Vec3 } from '../core/model.ts';
+import type { EntityRef, Id, Vec2, Vec3 } from '../core/model.ts';
+import type { DisplayMode } from './generated-mesh.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { sub } from '../core/vector.ts';
 import { objectTransformFunctions } from '../core/objects.ts';
@@ -19,18 +20,26 @@ export function createSurfaceBatches() {
   transparent.transparent = true;
   transparent.opacity = 0.55;
   transparent.depthWrite = false;
+  const texture = new DataTexture(Uint8Array.of(242, 242, 242, 255, 73, 83, 94, 255, 73, 83, 94, 255, 242, 242, 242, 255), 2, 2);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.repeat.set(12, 12);
+  texture.magFilter = texture.minFilter = NearestFilter;
+  texture.needsUpdate = true;
+  const checker = opaque.clone();
+  checker.map = texture;
   const lineMaterial = new LineBasicMaterial({ color: 0xc6d4e0, transparent: true, opacity: 0.65 });
   let batches = new Map<Id, ReturnType<typeof build>>();
   let paintedMotion: ObjectMotion | null | undefined;
 
-  function build(origin: Vec3, entries: Entry[], preview: boolean) {
-    const vertices: number[] = [], faces: number[] = [], linePositions: number[] = [];
+  function build(origin: Vec3, entries: Entry[], preview: boolean, uv?: ReadonlyMap<Id, readonly Vec2[]>) {
+    const vertices: number[] = [], faces: number[] = [], linePositions: number[] = [], texcoords: number[] = [];
     const owners: Id[] = [];
     const ranges = new Map<Id, { first: number; end: number }>();
     for (const [id, data] of entries) {
       const first = vertices.length / 3;
       const points = data.vertices.map(point => sub(point, origin));
       for (const point of points) vertices.push(...point);
+      if (uv) for (const point of uv.get(id)!) texcoords.push(...point);
       ranges.set(id, { first, end: vertices.length / 3 });
       const drawn = new Set<number>();
       for (const [a, b, c, d] of data.quads) {
@@ -49,8 +58,9 @@ export function createSurfaceBatches() {
     const geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(vertices, 3))
       .setAttribute('color', new Float32BufferAttribute(new Float32Array(vertices.length), 3)).setIndex(faces);
     geometry.computeVertexNormals();
+    if (uv) geometry.setAttribute('uv', new Float32BufferAttribute(texcoords, 2));
     geometry.computeBoundingBox();
-    const mesh = new Mesh(geometry, preview ? transparent : opaque);
+    const mesh = new Mesh(geometry, preview ? transparent : uv ? checker : opaque);
     mesh.position.set(...origin);
     mesh.renderOrder = preview ? 1 : 0;
     const wire = new LineSegments(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(linePositions, 3)), lineMaterial);
@@ -60,7 +70,7 @@ export function createSurfaceBatches() {
 
     let activeSelection: ReadonlyMap<Id, EntityRef> | undefined;
     return {
-      entries, origin, preview, mesh, wire, owners,
+      entries, origin, preview, mesh, wire, owners, uv,
       select(selection: ReadonlyMap<Id, EntityRef>) {
         if (activeSelection === selection) return;
         const colors = geometry.getAttribute('color');
@@ -83,17 +93,18 @@ export function createSurfaceBatches() {
   }
 
   function update(meshes: ReadonlyMap<Id, SurfaceMesh>, hidden: ReadonlySet<Id>, previewId: Id | null,
-    mode: 'wire' | 'surface' | 'overlay', selection: ReadonlyMap<Id, EntityRef>) {
+    mode: DisplayMode, selection: ReadonlyMap<Id, EntityRef>, uv?: ReadonlyMap<Id, readonly Vec2[]>) {
     // Validated patches share a packing origin per connected component. Keep that precision when batching.
     const components = new Map<Vec3, Entry[]>();
     const next = new Map<Id, ReturnType<typeof build>>();
     function add(origin: Vec3, entries: Entry[], preview: boolean) {
       const id = entries[0][0];
+      const coordinates = preview ? undefined : uv;
       let batch = batches.get(id);
-      if (batch?.preview !== preview || batch.entries.length !== entries.length ||
+      if (batch?.preview !== preview || batch.uv !== coordinates || batch.entries.length !== entries.length ||
           entries.some(([key, data], i) => key !== batch?.entries[i][0] || data !== batch.entries[i][1])) {
         batch?.dispose();
-        batch = build(origin, entries, preview);
+        batch = build(origin, entries, preview, coordinates);
       }
       batch.select(selection);
       batch.wire.visible = preview || mode === 'overlay';

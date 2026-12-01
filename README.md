@@ -74,9 +74,15 @@ For a selected edge or surface, toggle **Show in viewport** in the Inspector. Us
 
 The **Unsaved** indicator tracks edits and display-unit changes since the last save. **New** and **Open** ask before discarding edits, and supported browsers warn before a dirty page closes or reloads. Open checks the full document before replacing the current model.
 
-The [example projects](examples/README.md) include eighteen editable `.s3d` models, including curved shells, multipart assemblies, and automotive geometry.
+The [example projects](examples/README.md) include nineteen editable `.s3d` models, including curved shells, multipart assemblies, and automotive geometry.
 
 For a scale and orientation check, close the `2 × 1 × 0.5 m` box with six Grid patches. Save, reload, open, edit a vertex, and undo the edit. Export the mesh and check its three axis lengths. Unity imports FBX directly and can import GLB with [glTFast](https://docs.unity3d.com/Packages/com.unity.cloud.gltfast@6.12/manual/ImportEditor.html). When importing OBJ or PLY, use one meter per unit and Y up wherever the importer offers those settings.
+
+## CLI, solid checks, and UVs
+
+Use the [local CLI](docs/CLI.md) to build editable `.s3d` projects from JSON, inspect IDs and hierarchy, check solids, apply UV layouts, and export meshes. Run `npm run --silent surfer3d -- --help` from the repository. The [hollow cylinder recipe](examples/20-hollow-cylinder.recipe.json) demonstrates a complete solid with a through-bore and optional joined cylindrical UVs.
+
+In the Inspector, **Mesh diagnostics → Check solid** reports issues by object. Select an issue to reveal its edges, vertices, or patches. Open **UV layout** to apply a packed atlas, preview its islands, or check for overlapping, degenerate, and out-of-bounds UVs. Each construction patch is an island by default. Choose **Join by projection** for planar, cylindrical, or spherical mapping, with optional cuts on selected construction edges. **Display → UV Checker** shows the UVs on the model. Applied settings persist in `.s3d` and export to GLB and OBJ.
 
 ## MVP limitations
 

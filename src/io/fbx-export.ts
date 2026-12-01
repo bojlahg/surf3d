@@ -1,7 +1,7 @@
 import type { ConstructionGraph } from '../core/model.ts';
 import { sub } from '../core/vector.ts';
 import { BinaryWriter } from './binary-writer.ts';
-import { exportSurfaces, vertexNormals } from './mesh-data.ts';
+import { exportSurfaces, meshComponents, vertexNormals } from './mesh-data.ts';
 
 const encoder = new TextEncoder();
 const version = 7400;
@@ -64,8 +64,11 @@ function writeNode(writer: BinaryWriter, item: Node) {
   writer.setU32(header, writer.size);
 }
 
-export function exportFbx(graph: ConstructionGraph, name: string): ArrayBuffer {
-  const patches = exportSurfaces(graph);
+export function exportFbx(graph: ConstructionGraph, name: string, weld = false): ArrayBuffer {
+  const raw = exportSurfaces(graph);
+  const patches = weld ? new Map(meshComponents(graph, raw).map(({ mesh, id, origin }) => [id, {
+    origin, vertices: mesh.positions, quads: mesh.faces.map(face => face.quad), normal: raw.get(id)!.normal,
+  }] as const)) : raw;
   const objects: Node[] = [];
   const connections: Node[] = [];
   for (const [id, mesh] of patches) {

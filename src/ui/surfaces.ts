@@ -6,6 +6,7 @@ import type { ConstructionGraph, EntityRef, GuideT, Id, MoveTarget, Refinement, 
 import { add, scale, sub } from '../core/vector.ts';
 import type { Command, createDocument, MotionCommand } from '../project/document.ts';
 import type { DisplayMode, SurfacePaint } from '../view/generated-mesh.ts';
+import { unwrapUv } from '../core/uv.ts';
 
 type GuideTarget = Extract<MoveTarget, { kind: 'guide' }>;
 type SurfaceCommand = Extract<Command, { type: 'create-surface' | 'update-surface' }>;
@@ -272,6 +273,9 @@ export function createSurfaceEditor(
     });
   }
 
+  let uvPreview: { graph: ConstructionGraph; meshes: SurfacePaint['meshes']; uv: SurfacePaint['uv'] } | undefined;
+  const showsFramework = () => display.value === 'wire' || display.value === 'overlay';
+
   function paint(moving: Drag | null): SurfacePaint {
     if (moving !== previousDrag) {
       previousDrag = moving;
@@ -287,13 +291,16 @@ export function createSurfaceEditor(
     const ids = selected?.kind === 'surface' ? [selected.id] : selected?.kind === 'edge' ?
       (surfaceAdjacency(model.graph).get(selected.id) ?? []).map(patch => patch.id) : [];
     const mode = display.value as DisplayMode;
-    const sides = !draft && mode !== 'surface' && (showGuides.checked || showRibbon.checked) ? ids.filter(id => !hidden.has(id)).map((id, index) => ({
+    if (mode === 'uv' && (uvPreview?.graph !== graph || uvPreview.meshes !== collection)) {
+      uvPreview = { graph, meshes: collection, uv: unwrapUv(graph, collection).uv };
+    }
+    const sides = !draft && showsFramework() && (showGuides.checked || showRibbon.checked) ? ids.filter(id => !hidden.has(id)).map((id, index) => ({
       id, color: surfaceColors[index % surfaceColors.length],
       guides: (collection.get(id)?.guides ?? []).filter(guide => selected?.kind !== 'edge' || guide.edgeId === selected.id),
     })) : [];
     const guides = showGuides.checked ? sides.flatMap(side => side.guides.map(guide => ({ ...guide, surfaceId: side.id, color: side.color }))) : [];
     const ribbons = showRibbon.checked ? sides.flatMap(side => ribbon(graph, side.id, side.color, side.guides)) : [];
-    return { meshes: collection, hidden, previewId: preview?.selection?.id ?? null, mode, guides, ribbons, activeGuide };
+    return { meshes: collection, hidden, previewId: preview?.selection?.id ?? null, mode, uv: mode === 'uv' ? uvPreview?.uv : undefined, guides, ribbons, activeGuide };
   }
 
   function cancelPreview() {
@@ -359,10 +366,10 @@ export function createSurfaceEditor(
     refresh, paint, cancelPreview, focusGuide, locateGuide, guidePlane, editCommand,
     get previewId() { return preview?.selection?.id ?? null; },
     get frameworkVisible() {
-      return display.value !== 'surface' || ![...(preview?.graph ?? model.graph).surfaces.keys()].some(id => !hidden.has(id));
+      return showsFramework() || ![...(preview?.graph ?? model.graph).surfaces.keys()].some(id => !hidden.has(id));
     },
     get target() {
-      return showGuides.checked && display.value !== 'surface' && !draft &&
+      return showGuides.checked && showsFramework() && !draft &&
         activeGuide && activeGuide.id === selected?.id && !hidden.has(activeGuide.id) ? activeGuide : null;
     },
     get contourColor() { return contourError ? 0xff7878 : suggested ? 0x79e0a5 : 0x89c2ff; },

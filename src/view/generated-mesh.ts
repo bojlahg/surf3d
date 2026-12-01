@@ -2,17 +2,18 @@ import {
   BufferGeometry, Color, DirectionalLight, DoubleSide, Float32BufferAttribute, Group, HemisphereLight,
   LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Points, PointsMaterial,
 } from 'three';
-import type { EntityRef, Id, MoveTarget, Vec3 } from '../core/model.ts';
+import type { EntityRef, Id, MoveTarget, Vec2, Vec3 } from '../core/model.ts';
 import type { SurfaceGuideView, SurfaceMesh } from '../core/surfaces.ts';
 import { createSurfaceBatches } from './surface-batches.ts';
 
-export type DisplayMode = 'wire' | 'surface' | 'overlay';
+export type DisplayMode = 'wire' | 'surface' | 'overlay' | 'uv';
 
 export interface SurfacePaint {
   meshes: ReadonlyMap<Id, SurfaceMesh>;
   hidden: ReadonlySet<Id>;
   previewId: Id | null;
   mode: DisplayMode;
+  uv?: ReadonlyMap<Id, readonly Vec2[]>;
   guides: ReadonlyArray<SurfaceGuideView & { surfaceId: Id; color: number }>;
   ribbons: ReadonlyArray<{ points: ReadonlyArray<readonly [Vec3, Vec3]>; color: number }>;
   activeGuide: Extract<MoveTarget, { kind: 'guide' }> | null;
@@ -36,7 +37,7 @@ export function createSurfaceView() {
   group.add(content, keyLight, new HemisphereLight(0xe1ecff, 0x8399ac, 1.15));
 
   function update(paint: SurfacePaint, selection: ReadonlyMap<Id, EntityRef>) {
-    patches.update(paint.meshes, paint.hidden, paint.previewId, paint.mode, selection);
+    patches.update(paint.meshes, paint.hidden, paint.previewId, paint.mode, selection, paint.uv);
 
     const pointColors: number[] = [];
     const lineColors: number[] = [];
