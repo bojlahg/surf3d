@@ -37,6 +37,7 @@ export function createMeshTools(
   let graph: ConstructionGraph;
   let selected: EntityRef | null;
   let scope: ReadonlySet<Id> | undefined;
+  let instanceScope: ReadonlySet<Id> | undefined;
 
   function appendIssue(list: HTMLElement, label: string, ids: readonly Id[]) {
     const item = document.createElement('li');
@@ -159,7 +160,8 @@ export function createMeshTools(
   });
   get('check-mesh').addEventListener('click', () => {
     const { owners } = constructionObjects(graph);
-    const checked = scope ? new Set([...scope].map(id => owners.get(id))) : selected ? new Set([owners.get(selected.id)]) : undefined;
+    const checked = scope ? new Set([...Array.from(scope, id => owners.get(id)), ...instanceScope ?? []]) :
+      selected ? new Set([owners.get(selected.id)]) : undefined;
     const parts = inspectSolids(graph, meshes()).filter(part => part.quads && (!checked || checked.has(part.id)));
     const solids = parts.filter(part => part.solid).length;
     meshReport.hidden = false;
@@ -171,7 +173,8 @@ export function createMeshTools(
   return {
     resetViewport: viewport.resetView,
     showChecker(enabled: boolean) { checker.setAttribute('aria-pressed', String(enabled)); },
-    refresh(next: ConstructionGraph, entity: EntityRef | null, selectedSurfaces: ReadonlySet<Id> | undefined, highlighted: ReadonlySet<Id>) {
+    refresh(next: ConstructionGraph, entity: EntityRef | null, selectedSurfaces: ReadonlySet<Id> | undefined, highlighted: ReadonlySet<Id>,
+      selectedInstances?: ReadonlySet<Id>) {
       const changed = graph !== next;
       const uvChanged = changed && (!graph || graph.uv !== next.uv);
       if (changed) {
@@ -197,6 +200,7 @@ export function createMeshTools(
       graph = next;
       selected = entity;
       scope = selectedSurfaces;
+      instanceScope = selectedInstances;
       diagnostics.hidden = uvTools.hidden = !next.surfaces.size;
       pack.disabled = packForm.hidden = !next.uv || !next.surfaces.size;
       checker.disabled = generate.disabled = !next.surfaces.size;

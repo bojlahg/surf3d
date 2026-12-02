@@ -1,7 +1,7 @@
 import type { ConstructionGraph, Vec2 } from '../core/model.ts';
 import { sub } from '../core/vector.ts';
 import { BinaryWriter } from './binary-writer.ts';
-import { exportSurfaces, exportUvAtlas, meshComponents, vertexNormals } from './mesh-data.ts';
+import { exportScene, meshComponents, vertexNormals } from './mesh-data.ts';
 
 const encoder = new TextEncoder();
 const version = 7400;
@@ -87,9 +87,8 @@ function layerElement(type: string) {
   return node('LayerElement', [], [node('Type', [type]), node('TypedIndex', [0])]);
 }
 
-export function exportFbx(graph: ConstructionGraph, name: string, weld = Boolean(graph.uv)): ArrayBuffer {
-  const raw = exportSurfaces(graph);
-  const atlas = exportUvAtlas(graph, raw);
+export function exportFbx(source: ConstructionGraph, name: string, weld = Boolean(source.uv)): ArrayBuffer {
+  const { graph, meshes: raw, atlas } = exportScene(source);
   const patchNormals = weld && atlas && new Map([...raw].map(([id, mesh]) => [id, vertexNormals(mesh)]));
   // Corner attributes preserve UV cuts and patch normals without splitting FBX control points.
   const patches = weld ? meshComponents(graph, raw).map(({ mesh, id, origin }) => ({

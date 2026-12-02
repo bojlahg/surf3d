@@ -70,6 +70,7 @@ export interface ConstructionGraph {
   readonly objectNames?: ReadonlyMap<Id, string>;
   readonly objectGroups?: ReadonlySet<Id>;
   readonly objectParents?: ReadonlyMap<Id, Id>;
+  readonly instances?: ReadonlyMap<Id, ObjectInstance>;
   readonly uv?: UvSettings;
 }
 
@@ -77,6 +78,11 @@ export interface ObjectTransform {
   readonly translation: Vec3;
   readonly quaternion: readonly [number, number, number, number];
   readonly scale: number;
+}
+
+export interface ObjectInstance {
+  readonly source: Id;
+  readonly transform: ObjectTransform;
 }
 
 export type ObjectTransformMode = 'translate' | 'rotate' | 'scale';

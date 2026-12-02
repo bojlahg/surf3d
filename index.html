@@ -205,6 +205,7 @@
                     <label>Z <input name="z" type="number" value="0" step="any" required /></label>
                   </div>
                 </fieldset>
+                <label><input name="linked" type="checkbox" /> Linked instances</label>
                 <label><input name="stitch" type="checkbox" /> Stitch neighboring boundaries</label>
                 <fieldset id="radial-array-seams" hidden disabled>
                   <legend>Seam edges</legend>
@@ -220,6 +221,32 @@
                 </div>
                 <p id="radial-array-status" role="status" hidden></p>
                 <ul id="radial-array-issues" class="entity-list" hidden></ul>
+              </form>
+            </details>
+            <details id="object-copies" hidden>
+              <summary>Mirror and instances</summary>
+              <p id="instance-source" hidden></p>
+              <div class="tool-buttons" id="instance-actions" hidden>
+                <button type="button" id="instance-edit-source">Edit source</button>
+                <button type="button" id="instance-unique">Make unique</button>
+                <button type="button" id="instance-delete">Delete instance</button>
+              </div>
+              <form id="mirror-form">
+                <label>Mirror plane <select name="axis"><option value="x">YZ (X)</option><option value="y">XZ (Y)</option><option value="z">XY (Z)</option></select></label>
+                <label><span id="mirror-offset-label">Plane offset (m)</span> <input name="offset" type="number" step="any" value="0" required /></label>
+                <label><input name="weld" type="checkbox" checked /> Weld on the plane</label>
+                <button type="submit">Mirror</button>
+              </form>
+              <form id="instance-form">
+                <fieldset>
+                  <legend id="instance-offset-label">Linked copy offset (m)</legend>
+                  <div class="xyz">
+                    <label>X <input name="x" type="number" step="any" value="1" required /></label>
+                    <label>Y <input name="y" type="number" step="any" value="0" required /></label>
+                    <label>Z <input name="z" type="number" step="any" value="0" required /></label>
+                  </div>
+                </fieldset>
+                <button type="submit">Create linked copy</button>
               </form>
             </details>
           </section>

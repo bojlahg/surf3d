@@ -54,6 +54,10 @@ Select one object and open **Radial array** in the Inspector. Enter an axis, its
 
 For an open sector, enable **Stitch neighboring boundaries** and pick or enter the edge IDs for its start and end. The two boundaries must be matching open chains or loops with the same segmentation and curve types. The preview marks the first seam's edge pairs and shows any deviation above the tolerance, including mismatched Bézier handles. Applying shares vertices and edges at every neighboring seam, including the last-to-first seam for a full circle. Use **Check solid** to verify the result. Try the [Brake Rotor Sector example](examples/README.md#automotive-studies).
 
+Open **Mirror and instances** on a selected construction object. **Mirror** reflects it across a world-axis plane at the specified offset. Enable **Weld on the plane** to share seam vertices and edges when reflecting an open half. Remove any surface closing that half on the mirror plane before welding. A reflection preserves the geometry of curves and guides and corrects surface winding.
+
+Use **Create linked copy** with a world offset, or enable **Linked instances** in a radial array. Instances share editable geometry and UVs with their source and have their own scene transforms. Select an instance and choose **Edit source** to locate the original. **Make unique** converts the instance into editable construction geometry, and **Delete instance** removes its placement. The S3D project saves the links. Mesh exports include every placement.
+
 ## Surfaces
 
 Select one boundary edge and Shift-click the rest in any order. For an exact selection, open **Select by ID** in the Inspector and enter the edge IDs together, such as `e1, e2, e3, e4`. The editor assembles a closed contour of three to six edges through shared vertices. Choose **Create Surface**, set the topology and shape in the Inspector, and click **Apply**.

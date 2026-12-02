@@ -1,9 +1,9 @@
 import { validateGraph } from '../core/graph.ts';
-import type { ConstructionGraph, DirectedEdge, Edge, GuideSample, Id, Quad, Refinement, Surface, Unit, UvSettings, Vec2, Vec3, Vertex } from '../core/model.ts';
+import type { ConstructionGraph, DirectedEdge, Edge, GuideSample, Id, ObjectInstance, Quad, Refinement, Surface, Unit, UvSettings, Vec2, Vec3, Vertex } from '../core/model.ts';
 import { surfaceComponents, validateSurfaces } from '../core/surfaces.ts';
 import { nextEntityCounters } from './document.ts';
 import type { EntityCounters } from './document.ts';
-import { constructionObjects, validateObjectParents } from '../core/objects.ts';
+import { constructionObjects, validateInstances, validateObjectParents } from '../core/objects.ts';
 import { validateUvPacking } from '../core/uv-packing.ts';
 import { validateSharpAngle } from '../core/uv-charts.ts';
 import { validateUvEdits } from '../core/uv-edit.ts';
@@ -54,7 +54,7 @@ function vector(value: unknown, field: string): Vec3 {
   return [x, y, z];
 }
 
-function entityId(value: unknown, kind: 'v' | 'e' | 's' | 'o' | 'g', field: string): Id {
+function entityId(value: unknown, kind: 'v' | 'e' | 's' | 'o' | 'g' | 'i', field: string): Id {
   const id = text(value, field);
   const number = id.slice(1);
   if (id[0] !== kind || !/^[1-9][0-9]*$/.test(number) || !Number.isSafeInteger(Number(number))) {
@@ -64,7 +64,8 @@ function entityId(value: unknown, kind: 'v' | 'e' | 's' | 'o' | 'g', field: stri
 }
 
 function sceneNodeId(value: unknown, field: string): Id {
-  return entityId(value, typeof value === 'string' && value.startsWith('g') ? 'g' : 'o', field);
+  const prefix = typeof value === 'string' && value[0];
+  return entityId(value, prefix === 'g' || prefix === 'i' ? prefix : 'o', field);
 }
 
 function entities<T extends { id: Id }>(value: unknown, field: string, parse: (item: Record<string, unknown>) => T) {
@@ -192,7 +193,19 @@ export function parseProject(source: string): ProjectFile {
       objectGroups.add(id);
     }
   }
-  const graph = { vertices, edges, surfaces, ...(objectGroups.size ? { objectGroups } : {}) };
+  const instances = new Map<Id, ObjectInstance>();
+  if (raw.instances !== undefined) for (const [key, value] of Object.entries(record(raw.instances, 'Instances'))) {
+    const id = entityId(key, 'i', 'Instance ID');
+    const instance = record(value, `Instance ${id}`);
+    const transform = record(instance.transform, `Instance ${id} transform`);
+    const rotation = list(transform.quaternion, 'Instance rotation');
+    if (rotation.length !== 4) throw new Error('Instance rotation needs four quaternion coordinates.');
+    const [x, y, z, w] = rotation.map(value => finite(value, 'Instance rotation'));
+    instances.set(id, { source: entityId(instance.source, 'o', 'Instance source'), transform: {
+      quaternion: [x, y, z, w], translation: vector(transform.translation, 'Instance translation'), scale: finite(transform.scale, 'Instance scale'),
+    } });
+  }
+  const graph = { vertices, edges, surfaces, ...(objectGroups.size ? { objectGroups } : {}), ...(instances.size ? { instances } : {}) };
   applyRefinement(graph, surfaces, raw.componentRefinement);
   validateGraph(graph);
   for (const [id, minimalPartition] of validateSurfaces(graph)) {
@@ -206,6 +219,7 @@ export function parseProject(source: string): ProjectFile {
     edge: finite(counters.edge, 'Next edge ID'),
     surface: finite(counters.surface, 'Next surface ID'),
     ...(counters.group === undefined ? {} : { group: finite(counters.group, 'Next group ID') }),
+    ...(counters.instance === undefined ? {} : { instance: finite(counters.instance, 'Next instance ID') }),
   });
   const objectNames = new Map<Id, string>();
   if (raw.objectNames !== undefined) {
@@ -252,6 +266,7 @@ export function parseProject(source: string): ProjectFile {
   }
   const scene = { ...graph, ...(objectNames.size ? { objectNames } : {}), ...(objectParents.size ? { objectParents } : {}), ...(uv ? { uv } : {}) };
   validateObjectParents(scene);
+  validateInstances(scene);
   return { projectId, name, units, graph: scene, nextIds };
 }
 
@@ -279,6 +294,7 @@ export function serializeProject(project: ProjectFile): string {
     ...(graph.objectNames?.size ? { objectNames: Object.fromEntries(graph.objectNames) } : {}),
     ...(graph.objectGroups?.size ? { objectGroups: [...graph.objectGroups] } : {}),
     ...(graph.objectParents?.size ? { objectParents: Object.fromEntries(graph.objectParents) } : {}),
+    ...(graph.instances?.size ? { instances: Object.fromEntries(graph.instances) } : {}),
     ...(graph.uv ? { uv: serializeUvSettings(graph.uv) } : {}),
   };
   return `${JSON.stringify(value, null, 2)}\n`;

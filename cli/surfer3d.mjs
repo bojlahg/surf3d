@@ -11,12 +11,15 @@ import { packEditedUv } from '../src/core/uv-edit.ts';
 import { defaultUvPacking, validateUvPacking } from '../src/core/uv-packing.ts';
 import { validateSharpAngle } from '../src/core/uv-charts.ts';
 import { exportMesh } from '../src/io/mesh-export.ts';
+import { createDocument } from '../src/project/document.ts';
 
 const usage = `Surfer3D CLI
 
   build recipe.json --out model.s3d [--require-solid ID] [--dry-run] [--json]
   inspect model.s3d [--json]
   check model.s3d [--require-solid ID] [--uv] [--json]
+  mirror model.s3d --out mirrored.s3d --object ID [--axis x|y|z] [--plane-offset M] [--weld] [--json]
+  instance model.s3d --out linked.s3d --object ID --offset X,Y,Z [--json]
   uv model.s3d --out mapped.s3d [--layout relaxed|patches|joined] [--projection planar|cylindrical|spherical] [--sharp-angle DEG]
       [--axis x|y|z] [--seam EDGE_ID] [--clear-seams] [--resolution PX] [--padding PX]
       [--packing-method bounds|polygons] [--rotate|--no-rotate] [--json]
@@ -29,6 +32,8 @@ const allowed = {
   build: { out: 'value', 'require-solid': 'repeat', 'dry-run': 'flag' },
   inspect: {},
   check: { 'require-solid': 'repeat', uv: 'flag' },
+  mirror: { out: 'value', object: 'value', axis: 'value', 'plane-offset': 'value', weld: 'flag' },
+  instance: { out: 'value', object: 'value', offset: 'value' },
   uv: { out: 'value', layout: 'value', projection: 'value', axis: 'value', seam: 'repeat', 'clear-seams': 'flag',
     'sharp-angle': 'value', resolution: 'value', padding: 'value', 'packing-method': 'value', rotate: 'flag', 'no-rotate': 'flag' },
   export: { out: 'value', 'require-solid': 'repeat', patches: 'flag' },
@@ -133,10 +138,35 @@ async function execute(command, input, flags) {
 
   const project = await load(input);
   const { graph } = project;
+  if (command === 'mirror' || command === 'instance') {
+    const out = destination(input, flags, ['.s3d']);
+    const selector = flags.get('object');
+    if (!selector) throw new Error('Specify one object with --object.');
+    const { objects } = constructionObjects(graph);
+    const matches = objects.has(selector) ? [objects.get(selector)] : [...objects.values()].filter(part => part.name === selector);
+    if (matches.length !== 1) throw new Error(matches.length ? `Object name ${selector} is ambiguous. Use its ID.` : `Object ${selector} was not found.`);
+    const id = matches[0].id;
+    const doc = createDocument();
+    doc.replace(graph, project.nextIds);
+    const linked = `i${doc.nextIds.instance ?? 1}`;
+    if (command === 'mirror') {
+      doc.dispatch({ type: 'mirror-object', id, axis: choice(flags.get('axis') ?? 'x', ['x', 'y', 'z'], '--axis'),
+        offset: Number(flags.get('plane-offset') ?? 0), weld: flags.has('weld') });
+    } else {
+      const parts = flags.get('offset')?.split(',') ?? [];
+      if (parts.length !== 3 || parts.some(value => !value.trim() || !Number.isFinite(Number(value)))) {
+        throw new Error('Provide three finite meter coordinates with --offset X,Y,Z.');
+      }
+      doc.dispatch({ type: 'create-instance', id, offset: parts.map(Number) });
+    }
+    await writeAtomic(out, serializeProject({ ...project, graph: doc.graph, nextIds: doc.nextIds }));
+    return { ok: true, output: out, source: id, ...(command === 'instance' ? { instance: linked } : {}) };
+  }
   if (command === 'inspect') {
     const { objects } = constructionObjects(graph);
     return { ok: true, name: project.name, units: project.units, objects: [...objects.values()].map(part => ({
       id: part.id, name: part.name, parent: graph.objectParents?.get(part.id) ?? null, group: part.group,
+      ...(part.instance ? { instance: part.instance } : {}),
       vertices: [...part.vertices], edges: [...part.edges], surfaces: [...part.surfaces],
     })), uv: graph.uv && serializeUvSettings(graph.uv) };
   }

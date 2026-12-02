@@ -39,6 +39,7 @@ export function createRadialArrayEditor(
   const edges = (name: string) => input(name).value.toLowerCase().split(/[\s,]+/).filter(Boolean);
   form.addEventListener('input', () => {
     fields.disabled = fields.hidden = !input('stitch').checked;
+    input('linked').disabled = input('stitch').checked;
     if (fields.disabled) setPicking();
     clearPreview();
   });
@@ -53,6 +54,7 @@ export function createRadialArrayEditor(
     const settings: RadialArraySettings = {
       source, center: [input('x').valueAsNumber / scale, input('y').valueAsNumber / scale, input('z').valueAsNumber / scale],
       axis: input('axis').value as RadialArraySettings['axis'], count: input('count').valueAsNumber, sweep: input('sweep').valueAsNumber,
+      ...(!input('linked').disabled && input('linked').checked ? { linked: true } : {}),
       ...(input('stitch').checked ? { seam: {
         start: edges('start'), end: edges('end'), tolerance: input('tolerance').valueAsNumber / scale,
       } } : {}),
@@ -114,7 +116,7 @@ export function createRadialArrayEditor(
     },
     refresh(next: ConstructionGraph, selected: ReadonlySet<Id>, nextUnit: Unit, nextScale: number) {
       const node = selected.size === 1 ? constructionObjects(next).objects.get(selected.values().next().value!) : undefined;
-      const nextId = node?.group === false ? node.id : undefined;
+      const nextId = node && !node.group && !node.instance ? node.id : undefined;
       if (source !== nextId || graph !== next) {
         if (source !== nextId) {
           input('start').value = input('end').value = '';

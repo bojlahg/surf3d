@@ -3,11 +3,10 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import type { ConstructionGraph } from '../core/model.ts';
 import { sub } from '../core/vector.ts';
 import { createSurfaceGeometry } from '../view/surface-geometry.ts';
-import { exportSurfaces, exportUvAtlas, meshComponents } from './mesh-data.ts';
+import { exportScene, meshComponents } from './mesh-data.ts';
 
-export async function exportGlb(graph: ConstructionGraph, name: string, weld = false): Promise<ArrayBuffer> {
-  const patches = exportSurfaces(graph);
-  const atlas = exportUvAtlas(graph, patches);
+export async function exportGlb(source: ConstructionGraph, name: string, weld = false): Promise<ArrayBuffer> {
+  const { graph, meshes: patches, atlas } = exportScene(source);
   const output = new Group();
   output.name = name;
   const material = new MeshStandardMaterial({ color: 0x8b919a, roughness: 0.72, metalness: 0 });

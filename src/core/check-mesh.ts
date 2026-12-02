@@ -114,7 +114,7 @@ export function inspectSolids(graph: ConstructionGraph, meshes: ReadonlyMap<Id, 
     if (!byObject.has(id)) byObject.set(id, []);
     byObject.get(id)!.push(face);
   }
-  return [...objects.values()].filter(part => !part.group).map(part => {
+  const reports = [...objects.values()].filter(part => !part.group && !part.instance).map(part => {
     const issues: MeshIssue[] = [];
     const boundary = new Set([...part.edges].filter(id => adjacent.get(id)?.length === 1));
     const boundaryEdges = boundary.size;
@@ -149,4 +149,12 @@ export function inspectSolids(graph: ConstructionGraph, meshes: ReadonlyMap<Id, 
     const result = faces.length ? checkObject(assembled, faces, issues, expectedMeshBoundary) : { meshBoundaryEdges: 0, volumeM3: null };
     return { id: part.id, name: part.name, solid: !issues.length, boundaryEdges, quads: faces.length, ...result, issues };
   });
+  if (!graph.instances?.size) return reports;
+  const sources = new Map(reports.map(report => [report.id, report]));
+  for (const [id, instance] of graph.instances) {
+    const source = sources.get(instance.source)!;
+    reports.push({ ...source, id, name: objects.get(id)!.name,
+      volumeM3: source.volumeM3 === null ? null : source.volumeM3 * instance.transform.scale ** 3 });
+  }
+  return reports;
 }

@@ -98,8 +98,9 @@ export function createObjectTree(actions: TreeActions) {
       button.type = 'button';
       button.dataset.object = object.id;
       if (object.group) button.dataset.group = '';
+      if (object.instance) button.dataset.instance = '';
       button.draggable = true;
-      button.title = `${object.name} · Double-click or F2 to rename`;
+      button.title = `${object.name}${object.instance ? ` · Source ${objects.get(object.instance.source)!.name}` : ''} · Double-click or F2 to rename`;
       const label = document.createElement('span');
       label.className = 'object-label';
       label.textContent = object.name;

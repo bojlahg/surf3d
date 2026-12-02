@@ -31,6 +31,12 @@ The recipe is a JSON object with `version: 1`, a `name`, and an `operations` arr
 
 Surface-creating operations accept `refinement: 0`, `1`, or `2`, with default `1`. Patches that share edges use the highest specified level in their connected shell. Optional `uv` accepts `layout` (`relaxed`, `patches`, or `joined`), `projection` (`planar`, `cylindrical`, or `spherical`), `axis` (`x`, `y`, or `z`), `sharpAngle` in degrees, and `seams` as an array of edge aliases. Recipe layout defaults to `patches`, projection to `planar`, and axis to `y`.
 
+## Mirror and linked copies
+
+Use `mirror model.s3d --out mirrored.s3d --object o1 --axis x --plane-offset 0 --weld` to reflect a part across the YZ plane and share construction edges on that plane. For separate mirrored parts, omit `--weld`. Remove a cap on the mirror plane before welding an open half.
+
+Use `instance model.s3d --out linked.s3d --object o1 --offset 1,0,0` to place a linked copy one meter farther along X. Both commands accept a scene ID or unique name. `inspect` lists each instance with its source and transform. Solid checks and mesh exports include the saved placements.
+
 ## Solid validation and export
 
 `check` reports by construction object with open loops, inconsistent winding, non-manifold edges or vertices, degenerate faces, and mismatches between authored and generated boundaries. Geometry validation reports intersections before the solid check runs. Signed volume is available for closed, consistently oriented shells. Use `--require-solid` with an object ID, unique name, or group. Repeat it for multiple objects. `--require-solid all` targets every surface object. Open, valid shells are otherwise allowed. `build` and `export` also accept the solid requirement.

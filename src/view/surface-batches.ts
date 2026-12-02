@@ -128,7 +128,7 @@ export function createSurfaceBatches() {
     paintedMotion = undefined;
   }
 
-  function pick(ray: Raycaster): Id | null {
+  function pickHit(ray: Raycaster) {
     let best = Infinity;
     let id: Id | null = null;
     for (const batch of batches.values()) {
@@ -139,7 +139,7 @@ export function createSurfaceBatches() {
         id = batch.owners[hit.faceIndex];
       }
     }
-    return id;
+    return id === null ? undefined : { id, distance: best };
   }
 
   function paintObjectMotion(motion: ObjectMotion | null) {
@@ -165,5 +165,5 @@ export function createSurfaceBatches() {
     }
   }
 
-  return { group, update, pick, paintObjectMotion };
+  return { group, update, pick: (ray: Raycaster) => pickHit(ray)?.id ?? null, pickHit, paintObjectMotion, checker };
 }

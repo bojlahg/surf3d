@@ -5,6 +5,7 @@ import {
 import type { EntityRef, Id, MoveTarget, Vec2, Vec3 } from '../core/model.ts';
 import type { SurfaceGuideView, SurfaceMesh } from '../core/surfaces.ts';
 import { createSurfaceBatches } from './surface-batches.ts';
+import { createInstanceView } from './instances.ts';
 
 export type DisplayMode = 'wire' | 'surface' | 'overlay' | 'uv';
 
@@ -23,6 +24,7 @@ export function createSurfaceView() {
   const group = new Group();
   const content = new Group();
   const patches = createSurfaceBatches();
+  const instances = createInstanceView(patches.checker);
   const guides = new Group();
   const handles = new Points(new BufferGeometry(), new PointsMaterial({ size: 9, sizeAttenuation: false, vertexColors: true, depthTest: false, depthWrite: false }));
   const stems = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false }));
@@ -33,7 +35,7 @@ export function createSurfaceView() {
   ribbons.renderOrder = 4;
   const keyLight = new DirectionalLight(0xffffff, 1.15);
   keyLight.position.set(3, 6, 4);
-  content.add(patches.group, guides);
+  content.add(patches.group, instances.group, guides);
   group.add(content, keyLight, new HemisphereLight(0xe1ecff, 0x8399ac, 1.15));
 
   function update(paint: SurfacePaint, selection: ReadonlyMap<Id, EntityRef>) {
@@ -78,5 +80,6 @@ export function createSurfaceView() {
     }
   }
 
-  return { group, update, pick: patches.pick, paintObjectMotion: patches.paintObjectMotion, setOffset(offset: Vec3) { content.position.set(...offset); } };
+  return { group, update, pick: patches.pick, pickHit: patches.pickHit, instances,
+    paintObjectMotion: patches.paintObjectMotion, setOffset(offset: Vec3) { content.position.set(...offset); } };
 }

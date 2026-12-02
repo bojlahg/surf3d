@@ -1,17 +1,19 @@
 import { distance, edgePositions, geometryEpsilon, validateGraph, vertexPosition } from '../core/graph.ts';
 import { buildSurface, defaultTopology, dependentSurfaces, generateSurfaceMeshes, orderBoundary, sharedEdgeSamples, surfaceComponent, surfacePartitions } from '../core/surfaces.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
-import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, ObjectTransform, Refinement, Surface, SurfaceShape, SurfaceTopology, UvSettings, Vec3, Vertex } from '../core/model.ts';
+import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, ObjectInstance, ObjectTransform, Refinement, Surface, SurfaceShape, SurfaceTopology, UvSettings, Vec3, Vertex } from '../core/model.ts';
 import { add } from '../core/vector.ts';
 import { primitiveContour } from '../core/primitives.ts';
 import type { PrimitivePlacement } from '../core/primitives.ts';
-import { constructionObjects, invalidObjectParent, objectTarget, objectTransformFunctions, remapObjectMetadata, validateObjectParents, validateObjectTransform } from '../core/objects.ts';
+import { composeObjectTransforms, constructionObjects, identityTransform, invalidObjectParent, invertObjectTransform, objectTarget, objectTransformFunctions, remapObjectMetadata, validateInstances, validateObjectParents, validateObjectTransform } from '../core/objects.ts';
 import type { ObjectNameConflict } from '../core/objects.ts';
 import { documentUvAtlas } from '../core/uv.ts';
 import { validateSharpAngle } from '../core/uv-charts.ts';
 import { validateUvEdits } from '../core/uv-edit.ts';
 import type { RadialArraySettings } from '../core/radial-array.ts';
 import { applyRadialArray } from './radial-array.ts';
+import { planRadialArray } from '../core/radial-array.ts';
+import { makeInstanceUnique, mirrorObject, removeInstance } from './copy-commands.ts';
 
 type SurfaceSettings = {
   shape: SurfaceShape;
@@ -21,7 +23,7 @@ type SurfaceSettings = {
   refinement?: Refinement;
 };
 
-export interface EntityCounters { vertex: number; edge: number; surface: number; group?: number }
+export interface EntityCounters { vertex: number; edge: number; surface: number; group?: number; instance?: number }
 
 export function emptyGraph(): ConstructionGraph {
   return { vertices: new Map(), edges: new Map(), surfaces: new Map() };
@@ -40,6 +42,7 @@ export function nextEntityCounters(graph: ConstructionGraph, saved?: EntityCount
     edge: next(graph.edges.keys(), saved?.edge),
     surface: next(graph.surfaces.keys(), saved?.surface),
     ...(graph.objectGroups?.size || saved?.group !== undefined ? { group: next(graph.objectGroups ?? [], saved?.group) } : {}),
+    ...(graph.instances?.size || saved?.instance !== undefined ? { instance: next(graph.instances?.keys() ?? [], saved?.instance) } : {}),
   };
 }
 
@@ -49,6 +52,9 @@ export type Command =
   | { type: 'translate-vertices'; ids: readonly Id[]; delta: Vec3 }
   | { type: 'transform-objects'; ids: readonly Id[]; transform: ObjectTransform }
   | { type: 'radial-array'; settings: RadialArraySettings }
+  | { type: 'mirror-object'; id: Id; axis: 'x' | 'y' | 'z'; offset: number; weld: boolean }
+  | { type: 'create-instance'; id: Id; offset: Vec3 }
+  | { type: 'make-instance-unique' | 'delete-instance'; id: Id }
   | { type: 'rename-object'; id: Id; name: string }
   | { type: 'create-object-group' }
   | { type: 'dissolve-object-group'; id: Id }
@@ -74,16 +80,28 @@ interface DraftGraph {
   objectNames: Map<Id, string>;
   objectGroups: Set<Id>;
   objectParents: Map<Id, Id>;
+  instances: Map<Id, ObjectInstance>;
   uv?: UvSettings;
   nextVertex: number;
   nextEdge: number;
   nextSurface: number;
   nextGroup: number;
+  nextInstance: number;
 }
 
-function allocateId(draft: DraftGraph, counter: 'nextVertex' | 'nextEdge' | 'nextSurface' | 'nextGroup', prefix: 'v' | 'e' | 's' | 'g'): Id {
+function allocateId(draft: DraftGraph, counter: 'nextVertex' | 'nextEdge' | 'nextSurface' | 'nextGroup' | 'nextInstance', prefix: 'v' | 'e' | 's' | 'g' | 'i'): Id {
   if (draft[counter] >= Number.MAX_SAFE_INTEGER) throw new Error('This project has exhausted its entity IDs.');
   return `${prefix}${draft[counter]++}`;
+}
+
+const idCounters = { v: 'nextVertex', e: 'nextEdge', s: 'nextSurface', g: 'nextGroup' } as const;
+
+function addInstance(draft: DraftGraph, source: Id, transform: ObjectTransform, name: string, parent?: Id) {
+  validateObjectTransform([0, 0, 0], transform);
+  const id = allocateId(draft, 'nextInstance', 'i');
+  draft.instances.set(id, { source, transform });
+  draft.objectNames.set(id, name);
+  if (parent) draft.objectParents.set(id, parent);
 }
 
 function addVertex(draft: DraftGraph, position: Vec3): Id {
@@ -177,6 +195,19 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
       if (!target) throw new Error('Select an object to transform.');
       validateObjectTransform(target.pivot, command.transform);
       const { point, vector } = objectTransformFunctions(target.pivot, command.transform);
+      if (draft.instances.size) {
+        const { owners } = constructionObjects(draft);
+        const transformedSources = new Set([...target.vertices].map(id => owners.get(id)));
+        const delta = { ...command.transform, translation: point([0, 0, 0]) };
+        const inverse = invertObjectTransform(delta);
+        for (const [id, instance] of draft.instances) {
+          let { transform } = instance;
+          // Moving a scene node must not move other placements that share its editable geometry.
+          if (transformedSources.has(instance.source)) transform = composeObjectTransforms(transform, inverse);
+          if (target.instances.has(id)) transform = composeObjectTransforms(delta, transform);
+          if (transform !== instance.transform) draft.instances.set(id, { ...instance, transform });
+        }
+      }
       const positions = [...target.vertices].map(id => ({ id, position: point(vertexPosition(draft, id)) }));
       if (positions.some(({ position }) => position.some(value => !Number.isFinite(Math.fround(value))))) {
         throw new Error('The transformed object exceeds the displayable coordinate range.');
@@ -198,10 +229,41 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
       return null;
     }
     case 'radial-array': {
-      const counters = { v: 'nextVertex', e: 'nextEdge', s: 'nextSurface', g: 'nextGroup' } as const;
-      applyRadialArray(draft, command.settings, kind => allocateId(draft, counters[kind], kind));
+      if (!command.settings.linked) {
+        applyRadialArray(draft, command.settings, kind => allocateId(draft, idCounters[kind], kind));
+        return null;
+      }
+      const { part, transforms } = planRadialArray(draft, command.settings);
+      const group = allocateId(draft, 'nextGroup', 'g');
+      draft.objectGroups.add(group);
+      draft.objectNames.set(group, 'Linked Radial Array');
+      const parent = draft.objectParents.get(part.id);
+      if (parent) draft.objectParents.set(group, parent);
+      draft.objectParents.set(part.id, group);
+      for (let i = 1; i < transforms.length; i++) {
+        const placement = transforms[i];
+        const translation = objectTransformFunctions(command.settings.center, placement).point([0, 0, 0]);
+        addInstance(draft, part.id, { ...placement, translation }, `${part.name.slice(0, 110)} ${i + 1}`, group);
+      }
       return null;
     }
+    case 'mirror-object':
+      mirrorObject(draft, command.id, command.axis, command.offset, command.weld, kind => allocateId(draft, idCounters[kind], kind));
+      return null;
+    case 'create-instance': {
+      const part = constructionObjects(draft).objects.get(command.id);
+      if (!part || part.group) throw new Error('Select one object or instance to link.');
+      const transform = { ...identityTransform(), translation: command.offset };
+      const linked = part.instance ? composeObjectTransforms(transform, part.instance.transform) : transform;
+      addInstance(draft, part.instance?.source ?? part.id, linked, `${part.name.slice(0, 105)} Instance`, draft.objectParents.get(part.id));
+      return null;
+    }
+    case 'make-instance-unique':
+      makeInstanceUnique(draft, command.id, kind => allocateId(draft, idCounters[kind], kind));
+      return null;
+    case 'delete-instance':
+      removeInstance(draft, command.id);
+      return null;
     case 'rename-object': {
       if (!constructionObjects(draft).objects.has(command.id)) throw new Error('The object no longer exists.');
       const name = command.name.trim();
@@ -331,6 +393,7 @@ export function createDocument() {
   let nextEdge = 1;
   let nextSurface = 1;
   let nextGroup = 1;
+  let nextInstance = 1;
   let objectNameConflicts: readonly ObjectNameConflict[] = [];
   const past: ConstructionGraph[] = [];
   const future: ConstructionGraph[] = [];
@@ -349,8 +412,9 @@ export function createDocument() {
     return {
       vertices: new Map(graph.vertices), edges: new Map(graph.edges), surfaces: new Map(graph.surfaces),
       objectNames: new Map(graph.objectNames), objectGroups: new Set(graph.objectGroups), objectParents: new Map(graph.objectParents),
+      instances: new Map(graph.instances),
       uv: graph.uv,
-      nextVertex, nextEdge, nextSurface, nextGroup,
+      nextVertex, nextEdge, nextSurface, nextGroup, nextInstance,
     };
   }
 
@@ -358,7 +422,9 @@ export function createDocument() {
     const draft = makeDraft();
     const selection = edit(draft, command);
     const sceneOnly = command.type === 'rename-object' || command.type === 'create-object-group' ||
-      command.type === 'dissolve-object-group' || command.type === 'reparent-object' || command.type === 'set-uv';
+      command.type === 'dissolve-object-group' || command.type === 'reparent-object' || command.type === 'set-uv' ||
+      command.type === 'create-instance' || command.type === 'delete-instance' || (command.type === 'radial-array' && !!command.settings.linked) ||
+      (command.type === 'transform-objects' && !objectTarget(graph, new Set(command.ids))?.vertices.size);
     if (!sceneOnly) validateGraph(draft);
     const meshes = sceneOnly ? surfaceMeshes() : generateSurfaceMeshes(draft);
     let conflicts: readonly ObjectNameConflict[] = [];
@@ -368,11 +434,16 @@ export function createDocument() {
       }
       const changesConnectivity = command.type === 'add-edge' || command.type === 'merge-vertices' ||
         (command.type === 'delete' && command.entity.kind !== 'surface');
-      if (changesConnectivity && (draft.objectNames.size || draft.objectParents.size)) {
+      if (changesConnectivity && (draft.objectNames.size || draft.objectParents.size || draft.instances.size)) {
         const metadata = remapObjectMetadata(graph, draft, command.type === 'merge-vertices' ? command : undefined);
         draft.objectNames = metadata.names;
         draft.objectParents = metadata.parents;
         conflicts = metadata.conflicts;
+        for (const [id, instance] of draft.instances) {
+          const source = metadata.successors.get(instance.source);
+          if (!source) throw new Error('Remove linked instances or make them unique before deleting their source.');
+          if (source !== instance.source) draft.instances.set(id, { ...instance, source });
+        }
       }
     }
     const geometry = sceneOnly ? graph : draft;
@@ -392,7 +463,9 @@ export function createDocument() {
     const snapshot = { vertices: geometry.vertices, edges: geometry.edges, surfaces: geometry.surfaces,
       ...(draft.objectNames.size ? { objectNames: draft.objectNames } : {}),
       ...(draft.objectGroups.size ? { objectGroups: draft.objectGroups } : {}),
-      ...(draft.objectParents.size ? { objectParents: draft.objectParents } : {}), ...(uv ? { uv } : {}) };
+      ...(draft.objectParents.size ? { objectParents: draft.objectParents } : {}),
+      ...(draft.instances.size ? { instances: draft.instances } : {}), ...(uv ? { uv } : {}) };
+    validateInstances(snapshot);
     if (command.type === 'set-uv' && command.settings.packing) {
       const { packingError } = documentUvAtlas(snapshot, meshes);
       if (packingError) throw new Error(packingError);
@@ -405,7 +478,8 @@ export function createDocument() {
     get graph() { return graph; },
     get objectNameConflicts() { return objectNameConflicts; },
     get nextIds(): EntityCounters {
-      return { vertex: nextVertex, edge: nextEdge, surface: nextSurface, ...(nextGroup > 1 ? { group: nextGroup } : {}) };
+      return { vertex: nextVertex, edge: nextEdge, surface: nextSurface, ...(nextGroup > 1 ? { group: nextGroup } : {}),
+        ...(nextInstance > 1 ? { instance: nextInstance } : {}) };
     },
     get canUndo() { return past.length > 0; },
     get canRedo() { return future.length > 0; },
@@ -414,6 +488,7 @@ export function createDocument() {
       const next = nextEntityCounters(source, counters);
       validateGraph(source);
       validateObjectParents(source);
+      validateInstances(source);
       const surfaces = new Map(source.surfaces);
       const meshes = generateSurfaceMeshes(source);
       for (const [id, minimalPartition] of surfacePartitions(source, meshes)) {
@@ -423,12 +498,14 @@ export function createDocument() {
         ...(source.objectNames?.size ? { objectNames: new Map(source.objectNames) } : {}),
         ...(source.objectGroups?.size ? { objectGroups: new Set(source.objectGroups) } : {}),
         ...(source.objectParents?.size ? { objectParents: new Map(source.objectParents) } : {}),
+        ...(source.instances?.size ? { instances: new Map(source.instances) } : {}),
         ...(source.uv ? { uv: { ...source.uv, seams: new Set(source.uv.seams) } } : {}) };
       meshCache.set(graph, meshes);
       nextVertex = next.vertex;
       nextEdge = next.edge;
       nextSurface = next.surface;
       nextGroup = next.group ?? 1;
+      nextInstance = next.instance ?? 1;
       objectNameConflicts = [];
       past.length = 0;
       future.length = 0;
@@ -467,6 +544,7 @@ export function createDocument() {
       nextEdge = draft.nextEdge;
       nextSurface = draft.nextSurface;
       nextGroup = draft.nextGroup;
+      nextInstance = draft.nextInstance;
       objectNameConflicts = conflicts;
       return selection;
     },

@@ -38,6 +38,7 @@ interface Pane { container: HTMLElement; viewport: Viewport; dimension: HTMLOutp
 interface Press { point: ScreenPoint; id: number; canBox: boolean; dragged: boolean }
 
 const dragThreshold = 4;
+const noInstanceSelection = new Set<Id>();
 const unitScale: Record<Unit, number> = { m: 1, cm: 100, mm: 1000 };
 const numberFormat = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 8 });
 const offsetFormat = new Intl.NumberFormat('en-US', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 8 });
@@ -181,9 +182,24 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const objectEditor = createObjectEditor(name => { if (objectIds.size === 1) renameObject(objectIds.values().next().value!, name); }, applyObjectTransform, () => {
     view.cancelMove();
     refreshGizmo();
+  }, {
+    mirror: (id, axis, offset, weld) => { apply({ type: 'mirror-object', id, axis, offset, weld }, 'Object mirrored.'); },
+    link(id, offset) {
+      const instance = `i${model.nextIds.instance ?? 1}`;
+      if (apply({ type: 'create-instance', id, offset }, 'Linked instance created.')) selectObject(instance, 'replace');
+    },
+    editSource(id) {
+      selectObject(id, 'replace');
+      frameSelection();
+    },
+    unique(id) {
+      const object = `o${model.nextIds.vertex}`;
+      if (apply({ type: 'make-instance-unique', id }, 'Instance made unique.')) selectObject(object, 'replace');
+    },
+    remove(id) { apply({ type: 'delete-instance', id }, 'Instance deleted.'); },
   });
   const radialArray = createRadialArrayEditor(
-    settings => apply({ type: 'radial-array', settings }, settings.seam ? 'Radial array stitched.' : 'Radial array created.'),
+    settings => apply({ type: 'radial-array', settings }, settings.seam ? 'Radial array stitched.' : settings.linked ? 'Linked radial array created.' : 'Radial array created.'),
     (settings, plan) => {
       for (const candidate of panes) candidate.viewport.paintRadialArray(model.graph, model.surfaceMeshes(), settings, plan);
       requestDraw();
@@ -301,9 +317,14 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       }
     }
     surfaceEditor.refresh(selected, contour);
-    const objectSurfaces = objectIds.size ? currentObjectState()?.target?.surfaces ?? new Set<Id>() : undefined;
-    const highlightedSurfaces = objectSurfaces ?? new Set([...selection.values()].filter(entity => entity.kind === 'surface').map(entity => entity.id));
-    meshTools.refresh(graph, selected, objectSurfaces, highlightedSurfaces);
+    const object = currentObjectState()?.target;
+    const objectSurfaces = objectIds.size ? object?.surfaces ?? new Set<Id>() : undefined;
+    const highlightedSurfaces = new Set(objectSurfaces ?? [...selection.values()].filter(entity => entity.kind === 'surface').map(entity => entity.id));
+    if (object?.instances.size) {
+      const { objects } = constructionObjects(graph);
+      for (const id of object.instances) for (const surface of objects.get(graph.instances!.get(id)!.source)!.surfaces) highlightedSurfaces.add(surface);
+    }
+    meshTools.refresh(graph, selected, objectSurfaces, highlightedSurfaces, object?.instances);
     refreshGizmo();
     requestDraw();
   }
@@ -539,8 +560,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   function pickObject(point: ScreenPoint): Id | null {
     const graph = model.graph;
     const owners = constructionObjects(graph).owners;
-    const surface = view.pickSurface(point);
-    if (surface && !hiddenSurfaces.has(surface)) return owners.get(surface) ?? null;
+    const hit = view.pickObjectSurface(point);
+    if (hit) return hit.instance ? hit.id : owners.get(hit.id) ?? null;
     if (!frameworkVisible()) return null;
     const id = pickVertex(graph.vertices.values(), point, view.project) ?? view.pickEdge(graph, point, hiddenEdges);
     return id ? owners.get(id) ?? null : null;
@@ -612,7 +633,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     }
 
     // A whole-model translation can reuse the generated geometry until the edit is committed.
-    const offset = moving?.target.kind === 'vertices' && moving.target.ids.size === model.graph.vertices.size
+    const offset = !model.graph.instances?.size && moving?.target.kind === 'vertices' && moving.target.ids.size === model.graph.vertices.size
       ? sub(moving.position, moving.target.pivot) : null;
     const previewMove = offset ? null : moving;
     camera.setModelOffset(offset);
@@ -632,6 +653,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       camera.paintSurfaces(patches, showFramework, visualSelection);
     }
     camera.paintObjectMotion(objectMotion);
+    camera.paintInstances(model.graph, patches.meshes, hiddenSurfaces, patches.mode, visibilityRevision,
+      currentObjectState()?.target?.instances ?? noInstanceSelection, objectMotion, patches.uv);
     frames.set(target, { graph: model.graph, surfaces: patches.meshes, selection: visualSelection, wireKey, surfaceKey });
 
     const edge = selected?.kind === 'edge' ? model.graph.edges.get(selected.id) : undefined;
@@ -776,6 +799,11 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   async function deleteSelection() {
+    if (tool === 'object' && objectIds.size === 1 && !dialogs.open) {
+      const id = objectIds.values().next().value!;
+      if (model.graph.instances?.has(id)) apply({ type: 'delete-instance', id }, 'Instance deleted.');
+      return;
+    }
     const entity = selected;
     if (!entity || dialogs.open) return;
     const revision = model.graph;

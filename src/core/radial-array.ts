@@ -9,6 +9,7 @@ export interface RadialArraySettings {
   readonly axis: 'x' | 'y' | 'z';
   readonly count: number;
   readonly sweep: number;
+  readonly linked?: boolean;
   readonly seam?: { readonly start: readonly Id[]; readonly end: readonly Id[]; readonly tolerance: number };
 }
 
@@ -56,8 +57,9 @@ function orientedCurve(graph: ConstructionGraph, edge: Edge, from: Id) {
 
 export function planRadialArray(graph: ConstructionGraph, settings: RadialArraySettings) {
   const { source, center, axis, count, sweep, seam } = settings;
+  if (settings.linked && seam) throw new Error('Apply a stitched array as construction geometry.');
   const part = constructionObjects(graph).objects.get(source);
-  if (!part || part.group) throw new Error('Select one construction object for the radial array.');
+  if (!part || part.group || part.instance) throw new Error('Select one construction object for the radial array.');
   if (!center.every(Number.isFinite) || !Number.isInteger(count) || count < 2 || count > 128 ||
       !Number.isFinite(sweep) || sweep === 0 || Math.abs(sweep) > 360) {
     throw new Error('Enter a finite center, 2–128 placements and a nonzero sweep up to 360°.');

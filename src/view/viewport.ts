@@ -308,6 +308,14 @@ export function createViewport(container: HTMLElement) {
       aimRay(point);
       return surfaces.pick(raycaster);
     },
+    pickObjectSurface(point: ScreenPoint) {
+      aimRay(point);
+      const instance = surfaces.instances.pick(raycaster);
+      const surface = surfaces.pickHit(raycaster);
+      return instance && (!surface || instance.distance < surface.distance)
+        ? { id: instance.id, instance: true }
+        : surface && { id: surface.id, instance: false };
+    },
     project(position: Vec3) { return projectVector(new Vector3(...position)); },
     pickEdge(graph: ConstructionGraph, point: ScreenPoint, hidden: ReadonlySet<Id>) {
       camera.updateMatrixWorld();
@@ -340,6 +348,7 @@ export function createViewport(container: HTMLElement) {
       surfaces.setOffset(position);
     },
     paintObjectMotion: surfaces.paintObjectMotion,
+    paintInstances: surfaces.instances.update,
     paintRadialArray: radialPreview.update,
     showMoveHandle(target: MoveTarget | null, position?: Vec3, plane?: MovePlane, object?: ObjectHandle) {
       moveTarget = target;

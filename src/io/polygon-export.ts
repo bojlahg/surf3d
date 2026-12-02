@@ -1,12 +1,11 @@
 import type { ConstructionGraph } from '../core/model.ts';
 import { BinaryWriter } from './binary-writer.ts';
 import { assembleMesh } from '../core/assembled-mesh.ts';
-import { exportSurfaces, exportUvAtlas, meshComponents, vertexNormals } from './mesh-data.ts';
+import { exportScene, meshComponents, vertexNormals } from './mesh-data.ts';
 
-export function exportObj(graph: ConstructionGraph, weld = false): string {
-  const patches = exportSurfaces(graph);
+export function exportObj(source: ConstructionGraph, weld = false): string {
+  const { graph, meshes: patches, atlas } = exportScene(source);
   const assembled = weld ? assembleMesh(graph, patches) : undefined;
-  const atlas = exportUvAtlas(graph, patches);
   const lines = ['# Surfer3D', '# Y-up, meters'];
   if (assembled) for (const position of assembled.positions) lines.push(`v ${position.join(' ')}`);
   let offset = 1;
@@ -28,8 +27,8 @@ export function exportObj(graph: ConstructionGraph, weld = false): string {
   return `${lines.join('\n')}\n`;
 }
 
-export function exportPly(graph: ConstructionGraph, weld = false): ArrayBuffer {
-  const raw = exportSurfaces(graph);
+export function exportPly(source: ConstructionGraph, weld = false): ArrayBuffer {
+  const { graph, meshes: raw } = exportScene(source, false);
   const patches = weld ? meshComponents(graph, raw).map(({ mesh, id }) => ({ vertices: mesh.positions, quads: mesh.faces.map(face => face.quad), normal: raw.get(id)!.normal })) : [...raw.values()];
   const vertices = patches.reduce((count, mesh) => count + mesh.vertices.length, 0);
   const faces = patches.reduce((count, mesh) => count + mesh.quads.length, 0);

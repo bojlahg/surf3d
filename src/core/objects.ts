@@ -1,10 +1,11 @@
-import type { ConstructionGraph, Id, ObjectTransform, Vec3 } from './model.ts';
+import type { ConstructionGraph, Id, ObjectInstance, ObjectTransform, Vec3 } from './model.ts';
 import { add, cross, scale, sub } from './vector.ts';
 
 export interface ConstructionObject {
   readonly id: Id;
   readonly name: string;
   readonly group: boolean;
+  readonly instance?: ObjectInstance;
   readonly vertices: ReadonlySet<Id>;
   readonly edges: ReadonlySet<Id>;
   readonly surfaces: ReadonlySet<Id>;
@@ -14,6 +15,7 @@ export interface ObjectTarget {
   readonly vertices: ReadonlySet<Id>;
   readonly edges: ReadonlySet<Id>;
   readonly surfaces: ReadonlySet<Id>;
+  readonly instances: ReadonlySet<Id>;
   readonly pivot: Vec3;
 }
 
@@ -45,9 +47,9 @@ export function constructionObjects(graph: ConstructionGraph): ObjectIndex {
     if (Number(a.slice(1)) < Number(b.slice(1))) parents.set(b, a);
     else parents.set(a, b);
   }
-  const objects = new Map<Id, { id: Id; name: string; group: boolean; vertices: Set<Id>; edges: Set<Id>; surfaces: Set<Id> }>();
-  const addObject = (id: Id, group: boolean) => objects.set(id, {
-    id, group, name: graph.objectNames?.get(id) ?? `${group ? 'Group' : 'Object'} ${id.slice(1)}`,
+  const objects = new Map<Id, ConstructionObject & { vertices: Set<Id>; edges: Set<Id>; surfaces: Set<Id> }>();
+  const addObject = (id: Id, group: boolean, instance?: ObjectInstance) => objects.set(id, {
+    id, group, ...(instance ? { instance } : {}), name: graph.objectNames?.get(id) ?? `${instance ? 'Instance' : group ? 'Group' : 'Object'} ${id.slice(1)}`,
     vertices: new Set(), edges: new Set(), surfaces: new Set(),
   });
   const owners = new Map<Id, Id>();
@@ -68,6 +70,7 @@ export function constructionObjects(graph: ConstructionGraph): ObjectIndex {
     owners.set(surface.id, id);
   }
   for (const id of graph.objectGroups ?? []) addObject(id, true);
+  for (const [id, instance] of graph.instances ?? []) addObject(id, false, instance);
   const children = new Map<Id | null, Id[]>();
   for (const id of objects.keys()) {
     const parent = graph.objectParents?.get(id) ?? null;
@@ -93,9 +96,9 @@ export function remapObjectMetadata(
   const previous = constructionObjects(before);
   const current = constructionObjects(after);
   const successors = new Map<Id, Id>();
-  for (const { id, group, vertices } of previous.objects.values()) {
+  for (const { id, group, instance, vertices } of previous.objects.values()) {
     // On a split, the component with the original anchor keeps the scene node.
-    const anchorOwner = group ? (current.objects.has(id) ? id : undefined) : current.owners.get(`v${id.slice(1)}`);
+    const anchorOwner = group || instance ? (current.objects.has(id) ? id : undefined) : current.owners.get(`v${id.slice(1)}`);
     if (anchorOwner) {
       successors.set(id, anchorOwner);
       continue;
@@ -151,10 +154,13 @@ export function remapObjectMetadata(
   }
 
   const conflicts: ObjectNameConflict[] = [...discarded].map(([id, dropped]) => ({ kept: names.get(id)!, dropped: [...dropped] }));
-  return { names, parents, conflicts };
+  return { names, parents, conflicts, successors };
 }
 
 export function validateObjectParents(graph: ConstructionGraph) {
+  for (const [, parent] of graph.objectParents ?? []) {
+    if (graph.instances?.has(parent)) throw new Error('Instances cannot contain scene nodes.');
+  }
   const links = graph.objectParents;
   if (!links?.size) return;
   const { objects } = constructionObjects(graph);
@@ -173,6 +179,7 @@ export function validateObjectParents(graph: ConstructionGraph) {
 export function invalidObjectParent(graph: ConstructionGraph, id: Id, parent: Id | null): string | undefined {
   const { objects } = constructionObjects(graph);
   if (!objects.has(id) || (parent !== null && !objects.has(parent))) return 'The object no longer exists.';
+  if (parent !== null && graph.instances?.has(parent)) return 'Instances cannot contain scene nodes.';
   for (let node = parent; node !== null; node = graph.objectParents?.get(node) ?? null) {
     if (node === id) return 'An object cannot be parented to itself or its descendants.';
   }
@@ -180,26 +187,35 @@ export function invalidObjectParent(graph: ConstructionGraph, id: Id, parent: Id
 
 export function objectTarget(graph: ConstructionGraph, ids: ReadonlySet<Id>): ObjectTarget | undefined {
   const vertices = new Set<Id>(), edges = new Set<Id>(), surfaces = new Set<Id>();
+  const instances = new Set<Id>();
   const { objects, children } = constructionObjects(graph);
   const included = new Set(ids);
   // Set iteration also visits descendants appended during iteration and deduplicates overlapping selections.
   for (const id of included) {
     const object = objects.get(id);
     if (!object) throw new Error('The object no longer exists.');
+    if (object.instance) instances.add(id);
     for (const vertex of object.vertices) vertices.add(vertex);
     for (const edge of object.edges) edges.add(edge);
     for (const surface of object.surfaces) surfaces.add(surface);
     for (const child of children.get(id) ?? []) included.add(child);
   }
-  if (!vertices.size) return;
+  if (!vertices.size && !instances.size) return;
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
-  for (const id of vertices) for (const axis of [0, 1, 2] as const) {
-    const value = graph.vertices.get(id)!.position[axis];
-    low[axis] = Math.min(low[axis], value);
-    high[axis] = Math.max(high[axis], value);
+  function include(point: Vec3) {
+    for (const axis of [0, 1, 2] as const) {
+      low[axis] = Math.min(low[axis], point[axis]);
+      high[axis] = Math.max(high[axis], point[axis]);
+    }
+  }
+  for (const id of vertices) include(graph.vertices.get(id)!.position);
+  for (const id of instances) {
+    const instance = graph.instances!.get(id)!;
+    const { point } = objectTransformFunctions([0, 0, 0], instance.transform);
+    for (const vertex of objects.get(instance.source)!.vertices) include(point(graph.vertices.get(vertex)!.position));
   }
   const middle = (axis: number) => low[axis] * 0.5 + high[axis] * 0.5;
-  return { vertices, edges, surfaces, pivot: [middle(0), middle(1), middle(2)] };
+  return { vertices, edges, surfaces, instances, pivot: [middle(0), middle(1), middle(2)] };
 }
 
 export function objectRotation([x, y, z]: Vec3): ObjectTransform['quaternion'] {
@@ -226,8 +242,51 @@ export function validateObjectTransform(pivot: Vec3, transform: ObjectTransform)
       !Number.isFinite(transform.scale) || transform.scale <= 0) throw new Error('Enter a finite transform and a positive scale.');
 }
 
+export function validateInstances(graph: ConstructionGraph) {
+  if (!graph.instances?.size) return;
+  const { objects } = constructionObjects(graph);
+  const bounds = new Map<Id, Vec3[]>();
+  for (const [id, instance] of graph.instances) {
+    const source = objects.get(instance.source);
+    if (!source || source.group || source.instance) throw new Error(`Instance ${id} needs a construction object as its source.`);
+    validateObjectTransform([0, 0, 0], instance.transform);
+    if (!Math.fround(instance.transform.scale) || !Number.isFinite(Math.fround(instance.transform.scale))) {
+      throw new Error(`Instance ${id} exceeds the displayable scale range.`);
+    }
+    if (!bounds.has(source.id)) {
+      const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+      for (const vertex of source.vertices) graph.vertices.get(vertex)!.position.forEach((value, i) => {
+        low[i] = Math.min(low[i], value);
+        high[i] = Math.max(high[i], value);
+      });
+      bounds.set(source.id, Array.from({ length: 8 }, (_, i): Vec3 =>
+        [i & 1 ? high[0] : low[0], i & 2 ? high[1] : low[1], i & 4 ? high[2] : low[2]]));
+    }
+    const { point } = objectTransformFunctions([0, 0, 0], instance.transform);
+    if (bounds.get(source.id)!.some(corner => point(corner).some(value => !Number.isFinite(Math.fround(value))))) {
+      throw new Error(`Instance ${id} exceeds the displayable coordinate range.`);
+    }
+  }
+}
+
 export function identityTransform(): ObjectTransform {
   return { translation: [0, 0, 0], quaternion: [0, 0, 0, 1], scale: 1 };
+}
+
+export function composeObjectTransforms(outer: ObjectTransform, inner: ObjectTransform): ObjectTransform {
+  const [x, y, z, w] = outer.quaternion, [a, b, c, d] = inner.quaternion;
+  const axis: Vec3 = [x, y, z], local: Vec3 = [a, b, c];
+  const imaginary = add(add(scale(axis, d), scale(local, w)), cross(axis, local));
+  const scalar = w * d - (x * a + y * b + z * c);
+  const length = Math.hypot(...imaginary, scalar);
+  return { translation: objectTransformFunctions([0, 0, 0], outer).point(inner.translation),
+    quaternion: [imaginary[0] / length, imaginary[1] / length, imaginary[2] / length, scalar / length], scale: outer.scale * inner.scale };
+}
+
+export function invertObjectTransform(transform: ObjectTransform): ObjectTransform {
+  const [x, y, z, w] = transform.quaternion;
+  const inverse: ObjectTransform = { quaternion: [-x, -y, -z, w], translation: [0, 0, 0], scale: 1 / transform.scale };
+  return { ...inverse, translation: objectTransformFunctions([0, 0, 0], inverse).vector(scale(transform.translation, -1)) };
 }
 
 export function isIdentityTransform({ translation, quaternion, scale }: ObjectTransform) {

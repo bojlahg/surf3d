@@ -5,19 +5,40 @@ import type { SurfaceMesh } from '../core/surfaces.ts';
 import { add, cross, magnitude, normalize, sub } from '../core/vector.ts';
 import { assembleMesh } from '../core/assembled-mesh.ts';
 import { documentUvAtlas } from '../core/uv.ts';
+import { constructionObjects, objectTransformFunctions, validateInstances } from '../core/objects.ts';
+import { copyConstruction } from '../core/object-copy.ts';
+import { nextEntityCounters } from '../project/document.ts';
 
-export function exportSurfaces(graph: ConstructionGraph) {
-  validateGraph(graph);
-  const patches = generateSurfaceMeshes(graph);
-  if (!patches.size) throw new Error('Create at least one surface before exporting a mesh.');
-  return patches;
-}
-
-export function exportUvAtlas(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>) {
-  if (!graph.uv) return;
-  const atlas = documentUvAtlas(graph, meshes);
-  if (atlas.packingError) throw new Error(atlas.packingError);
-  return atlas;
+export function exportScene(source: ConstructionGraph, includeUv = true) {
+  validateGraph(source);
+  validateInstances(source);
+  const meshes = generateSurfaceMeshes(source);
+  if (!meshes.size) throw new Error('Create at least one surface before exporting a mesh.');
+  const atlas = includeUv && source.uv ? documentUvAtlas(source, meshes) : undefined;
+  if (atlas?.packingError) throw new Error(atlas.packingError);
+  if (!source.instances?.size) return { graph: source, meshes, atlas };
+  const graph = { vertices: new Map(source.vertices), edges: new Map(source.edges), surfaces: new Map(source.surfaces) };
+  const uv = atlas && new Map(atlas.uv);
+  const { vertex, edge, surface } = nextEntityCounters(source);
+  const counters = { v: vertex, e: edge, s: surface };
+  const { objects } = constructionObjects(source);
+  for (const instance of source.instances.values()) {
+    const part = objects.get(instance.source)!;
+    const transform = objectTransformFunctions([0, 0, 0], instance.transform);
+    const copy = copyConstruction(source, graph, part, kind => `${kind}${counters[kind]++}`, { ...transform, scale: instance.transform.scale });
+    const origins = new Map<Vec3, Vec3>();
+    for (const [original, id] of copy.surfaces) {
+      const mesh = meshes.get(original)!;
+      if (!origins.has(mesh.origin)) origins.set(mesh.origin, transform.point(mesh.origin));
+      meshes.set(id, {
+        ...mesh, origin: origins.get(mesh.origin)!, normal: normalize(transform.vector(mesh.normal)),
+        vertices: mesh.vertices.map(transform.point), guides: [], guideMidpoints: new Map(),
+        boundarySamples: new Map([...mesh.boundarySamples].map(([edge, points]) => [copy.edges.get(edge)!, points.map(transform.point)])),
+      });
+      if (atlas && uv) uv.set(id, atlas.uv.get(original)!);
+    }
+  }
+  return { graph, meshes, atlas: atlas && { ...atlas, uv: uv! } };
 }
 
 export function meshComponents(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>) {
