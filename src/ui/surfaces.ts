@@ -274,7 +274,7 @@ export function createSurfaceEditor(
 
   const showsFramework = (mode: DisplayMode) => mode === 'wire' || mode === 'overlay';
 
-  function paint(moving: Drag | null, mode: DisplayMode): SurfacePaint {
+  function paint(moving: Drag | null, mode: DisplayMode, textured = false): SurfacePaint {
     if (moving !== previousDrag) {
       previousDrag = moving;
       dragPreview = undefined;
@@ -295,7 +295,8 @@ export function createSurfaceEditor(
     const guides = showGuides.checked ? sides.flatMap(side => side.guides.map(guide => ({ ...guide, surfaceId: side.id, color: side.color }))) : [];
     const ribbons = showRibbon.checked ? sides.flatMap(side => ribbon(graph, side.id, side.color, side.guides)) : [];
     // A motion preview preserves vertex order. Hold its committed UVs until the edit finishes.
-    const uv = mode === 'uv' ? (dragPreview ? documentUvAtlas(model.graph, meshMap(model.graph)) : documentUvAtlas(graph, collection)).uv : undefined;
+    const uv = mode === 'uv' || textured
+      ? (dragPreview ? documentUvAtlas(model.graph, meshMap(model.graph)) : documentUvAtlas(graph, collection)).uv : undefined;
     return { meshes: collection, hidden, previewId: preview?.selection?.id ?? null, mode, uv, guides, ribbons, activeGuide };
   }
 

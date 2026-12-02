@@ -7,6 +7,7 @@ import { constructionObjects, validateInstances, validateObjectParents } from '.
 import { validateUvPacking } from '../core/uv-packing.ts';
 import { validateSharpAngle } from '../core/uv-charts.ts';
 import { validateUvEdits } from '../core/uv-edit.ts';
+import { readObjectMaterials } from '../core/materials.ts';
 
 export const projectExtension = 's3d';
 const format = 'Surfer3D';
@@ -265,7 +266,10 @@ export function parseProject(source: string): ProjectFile {
       ...(edits?.length ? { edits } : {}),
       ...(packing ? { packing } : {}) };
   }
-  const scene = { ...graph, ...(objectNames.size ? { objectNames } : {}), ...(objectParents.size ? { objectParents } : {}), ...(uv ? { uv } : {}) };
+  const objectMaterials = raw.objectMaterials === undefined ? undefined :
+    readObjectMaterials(graph, Object.entries(record(raw.objectMaterials, 'Object materials')));
+  const scene = { ...graph, ...(objectNames.size ? { objectNames } : {}), ...(objectParents.size ? { objectParents } : {}),
+    ...(objectMaterials?.size ? { objectMaterials } : {}), ...(uv ? { uv } : {}) };
   validateObjectParents(scene);
   validateInstances(scene);
   rememberValidatedProjectMeshes(scene, meshes);
@@ -296,6 +300,7 @@ export function serializeProject(project: ProjectFile): string {
     ...(graph.objectNames?.size ? { objectNames: Object.fromEntries(graph.objectNames) } : {}),
     ...(graph.objectGroups?.size ? { objectGroups: [...graph.objectGroups] } : {}),
     ...(graph.objectParents?.size ? { objectParents: Object.fromEntries(graph.objectParents) } : {}),
+    ...(graph.objectMaterials?.size ? { objectMaterials: Object.fromEntries(graph.objectMaterials) } : {}),
     ...(graph.instances?.size ? { instances: Object.fromEntries(graph.instances) } : {}),
     ...(graph.uv ? { uv: serializeUvSettings(graph.uv) } : {}),
   };

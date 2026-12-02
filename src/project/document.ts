@@ -1,7 +1,8 @@
 import { distance, edgePositions, geometryEpsilon, validateGraph, vertexPosition } from '../core/graph.ts';
 import { buildSurface, defaultTopology, dependentSurfaces, generateSurfaceMeshes, orderBoundary, sharedEdgeSamples, surfaceComponent, surfacePartitions } from '../core/surfaces.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
-import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, ObjectInstance, ObjectTransform, Refinement, Surface, SurfaceShape, SurfaceTopology, UvSettings, Vec3, Vertex } from '../core/model.ts';
+import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, ObjectInstance, ObjectMaterial, ObjectTransform, Refinement, Surface, SurfaceShape, SurfaceTopology, UvSettings, Vec3, Vertex } from '../core/model.ts';
+import { readObjectMaterial, readObjectMaterials } from '../core/materials.ts';
 import { add } from '../core/vector.ts';
 import { primitiveContour } from '../core/primitives.ts';
 import type { PrimitivePlacement } from '../core/primitives.ts';
@@ -56,6 +57,7 @@ export type Command =
   | { type: 'create-instance'; id: Id; offset: Vec3 }
   | { type: 'make-instance-unique' | 'delete-instance'; id: Id }
   | { type: 'rename-object'; id: Id; name: string }
+  | { type: 'set-object-material'; id: Id; material: ObjectMaterial | null }
   | { type: 'create-object-group' }
   | { type: 'dissolve-object-group'; id: Id }
   | { type: 'reparent-object'; id: Id; parent: Id | null }
@@ -80,6 +82,7 @@ interface DraftGraph {
   objectNames: Map<Id, string>;
   objectGroups: Set<Id>;
   objectParents: Map<Id, Id>;
+  objectMaterials: Map<Id, ObjectMaterial>;
   instances: Map<Id, ObjectInstance>;
   uv?: UvSettings;
   nextVertex: number;
@@ -271,6 +274,13 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
       draft.objectNames.set(command.id, name);
       return null;
     }
+    case 'set-object-material': {
+      const part = constructionObjects(draft).objects.get(command.id);
+      if (!part || part.group || part.instance) throw new Error('Select one construction object to edit its material.');
+      if (command.material) draft.objectMaterials.set(part.id, readObjectMaterial(command.material));
+      else draft.objectMaterials.delete(part.id);
+      return null;
+    }
     case 'create-object-group':
       draft.objectGroups.add(allocateId(draft, 'nextGroup', 'g'));
       return null;
@@ -412,6 +422,7 @@ export function createDocument() {
     return {
       vertices: new Map(graph.vertices), edges: new Map(graph.edges), surfaces: new Map(graph.surfaces),
       objectNames: new Map(graph.objectNames), objectGroups: new Set(graph.objectGroups), objectParents: new Map(graph.objectParents),
+      objectMaterials: new Map(graph.objectMaterials),
       instances: new Map(graph.instances),
       uv: graph.uv,
       nextVertex, nextEdge, nextSurface, nextGroup, nextInstance,
@@ -422,7 +433,7 @@ export function createDocument() {
     const draft = makeDraft();
     const selection = edit(draft, command);
     const sceneOnly = command.type === 'rename-object' || command.type === 'create-object-group' ||
-      command.type === 'dissolve-object-group' || command.type === 'reparent-object' || command.type === 'set-uv' ||
+      command.type === 'dissolve-object-group' || command.type === 'reparent-object' || command.type === 'set-uv' || command.type === 'set-object-material' ||
       command.type === 'create-instance' || command.type === 'delete-instance' || (command.type === 'radial-array' && !!command.settings.linked) ||
       (command.type === 'transform-objects' && !objectTarget(graph, new Set(command.ids))?.vertices.size);
     if (!sceneOnly) validateGraph(draft);
@@ -434,10 +445,11 @@ export function createDocument() {
       }
       const changesConnectivity = command.type === 'add-edge' || command.type === 'merge-vertices' ||
         (command.type === 'delete' && command.entity.kind !== 'surface');
-      if (changesConnectivity && (draft.objectNames.size || draft.objectParents.size || draft.instances.size)) {
+      if (changesConnectivity && (draft.objectNames.size || draft.objectParents.size || draft.instances.size || draft.objectMaterials.size)) {
         const metadata = remapObjectMetadata(graph, draft, command.type === 'merge-vertices' ? command : undefined);
         draft.objectNames = metadata.names;
         draft.objectParents = metadata.parents;
+        draft.objectMaterials = metadata.materials;
         conflicts = metadata.conflicts;
         for (const [id, instance] of draft.instances) {
           const source = metadata.successors.get(instance.source);
@@ -460,10 +472,14 @@ export function createDocument() {
       }));
       if (edits.length !== uv.edits.length) uv = { ...uv, edits };
     }
+    const materials = draft.objectMaterials.size === (graph.objectMaterials?.size ?? 0) &&
+      [...draft.objectMaterials].every(([id, material]) => graph.objectMaterials?.get(id) === material)
+      ? graph.objectMaterials : draft.objectMaterials;
     const snapshot = { vertices: geometry.vertices, edges: geometry.edges, surfaces: geometry.surfaces,
       ...(draft.objectNames.size ? { objectNames: draft.objectNames } : {}),
       ...(draft.objectGroups.size ? { objectGroups: draft.objectGroups } : {}),
       ...(draft.objectParents.size ? { objectParents: draft.objectParents } : {}),
+      ...(materials?.size ? { objectMaterials: materials } : {}),
       ...(draft.instances.size ? { instances: draft.instances } : {}), ...(uv ? { uv } : {}) };
     validateInstances(snapshot);
     if (command.type === 'set-uv' && command.settings.packing) {
@@ -489,6 +505,7 @@ export function createDocument() {
       validateGraph(source);
       validateObjectParents(source);
       validateInstances(source);
+      const objectMaterials = source.objectMaterials?.size ? readObjectMaterials(source, source.objectMaterials) : undefined;
       const surfaces = new Map(source.surfaces);
       const meshes = generateSurfaceMeshes(source);
       for (const [id, minimalPartition] of surfacePartitions(source, meshes)) {
@@ -498,6 +515,7 @@ export function createDocument() {
         ...(source.objectNames?.size ? { objectNames: new Map(source.objectNames) } : {}),
         ...(source.objectGroups?.size ? { objectGroups: new Set(source.objectGroups) } : {}),
         ...(source.objectParents?.size ? { objectParents: new Map(source.objectParents) } : {}),
+        ...(objectMaterials ? { objectMaterials } : {}),
         ...(source.instances?.size ? { instances: new Map(source.instances) } : {}),
         ...(source.uv ? { uv: { ...source.uv, seams: new Set(source.uv.seams) } } : {}) };
       meshCache.set(graph, meshes);

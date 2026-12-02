@@ -7,6 +7,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { ConstructionGraph, EntityRef, Id, MoveTarget, ObjectTransform, ObjectTransformMode, Vec3 } from '../core/model.ts';
 import type { ObjectMotion, ObjectTarget } from '../core/objects.ts';
 import { sub } from '../core/vector.ts';
+import { constructionObjects } from '../core/objects.ts';
 import { chooseWorkplane, workplaneAxis } from '../tools/plane-snap.ts';
 import type { ScreenPoint, Workplane } from '../tools/plane-snap.ts';
 import { createWorkplaneGrid } from './workplane.ts';
@@ -20,6 +21,7 @@ import { createRadialPreview } from './radial-preview.ts';
 import type { SurfacePaint } from './generated-mesh.ts';
 import { createStudio, defaultStudioSettings } from './studio.ts';
 import type { StudioSettings } from './studio.ts';
+import type { MaterialPaint } from './materials.ts';
 import { views } from './views.ts';
 import type { View } from './views.ts';
 export type PlaneMode = Workplane | 'auto';
@@ -388,9 +390,14 @@ export function createViewport(container: HTMLElement) {
       return edgePicker.pick(point, hidden);
     },
     paint(graph: ConstructionGraph, state: FrameworkPaint) { wire.update(graph, state); },
-    paintSurfaces(state: SurfacePaint, showFramework: boolean, selection: ReadonlyMap<Id, EntityRef>) {
+    paintSurfaces(state: SurfacePaint, showFramework: boolean, selection: ReadonlyMap<Id, EntityRef>,
+      graph: ConstructionGraph, materials: ReadonlyMap<Id, MaterialPaint>) {
       wire.group.visible = showFramework;
-      surfaces.update(state, selection);
+      const owners = materials.size ? constructionObjects(graph).owners : undefined;
+      surfaces.update(state, selection, id => {
+        const owner = owners?.get(id);
+        return owner ? materials.get(owner) : undefined;
+      });
       studioBoundsDirty = true;
     },
     setModelOffset(offset: Vec3 | null) {

@@ -70,8 +70,19 @@ export interface ConstructionGraph {
   readonly objectNames?: ReadonlyMap<Id, string>;
   readonly objectGroups?: ReadonlySet<Id>;
   readonly objectParents?: ReadonlyMap<Id, Id>;
+  readonly objectMaterials?: ReadonlyMap<Id, ObjectMaterial>;
   readonly instances?: ReadonlyMap<Id, ObjectInstance>;
   readonly uv?: UvSettings;
+}
+
+export interface BaseColorTexture {
+  readonly name: string;
+  readonly data: string;
+}
+
+export interface ObjectMaterial {
+  readonly color?: string;
+  readonly texture?: BaseColorTexture;
 }
 
 export interface ObjectTransform {

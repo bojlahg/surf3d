@@ -1,5 +1,5 @@
 import { edgeCurve, geometryEpsilon } from '../core/graph.ts';
-import type { ConstructionGraph, Id, ObjectInstance, UvSettings, Vec3 } from '../core/model.ts';
+import type { ConstructionGraph, Id, ObjectInstance, ObjectMaterial, UvSettings, Vec3 } from '../core/model.ts';
 import { constructionObjects, objectTransformFunctions } from '../core/objects.ts';
 import { copyConstruction } from '../core/object-copy.ts';
 import type { ConstructionCopy, CopyId } from '../core/object-copy.ts';
@@ -10,6 +10,7 @@ interface CopyDraft extends ConstructionGraph, ConstructionCopy {
   surfaces: ConstructionCopy['surfaces'];
   objectNames: Map<Id, string>;
   objectParents: Map<Id, Id>;
+  objectMaterials: Map<Id, ObjectMaterial>;
   instances: Map<Id, ObjectInstance>;
   uv?: UvSettings;
 }
@@ -47,6 +48,8 @@ export function mirrorObject(draft: CopyDraft, source: Id, axis: 'x' | 'y' | 'z'
   copyUvSeams(draft, copy.edges);
   if (!sharedVertices.size) {
     draft.objectNames.set(copy.object, `${part.name.slice(0, 110)} Mirror`);
+    const material = draft.objectMaterials.get(source);
+    if (material) draft.objectMaterials.set(copy.object, material);
     const parent = draft.objectParents.get(source);
     if (parent) draft.objectParents.set(copy.object, parent);
   }
@@ -61,6 +64,8 @@ export function makeInstanceUnique(draft: CopyDraft, id: Id, allocate: CopyId) {
   const copy = copyConstruction(draft, draft, part, allocate, { ...transform, scale: instance.transform.scale });
   copyUvSeams(draft, copy.edges);
   draft.objectNames.set(copy.object, objects.get(id)!.name);
+  const material = draft.objectMaterials.get(part.id);
+  if (material) draft.objectMaterials.set(copy.object, material);
   const parent = draft.objectParents.get(id);
   if (parent) draft.objectParents.set(copy.object, parent);
   removeInstance(draft, id);

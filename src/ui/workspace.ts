@@ -20,6 +20,9 @@ import type { createViewport, PlaneMode } from '../view/viewport.ts';
 import type { DisplayMode } from '../view/generated-mesh.ts';
 import { views } from '../view/views.ts';
 import type { View } from '../view/views.ts';
+import { createMaterialTextures } from '../view/materials.ts';
+import type { MaterialPaint } from '../view/materials.ts';
+import { createMaterialEditor } from './materials.ts';
 import { createSurfaceEditor } from './surfaces.ts';
 import { createProjectActions } from './project.ts';
 import { setupSidePanels } from './panels.ts';
@@ -152,7 +155,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   let wheelRemainder = 0;
   let wheelPlane = view.plane;
   let snapCache: { graph: ConstructionGraph; key: string; vertices: Vertex[]; ids: Set<Id> } | undefined;
-  const frames = new Map<Pane, { graph: ConstructionGraph; surfaces: ReadonlyMap<Id, SurfaceMesh>; selection: typeof selection; wireKey: string; surfaceKey: string }>();
+  const frames = new Map<Pane, { graph: ConstructionGraph; surfaces: ReadonlyMap<Id, SurfaceMesh>; materials: ReadonlyMap<Id, MaterialPaint>;
+    selection: typeof selection; wireKey: string; surfaceKey: string }>();
   const hiddenEdges = new Set<Id>();
   const hiddenSurfaces = new Set<Id>();
   let visibilityRevision = 0;
@@ -201,6 +205,11 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     },
     remove(id) { apply({ type: 'delete-instance', id }, 'Instance deleted.'); },
   });
+  const materialEditor = createMaterialEditor(
+    (id, material) => apply({ type: 'set-object-material', id, material }, material ? 'Object material updated.' : 'Object material reset.'),
+    message => notify(message, true),
+  );
+  const materialTextures = createMaterialTextures(requestDraw, message => notify(message, true));
   const radialArray = createRadialArrayEditor(
     settings => apply({ type: 'radial-array', settings }, settings.seam ? 'Radial array stitched.' : settings.linked ? 'Linked radial array created.' : 'Radial array created.'),
     (settings, plan) => {
@@ -268,6 +277,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     const graph = model.graph;
     objectTree.refresh(graph, objectIds);
     objectEditor.refresh(graph, objectIds, Boolean(currentObjectState()?.target), unit, unitScale[unit]);
+    materialEditor.refresh(graph, objectIds);
     radialArray.refresh(graph, objectIds, unit, unitScale[unit]);
     const vertex = selected?.kind === 'vertex' ? graph.vertices.get(selected.id) : undefined;
     const edge = selected?.kind === 'edge' ? graph.edges.get(selected.id) : undefined;
@@ -450,7 +460,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
           [...model.graph.vertices.keys()].filter(id => !before.vertices.has(id)).map(id => ({ kind: 'vertex', id }));
         storeSelection(new Map(entities.map(entity => [entity.id, entity])));
       } else if (command.type !== 'translate-vertices' && command.type !== 'transform-objects' && command.type !== 'rename-object' &&
-          command.type !== 'reparent-object' && command.type !== 'create-object-group' && command.type !== 'dissolve-object-group' && command.type !== 'set-uv') {
+          command.type !== 'reparent-object' && command.type !== 'create-object-group' && command.type !== 'dissolve-object-group' &&
+          command.type !== 'set-uv' && command.type !== 'set-object-material') {
         storeSelection(new Map(next ? [[next.id, next]] : []));
       }
     } catch (error) {
@@ -640,7 +651,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       ? sub(moving.position, moving.target.pivot) : null;
     const previewMove = offset ? null : moving;
     camera.setModelOffset(offset);
-    const patches = surfaceEditor.paint(previewMove, displayMode(target));
+    const mode = displayMode(target);
+    const { materials, textured } = materialTextures.update(model.graph.objectMaterials);
+    const patches = surfaceEditor.paint(previewMove, mode, mode !== 'wire' && textured);
     const showFramework = frameworkVisible(target);
     const visualSelection = currentObjectState()?.paint ?? selection;
     const wireKey = JSON.stringify([hover?.id, snap?.key, draftPoints, draftPath, previewMove, objectMotion?.transform, activeHandle, visibilityRevision, showFramework, surfaceEditor.contourColor]);
@@ -652,13 +665,13 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       camera.paint(model.graph, { selection: visualSelection, hover, snapIds: snap?.ids ?? new Set(), draftPoints, draftPath, moving: previewMove, activeHandle, hiddenEdges,
         contour: new Set(contour.length > 1 ? contour : []), contourColor: surfaceEditor.contourColor, visibilityRevision, objectMotion });
     }
-    if (changed || frame?.surfaces !== patches.meshes || frame.surfaceKey !== surfaceKey) {
-      camera.paintSurfaces(patches, showFramework, visualSelection);
+    if (changed || frame?.surfaces !== patches.meshes || frame.materials !== materials || frame.surfaceKey !== surfaceKey) {
+      camera.paintSurfaces(patches, showFramework, visualSelection, model.graph, materials);
     }
     camera.paintObjectMotion(objectMotion);
     camera.paintInstances(model.graph, patches.meshes, hiddenSurfaces, patches.mode, visibilityRevision,
-      currentObjectState()?.target?.instances ?? noInstanceSelection, objectMotion, patches.uv);
-    frames.set(target, { graph: model.graph, surfaces: patches.meshes, selection: visualSelection, wireKey, surfaceKey });
+      currentObjectState()?.target?.instances ?? noInstanceSelection, objectMotion, patches.uv, materials);
+    frames.set(target, { graph: model.graph, surfaces: patches.meshes, materials, selection: visualSelection, wireKey, surfaceKey });
 
     const edge = selected?.kind === 'edge' ? model.graph.edges.get(selected.id) : undefined;
     if (edge) {

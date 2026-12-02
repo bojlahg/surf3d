@@ -1,4 +1,4 @@
-import type { ConstructionGraph, Id, ObjectInstance, ObjectTransform, Vec3 } from './model.ts';
+import type { ConstructionGraph, Id, ObjectInstance, ObjectMaterial, ObjectTransform, Vec3 } from './model.ts';
 import { add, cross, scale, sub } from './vector.ts';
 
 export interface ConstructionObject {
@@ -154,7 +154,13 @@ export function remapObjectMetadata(
   }
 
   const conflicts: ObjectNameConflict[] = [...discarded].map(([id, dropped]) => ({ kept: names.get(id)!, dropped: [...dropped] }));
-  return { names, parents, conflicts, successors };
+  const materials = new Map<Id, ObjectMaterial>();
+  for (const [id, material] of [...before.objectMaterials ?? []].sort(([a], [b]) =>
+    priority(a) - priority(b) || objectNumber(a) - objectNumber(b))) {
+    const successor = successors.get(id);
+    if (successor && !materials.has(successor)) materials.set(successor, material);
+  }
+  return { names, parents, materials, conflicts, successors };
 }
 
 export function validateObjectParents(graph: ConstructionGraph) {

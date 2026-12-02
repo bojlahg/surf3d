@@ -6,6 +6,7 @@ import type { EntityRef, Id, MoveTarget, Vec2, Vec3 } from '../core/model.ts';
 import type { SurfaceGuideView, SurfaceMesh } from '../core/surfaces.ts';
 import { createSurfaceBatches } from './surface-batches.ts';
 import { createInstanceView } from './instances.ts';
+import type { MaterialPaint } from './materials.ts';
 
 export type DisplayMode = 'wire' | 'surface' | 'overlay' | 'uv' | 'studio';
 
@@ -39,8 +40,8 @@ export function createSurfaceView() {
   content.add(patches.group, instances.group, guides);
   group.add(content, keyLight, ambient);
 
-  function update(paint: SurfacePaint, selection: ReadonlyMap<Id, EntityRef>) {
-    patches.update(paint.meshes, paint.hidden, paint.previewId, paint.mode, selection, paint.uv);
+  function update(paint: SurfacePaint, selection: ReadonlyMap<Id, EntityRef>, materialFor: (surface: Id) => MaterialPaint | undefined) {
+    patches.update(paint.meshes, paint.hidden, paint.previewId, paint.mode, selection, paint.uv, materialFor);
 
     const pointColors: number[] = [];
     const lineColors: number[] = [];

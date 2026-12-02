@@ -1,4 +1,4 @@
-import type { ConstructionGraph, Edge, Id, Refinement, Surface, UvSettings, Vertex } from '../core/model.ts';
+import type { ConstructionGraph, Edge, Id, ObjectMaterial, Refinement, Surface, UvSettings, Vertex } from '../core/model.ts';
 import { objectTransformFunctions } from '../core/objects.ts';
 import { planRadialArray } from '../core/radial-array.ts';
 import type { RadialArraySettings } from '../core/radial-array.ts';
@@ -11,6 +11,7 @@ interface ArrayDraft extends ConstructionGraph {
   objectNames: Map<Id, string>;
   objectParents: Map<Id, Id>;
   objectGroups: Set<Id>;
+  objectMaterials: Map<Id, ObjectMaterial>;
   uv?: UvSettings;
 }
 
@@ -124,10 +125,12 @@ export function applyRadialArray(draft: ArrayDraft, settings: RadialArraySetting
   if (parent) draft.objectParents.set(group, parent);
   draft.objectParents.set(part.id, group);
   const anchor = `v${part.id.slice(1)}`;
+  const material = draft.objectMaterials.get(part.id);
   for (const [i, copy] of copies.entries()) if (i !== 0) {
     const copyAnchor = [...copy.vertices.values()].reduce((a, b) => Number(a.slice(1)) < Number(b.slice(1)) ? a : b, copy.vertices.get(anchor)!);
     const id = `o${copyAnchor.slice(1)}`;
     draft.objectParents.set(id, group);
     draft.objectNames.set(id, `${part.name.slice(0, 115)} ${i + 1}`);
+    if (material) draft.objectMaterials.set(id, material);
   }
 }

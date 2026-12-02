@@ -7,6 +7,8 @@ import { sub } from '../core/vector.ts';
 import { objectTransformFunctions } from '../core/objects.ts';
 import type { ObjectMotion } from '../core/objects.ts';
 import { studioNormals, writeStudioNormals } from './studio-normals.ts';
+import { materialWithAppearance } from './materials.ts';
+import type { MaterialPaint } from './materials.ts';
 
 type Entry = [Id, SurfaceMesh];
 const batchSize = 64;
@@ -65,7 +67,7 @@ export function createSurfaceBatches() {
     const displayNormals = geometry.getAttribute('normal');
     if (uv) geometry.setAttribute('uv', new Float32BufferAttribute(texcoords, 2));
     geometry.computeBoundingBox();
-    const mesh = new Mesh<BufferGeometry, MeshLambertMaterial | MeshStandardMaterial>(geometry, preview ? transparent : uv ? checker : opaque);
+    const mesh = new Mesh<BufferGeometry, MeshLambertMaterial | MeshStandardMaterial>(geometry, preview ? transparent : opaque);
     mesh.position.set(...origin);
     mesh.renderOrder = preview ? 1 : 0;
     const wire = new LineSegments(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(linePositions, 3)), lineMaterial);
@@ -74,13 +76,15 @@ export function createSurfaceBatches() {
     group.add(mesh, wire);
 
     let activeSelection: ReadonlyMap<Id, EntityRef> | undefined;
-    let studio = false;
+    let baseMaterial: MeshLambertMaterial | MeshStandardMaterial | undefined;
+    let appearance: MaterialPaint | undefined;
+    let custom: MeshLambertMaterial | MeshStandardMaterial | undefined;
     let smoothed: ReturnType<typeof studioNormals> | undefined;
     let patchNormals: Float32Array | undefined;
     return {
       entries, origin, preview, mesh, wire, owners, uv,
-      select(selection: ReadonlyMap<Id, EntityRef>, normals?: ReturnType<typeof studioNormals>) {
-        const nextStudio = !!normals && !preview;
+      select(selection: ReadonlyMap<Id, EntityRef>, mode: DisplayMode, material: MaterialPaint | undefined, normals?: ReturnType<typeof studioNormals>) {
+        const studio = mode === 'studio' && !preview;
         if (smoothed !== normals && !preview) {
           smoothed = normals;
           if (normals) patchNormals ??= (displayNormals.array as Float32Array).slice();
@@ -88,18 +92,22 @@ export function createSurfaceBatches() {
           if (normals) for (const [id, { first }] of ranges) writeStudioNormals(displayNormals, normals.get(id), first);
           displayNormals.needsUpdate = true;
         }
-        if (activeSelection === selection && studio === nextStudio) return;
-        if (studio !== nextStudio) {
-          studio = nextStudio;
-          mesh.material = preview ? transparent : studio ? studioMaterial : uv ? checker : opaque;
-          mesh.castShadow = mesh.receiveShadow = studio && !preview;
+        const base = preview ? transparent : studio ? studioMaterial : mode === 'uv' ? checker : opaque;
+        if (base !== baseMaterial || appearance !== material) {
+          baseMaterial = base;
+          appearance = material;
+          custom?.dispose();
+          custom = material && materialWithAppearance(base, material);
+          mesh.material = custom ?? base;
+          mesh.castShadow = mesh.receiveShadow = studio;
           activeSelection = undefined;
         }
+        if (activeSelection === selection) return;
         const colors = geometry.getAttribute('color');
         let changed = false;
         for (const [id, { first, end }] of ranges) {
           if (activeSelection && selection.has(id) === activeSelection.has(id)) continue;
-          const color = studio ? selection.has(id) ? studioSelected : studioBase : selection.has(id) ? selectedColor : normalColor;
+          const color = studio || appearance ? selection.has(id) ? studioSelected : studioBase : selection.has(id) ? selectedColor : normalColor;
           const { r, g, b } = preview ? previewColor : color;
           for (let i = first; i < end; i++) colors.setXYZ(i, r, g, b);
           changed = true;
@@ -111,26 +119,29 @@ export function createSurfaceBatches() {
         group.remove(mesh, wire);
         geometry.dispose();
         wire.geometry.dispose();
+        custom?.dispose();
       },
     };
   }
 
   function update(meshes: ReadonlyMap<Id, SurfaceMesh>, hidden: ReadonlySet<Id>, previewId: Id | null,
-    mode: DisplayMode, selection: ReadonlyMap<Id, EntityRef>, uv?: ReadonlyMap<Id, readonly Vec2[]>) {
+    mode: DisplayMode, selection: ReadonlyMap<Id, EntityRef>, uv?: ReadonlyMap<Id, readonly Vec2[]>,
+    materialFor?: (surface: Id) => MaterialPaint | undefined) {
     // Validated patches share a packing origin per connected component. Keep that precision when batching.
     const components = new Map<Vec3, Entry[]>();
     const smoothed = mode === 'studio' ? studioNormals(meshes) : undefined;
     const next = new Map<Id, ReturnType<typeof build>>();
     function add(origin: Vec3, entries: Entry[], preview: boolean) {
       const id = entries[0][0];
-      const coordinates = preview ? undefined : uv;
+      const material = preview || mode === 'uv' ? undefined : materialFor?.(id);
+      const coordinates = !preview && (mode === 'uv' || material?.map) ? uv : undefined;
       let batch = batches.get(id);
       if (batch?.preview !== preview || batch.uv !== coordinates || batch.entries.length !== entries.length ||
           entries.some(([key, data], i) => key !== batch?.entries[i][0] || data !== batch.entries[i][1])) {
         batch?.dispose();
         batch = build(origin, entries, preview, coordinates);
       }
-      batch.select(selection, smoothed);
+      batch.select(selection, mode, material, smoothed);
       batch.wire.visible = preview || mode === 'overlay';
       next.set(id, batch);
       batches.delete(id);
