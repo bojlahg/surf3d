@@ -69,6 +69,7 @@ const foundations: Record<string, SimpleFoundation> = {
 };
 const emitting = new Set<CatalogEffect>(['glow-cracks', 'magic-crystal', 'neon', 'hologram', 'shield', 'runes', 'magma', 'luminous', 'panel-lights']);
 const cutouts = new Set<CatalogEffect>(['perforated', 'grate', 'chain', 'links', 'lace']);
+const coated = new Set<CatalogEffect>(['glaze', 'metallic-flake', 'soap', 'fish-scales', 'alien-chitin']);
 
 export function buildFullCatalog(existing: readonly Preset[]): readonly Preset[] {
   const originals = new Map(existing.map(preset => [preset.id, preset]));
@@ -93,7 +94,7 @@ export function buildFullCatalog(existing: readonly Preset[]): readonly Preset[]
         transmission: foundation?.[1] ?? 0,
         emission: !!effect && emitting.has(effect),
         cutout: !!effect && cutouts.has(effect),
-        clearcoat: effect === 'glaze' || effect === 'metallic-flake' || effect === 'soap' || effect === 'fish-scales',
+        clearcoat: !!effect && coated.has(effect),
         animated: effect === 'waves' || effect === 'rain' || effect === 'hologram' || effect === 'shield',
         mosaic: code === 'PAT09' || code === 'PAT10',
       },

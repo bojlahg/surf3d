@@ -144,7 +144,46 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
 `;
 
 export const structureDetails = /* glsl */`
+void studioScuteShell(StudioDetailContext d, bool alien, inout StudioSample s) {
+  vec3 p = d.p * d.f;
+  vec3 frame = mat3(0.80, 0.36, -0.48, 0.0, 0.80, 0.60, 0.60, -0.48, 0.64) * p;
+  frame *= vec3(5.8, 4.3, 6.1);
+  // A continuous 3D field gives the same plates to every surface and UV island.
+  vec3 q = frame + 0.59 * studioWarp(frame * 0.87 + 17.2);
+  StudioVoronoiCell cell = studioVoronoiCell(q, vec3(15.3, 48.1, 32.7));
+  // The distance gap stays continuous when a different neighbor becomes second closest.
+  float border = 0.58 * (length(cell.local - cell.separation) - length(cell.local));
+  vec3 pick = studioHash3(cell.id + 28.7);
+  float aa = min(0.080, d.aa * 2.7);
+  float face = smoothstep(0.031, 0.084 + aa, border);
+  float shoulder = face * (1.0 - smoothstep(0.089, 0.20 + aa, border));
+  float dome = smoothstep(0.038, 0.31 + aa, border) * (1.0 - min(0.35, 0.42 * dot(cell.local, cell.local)));
+  float fade = 1.0 - smoothstep(0.034, 0.085, d.aa);
+  float grain = studioNoise(q * vec3(23.0, 35.0, 23.0) + 34.6);
+  float layers = 0.5 + 0.5 * sin(26.0 * length(cell.local * vec3(1.1, 0.76, 1.0)) + 0.55 * grain);
+  float shellTexture = (0.19 * (grain - 0.5) + 0.10 * (layers - 0.5)) * fade;
+  vec3 plate = studioTint * mix(0.67, 1.43, pick.y);
+  if (alien) {
+    float hue = smoothstep(0.26, 0.75, studioFbm(frame * 0.79 + 54.5));
+    vec3 sheen = mix(vec3(0.041, 0.17, 0.17), vec3(0.15, 0.048, 0.20), hue);
+    plate = mix(plate, sheen, 0.47) + 0.14 * sheen * shoulder;
+    s.coat = d.amount * fade * face * (0.50 + 0.26 * shoulder);
+  }
+  plate *= 0.85 + 0.23 * dome + shellTexture;
+  vec3 joint = studioTint * vec3(0.16, 0.13, 0.18) * (0.80 + 0.32 * d.cloud);
+  float strength = d.amount * fade;
+  s.color = mix(s.color, mix(joint, plate, face), strength);
+  s.rough = mix(s.rough, mix(0.84, studioRoughness + 0.14 * shellTexture - 0.10 * shoulder, face), strength);
+  // Cell-specific height vanishes in the joint, so the change of ownership cannot tear the relief.
+  float height = -0.005 * (1.0 - face) + 0.023 * dome * (0.77 + 0.30 * pick.x) + 0.004 * shellTexture * face;
+  s.height = mix(s.height, studioSize * height, strength);
+}
+
 void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
+  if (studioEffect == ${e('alien-chitin')} || studioEffect == ${e('scutes')}) {
+    studioScuteShell(d, studioEffect == ${e('alien-chitin')}, s);
+    return;
+  }
   vec2 q = d.q * d.f;
   vec2 face = studioTilePoint(d);
   float mask = 0.0, height = 0.014;
@@ -210,13 +249,12 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
     pigment = mix(studioTint, vec3(0.35, 0.39, 0.42), 0.66);
     height = 0.023;
     layered = true;
-  } else if (studioEffect == ${e('scales')} || studioEffect == ${e('scutes')} || studioEffect == ${e('shells')} || studioEffect == ${e('feather')}) {
-    float frequency = studioEffect == ${e('scutes')} ? 7.2 : 13.0;
+  } else if (studioEffect == ${e('scales')} || studioEffect == ${e('shells')} || studioEffect == ${e('feather')}) {
+    float frequency = 13.0;
     vec2 tile = q * vec2(frequency, frequency * 0.85);
     tile.x += mod(floor(tile.y), 2.0) * 0.5;
     vec2 p = fract(tile) - 0.5;
     float arc = length(vec2(p.x, p.y + 0.51)) - 0.69;
-    if (studioEffect == ${e('scutes')}) arc = abs(studioCellEdge2(tile)) - 0.12;
     if (studioEffect == ${e('shells')}) arc = abs(fract(length(q * vec2(1.0, 1.35)) * frequency) - 0.5) - 0.21;
     if (studioEffect == ${e('feather')}) arc = abs(fract(p.y * 4.0 - abs(p.x) * 2.8) - 0.5) - 0.2;
     mask = studioInside(arc, 0.08);

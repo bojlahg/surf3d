@@ -35,6 +35,7 @@ For brushed metals, orient the material's local Y axis along the intended stroke
 | Marbled meat, salami, Swiss cheese, bread crumb | Volumetric fat, inclusions, and voids with separate size and density profiles. Swiss cheese uses rounded 3D bubbles with smoothly merged cavities and consistent rims. |
 | Crackle-glazed ceramic, chipped vitreous enamel | A continuous 3D Voronoi field guides surface cracks and chips over a matte substrate. Fine cracks are filtered for the preview or bake resolution. **Wear** controls chipping. |
 | Fish skin (FOD17), fish scales (ORG05) | Staggered, overlapping surface scales wrap around local X. Point the projection gizmo from head to tail along that axis and center it in the body. Flat sheets use planar mapping. The UV bake records the same pattern and relief in **Base color**, **Normal**, and optional **Height**. |
+| Alien chitin (STY08) | Raised, rounded plates and darker recessed joints share a continuous 3D cellular field. The plates use violet-to-teal tones and a glossy coat in Studio. The same plate profile drives the baked **Normal** and **Height** maps. |
 
 Volume presets sample the same field on modeled cut faces. Pores, inclusions, and glaze chips affect surface shading and baked channels. Geometry cuts are authored on the source model.
 

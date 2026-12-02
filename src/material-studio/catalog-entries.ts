@@ -382,7 +382,7 @@ export const catalogEntries: readonly CatalogRow[] = [
   ['STY05', 'Voxel-like surface', 'stone', 'voxels', '#8a8279', 0.9, 0.29, 0.85, 1.2],
   ['STY06', 'Cracked magic crystal', 'quartz', 'magic-crystal', '#3c6eb7', 0.18, 0.33, 1, 1],
   ['STY07', 'Glowing stone', 'stone', 'glow-cracks', '#555e70', 0.75, 0.28, 0.84, 1.1],
-  ['STY08', 'Alien chitin', 'dark-mineral', 'scutes', '#6f596f', 0.5, 0.24, 0.94, 1.43],
+  ['STY08', 'Alien chitin', 'dark-mineral', 'alien-chitin', '#59436e', 0.34, 0.24, 0.94, 1.43],
   ['STY09', 'Bioluminescent skin', 'skin', 'luminous', '#627e88', 0.57, 0.27, 0.91, 1.31],
   ['STY10', 'Sci-fi tech panel', 'sci-fi-panel', 'panel-lights', '#526f80', 0.36, 0.48, 0.88, 1],
   ['STY11', 'Neon sign', 'fx', 'neon', '#58d2d4', 0.26, 0.38, 1, 1],

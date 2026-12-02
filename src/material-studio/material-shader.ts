@@ -484,7 +484,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v14' : 'studio-base-v14';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v15' : 'studio-base-v15';
   return material;
 }
 
