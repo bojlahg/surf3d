@@ -1,7 +1,26 @@
 import { effectIndex as e } from './catalog-effects.ts';
 
 export const graphicDetails = /* glsl */`
+vec3 studioPixelWoodPoint(vec3 p) {
+  if (studioEffect != ${e('pixel-wood')}) return p;
+  // Sampling the wood once at each cell center gives every point in the cell the same grain.
+  float density = 12.0 * studioDetail.y;
+  return (floor(p * density) + 0.5) / density;
+}
+
 void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
+  if (studioEffect == ${e('pixel-wood')}) {
+    vec3 luminance = vec3(0.2126, 0.7152, 0.0722);
+    float level = dot(s.color, luminance) / max(dot(studioTint, luminance), 0.001);
+    float tone = floor(7.0 * clamp((level - 0.28) / 1.02, 0.0, 0.9999)) / 6.0;
+    vec3 dark = studioTint * vec3(0.41, 0.34, 0.29);
+    vec3 light = studioTint * vec3(1.45, 1.36, 1.22) + vec3(0.030, 0.018, 0.009);
+    s.color = mix(s.color, mix(dark, light, tone), d.amount);
+    s.rough = studioRoughness;
+    // A flat normal keeps cell boundaries as color steps instead of bumps in the wood.
+    s.height = 0.0;
+    return;
+  }
   if (studioEffect == ${e('camo')} || studioEffect == ${e('watercolor')}) {
     float wash = studioFbm(d.p * d.f * 5.1 + 2.3 * studioWarp(d.p * 3.8));
     vec3 pigment;

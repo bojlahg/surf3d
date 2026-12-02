@@ -8,7 +8,7 @@ const groups = {
     'mold', 'mortar', 'moss', 'peeling', 'plaster', 'puddle', 'rain', 'repair', 'scar', 'scorch', 'scratches', 'soap', 'splat',
     'streak', 'verdigris', 'wet', 'wrinkles'],
   organic: ['grass', 'juiced', 'leaf', 'leaves', 'litter', 'luminous', 'melon', 'mycelium', 'stripes', 'swirls'],
-  graphic: ['camo', 'pixels', 'toon', 'voxels', 'watercolor'],
+  graphic: ['camo', 'pixels', 'pixel-wood', 'toon', 'voxels', 'watercolor'],
   special: ['caustics', 'glow-cracks', 'hologram', 'lava', 'magma', 'neon', 'panel-lights', 'runes', 'shield', 'stained', 'waves'],
 } as const;
 

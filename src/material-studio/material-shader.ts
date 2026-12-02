@@ -130,6 +130,9 @@ ${catalogDetailCommon}
 #endif
 StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
   vec3 p = (studioInverse * vec4(point, 1.0)).xyz;
+  #if STUDIO_DETAIL_GROUP == 5
+    p = studioPixelWoodPoint(p);
+  #endif
   vec3 source = p;
   StudioSample s = StudioSample(studioTint, 0.0, studioRoughness, 0.0, 0.0, studioOptics.x, studioOptics.y,
     vec3(0), vec2(3), 1.0, vec3(0));
@@ -457,7 +460,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v10' : 'studio-base-v10';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v11' : 'studio-base-v11';
   return material;
 }
 

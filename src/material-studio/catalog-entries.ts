@@ -375,7 +375,7 @@ export const catalogEntries: readonly CatalogRow[] = [
   ['LIQ17', 'Wet wood/stone', 'oak', 'wet', '#775d4a', 0.55, 0.25, 0.72, 1.1],
   ['LIQ18', 'Condensation', 'glass', 'droplets', '#a9c9cc', 0.28, 0.26, 0.76, 2.29],
 
-  ['STY01', 'Pixel-art wood', 'oak', 'pixels', '#a9815a', 0.7, 0.24, 0.89, 1.1],
+  ['STY01', 'Pixel-art wood', 'oak', 'pixel-wood', '#a9815a', 0.82, 0.24, 1, 1],
   ['STY02', 'Cartoon metal', 'clean-steel', 'toon', '#9cb2bf', 0.32, 0.27, 0.93, 1.2],
   ['STY03', 'Cartoon stone', 'stone', 'toon', '#8f8d8a', 0.78, 0.3, 0.85, 0.92],
   ['STY04', 'Low-poly terrain', 'dirt', 'facets', '#76804f', 0.93, 0.37, 0.94, 0.94],

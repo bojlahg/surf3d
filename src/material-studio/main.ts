@@ -103,6 +103,9 @@ function start() {
     get('brush-direction').hidden = preset.finish !== 'brushed';
     get('bark-direction').hidden = preset.profile?.effect !== 'tree-bark';
     get('detail-settings').hidden = !preset.profile?.effect;
+    const pixelWood = preset.profile?.effect === 'pixel-wood';
+    get('detail-frequency-label').textContent = pixelWood ? 'Pixel density' : 'Detail frequency';
+    detailFrequency.title = pixelWood ? 'Higher values make the pixels smaller.' : '';
     detailStrength.value = String(assignment.detailStrength ?? 1);
     detailFrequency.value = String(assignment.detailFrequency ?? 1);
     get('mosaic-settings').hidden = !preset.profile?.mosaic;
