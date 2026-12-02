@@ -216,46 +216,49 @@ float studioLayerEdge(float z, out float layer, out float localDepth) {
   return 1e20;
 }
 
+vec3 studioElementColor(uint id) {
+  return vec3(id & 255u, (id >> 8u) & 255u, id >> 16u) / 255.0;
+}
+
+vec3 studioVolumeElementColor(vec3 cell) {
+  // Reserve black for mortar and encode all three indices so each stone keeps its ID across cuts.
+  uint id = 1u + ((uint(mod(cell.z, 63.0)) << 18u) | ((uint(int(cell.x)) & 511u) << 9u) | (uint(int(cell.y)) & 511u));
+  return studioElementColor(id);
+}
+
 void studioSetLayoutElement(StudioElement element, float layer, float face, inout StudioSample s) {
   s.element = element.local / max(element.halfSize, vec2(0.001));
   s.elementMask = face;
-  // Reserve black for mortar and keep each solid cell's ID on all of its cut faces.
+  if (face < 0.5) return;
   uint id = 1u + ((uint(studioLayoutPlane) << 22u) | ((uint(int(element.id.x)) & 2047u) << 11u) | (uint(int(element.id.y)) & 2047u));
-  if (studioLayoutDepth > 0.0) {
-    id = 1u + ((uint(mod(layer, 63.0)) << 18u) | ((uint(int(element.id.x)) & 511u) << 9u) | (uint(int(element.id.y)) & 511u));
-  }
-  if (face >= 0.5) s.elementId = vec3(id & 255u, (id >> 8u) & 255u, id >> 16u) / 255.0;
+  s.elementId = studioLayoutDepth > 0.0 ? studioVolumeElementColor(vec3(element.id, layer)) : studioElementColor(id);
 }
 
 struct StudioRubble {
-  StudioElement stone;
+  vec3 id;
   vec3 random;
-  float layer;
   float edge;
   float crown;
   float height;
 };
 
 StudioRubble studioRubbleField(vec3 frame) {
-  vec2 pitch = studioElement + studioJoint.x;
-  vec2 u = frame.xy / pitch;
-  vec2 offset = vec2(studioSurfaceNoise(1.42 * u + studioSeed * 0.071),
-    studioSurfaceNoise(1.27 * u - 21.7 + studioSeed * 0.109)) - 0.5;
-  StudioElement stone = studioIrregular(frame.xy + 0.43 * offset * pitch, pitch, studioJoint.x);
-  float layer, localDepth;
-  float layerEdge = studioLayerEdge(frame.z, layer, localDepth);
-  float edge = min(stone.edge, layerEdge);
-  vec3 random = studioHash3(vec3(stone.id, studioSeed + 37.9) + layer * vec3(31.7, 7.3, 11.1));
-  float shoulder = min(max(studioJoint.z * mix(0.77, 1.55, random.z), 0.001), 0.31 * min(pitch.x, pitch.y));
+  vec3 pitch = vec3(studioElement, studioLayoutDepth) + studioJoint.x;
+  vec3 u = frame / pitch;
+  vec3 seed = studioSeed * vec3(0.171, 0.081, 0.119);
+  vec3 warped = u + 0.51 * studioWarp(u * 1.36 + seed);
+  StudioVoronoiCell stone = studioVoronoiCell(warped, seed + 42.7);
+  float edge = studioVoronoiBorder(stone, pitch) - 0.5 * studioJoint.x;
+  vec3 random = studioHash3(stone.id + seed + 37.9);
+  float shoulder = min(max(studioJoint.z * mix(0.77, 1.55, random.z), 0.001), 0.31 * min(min(pitch.x, pitch.y), pitch.z));
   float crown = pow(smoothstep(-0.22 * shoulder, shoulder, edge), 0.65);
   // Per-stone tilt and fractured planes give the rocks different heights and profiles.
-  vec2 local = stone.local / pitch;
-  float tilt = clamp(dot(local, random.yz - 0.5) * 1.8, -1.0, 1.0);
-  float facet = 1.0 - abs(2.0 * studioNoise(vec3(u * 3.0 + random.xy, localDepth * 13.0 + random.z)) - 1.0);
-  float dome = clamp(1.0 - 0.43 * dot(local, local), 0.64, 1.0);
+  float tilt = clamp(dot(stone.local, random.yzx - 0.5) * 1.6, -1.0, 1.0);
+  float facet = 1.0 - abs(2.0 * studioNoise(u * 3.0 + random) - 1.0);
+  float dome = clamp(1.0 - 0.43 * dot(stone.local, stone.local), 0.64, 1.0);
   float stoneTop = studioLayoutRelief * dome * (0.23 + 0.54 * random.x + 0.17 * facet + 0.10 * tilt);
-  float mortarBed = -studioJoint.y * mix(0.94, 1.0, studioSurfaceNoise(u * 18.0 + studioSeed));
-  return StudioRubble(stone, random, layer, edge, crown, mix(mortarBed, stoneTop, crown));
+  float mortarBed = -studioJoint.y * mix(0.94, 1.0, studioNoise(u * 18.0 + seed));
+  return StudioRubble(stone.id, random, edge, crown, mix(mortarBed, stoneTop, crown));
 }
 
 void studioRubbleSample(vec3 frame, float footprint, inout StudioSample s) {
@@ -273,7 +276,8 @@ void studioRubbleSample(vec3 frame, float footprint, inout StudioSample s) {
   s.color = mix(mortar, tint, face);
   s.rough = mix(0.96, studioRoughness + 0.17 * (minerals - 0.5), face);
   s.height = studioSize * rock.height;
-  studioSetLayoutElement(rock.stone, rock.layer, face, s);
+  s.elementMask = face;
+  if (face >= 0.5) s.elementId = studioVolumeElementColor(rock.id);
 }
 
 void studioLayoutSample(vec3 p, float footprint, inout StudioSample s) {

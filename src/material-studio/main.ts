@@ -1,7 +1,7 @@
 import { CanvasTexture, Euler, Quaternion, SRGBColorSpace } from 'three';
 import { bakeChannels, materialBakeChannels, paintBakeCanvas } from './baker.ts';
 import type { BakeChannel, BakeResult } from './baker.ts';
-import { layoutShape, presetCategory } from './catalog.ts';
+import { layoutShape, layoutSurface, presetCategory, resolveLayoutDepth } from './catalog.ts';
 import type { LayoutPlane } from './catalog.ts';
 import { automaticLayoutPlane } from './layout-plane.ts';
 import { studioJob } from './jobs.ts';
@@ -125,7 +125,10 @@ function start() {
       elementWidth.value = String(width);
       elementHeight.value = String(height);
       elementJoint.value = String(joint);
-      elementDepth.value = String(depth ?? preset.layout.depth ?? 0);
+      const rubble = preset.layout.surface === layoutSurface.rubble;
+      elementDepth.min = rubble ? '0.001' : '0';
+      elementDepth.title = rubble ? 'Typical size of a stone along the third axis.' : 'Depth of one solid layer. Use zero to extend the layout through the whole object.';
+      elementDepth.value = String(resolveLayoutDepth(preset.layout, depth));
       get('element-depth-row').hidden = preset.layout.depth === undefined;
       elementRelief.value = String(relief ?? preset.layout.relief ?? 0);
       get('element-relief-row').hidden = preset.layout.relief === undefined;

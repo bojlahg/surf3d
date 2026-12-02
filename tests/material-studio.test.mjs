@@ -96,7 +96,8 @@ test('raised masonry specializes the lit preview and keeps one relief parameter 
   assert.equal(preview.defines.STUDIO_RUBBLE_PARALLAX, 0);
   assert.equal(original.layout.relief, undefined);
   assert.equal(solid.layout.relief, 0.048);
-  const edited = { ...solid, layout: { ...solid.layout, relief: 0.036 } };
+  assert.ok(solid.layout.depth > 0);
+  const edited = { ...solid, layout: { ...solid.layout, relief: 0.036, depth: 0.26 } };
   updateMaterialUniforms(uniforms, edited, preview, base);
   const bake = createBakeMaterial(edited);
   assert.equal(preview.defines.STUDIO_RUBBLE_PARALLAX, 1);
@@ -104,6 +105,10 @@ test('raised masonry specializes the lit preview and keeps one relief parameter 
   assert.equal(bake.defines.STUDIO_RUBBLE_PARALLAX, 0);
   assert.equal(uniforms.studioLayoutRelief.value, 0.036);
   assert.equal(bake.uniforms.studioLayoutRelief.value, 0.036);
+  assert.equal(uniforms.studioLayoutDepth.value, 0.26);
+  assert.equal(bake.uniforms.studioLayoutDepth.value, 0.26);
+  updateMaterialUniforms(uniforms, { ...solid, layout: { ...solid.layout, depth: 0 } });
+  assert.equal(uniforms.studioLayoutDepth.value, solid.layout.depth);
   updateMaterialUniforms(uniforms, original, preview);
   assert.equal(preview.defines.STUDIO_RUBBLE_PARALLAX, 0);
   assert.equal(uniforms.studioLayoutRelief.value, 0);

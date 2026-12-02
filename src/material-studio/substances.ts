@@ -221,33 +221,47 @@ void studioFood(vec3 p, inout StudioSample s) {
   }
 }
 
-float studioGlazeBorder(vec3 p) {
+struct StudioVoronoiCell {
+  vec3 id;
+  vec3 local;
+  vec3 separation;
+  float distanceGap;
+};
+
+StudioVoronoiCell studioVoronoiCell(vec3 p, vec3 seed) {
   vec3 base = floor(p), local = fract(p);
-  vec3 nearest = vec3(0), runnerUp = vec3(0);
+  vec3 nearest = vec3(0), runnerUp = vec3(0), id = base;
   float first = 10.0, second = 10.0;
-  // Keeping seeds near cell centers makes a 3x3x3 search sufficient in the narrow crack band.
+  // Keep seeds near cell centers so the search includes the relevant neighbors near a boundary.
   for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) for (int k = -1; k <= 1; k++) {
     vec3 offset = vec3(float(i), float(j), float(k));
-    vec3 delta = offset + mix(vec3(0.31), vec3(0.69), studioHash3(base + offset + 17.9)) - local;
+    vec3 cell = base + offset;
+    vec3 delta = offset + mix(vec3(0.31), vec3(0.69), studioHash3(cell + seed)) - local;
     float distance2 = dot(delta, delta);
     if (distance2 < first) {
       second = first;
       runnerUp = nearest;
       first = distance2;
       nearest = delta;
+      id = cell;
     } else if (distance2 < second) {
       second = distance2;
       runnerUp = delta;
     }
   }
-  return (second - first) / (2.0 * length(runnerUp - nearest));
+  return StudioVoronoiCell(id, -nearest, runnerUp - nearest, second - first);
+}
+
+float studioVoronoiBorder(StudioVoronoiCell cell, vec3 pitch) {
+  return cell.distanceGap / (2.0 * length(cell.separation / pitch));
 }
 
 void studioGlaze(vec3 point, float footprint, inout StudioSample s) {
   // The glaze is a surface finish, but its crack and chip masks share one 3D coordinate field.
   vec3 p = point + studioSeed * vec3(0.17, 0.067, 0.095);
   float frequency = 11.0;
-  float border = studioGlazeBorder(p * frequency + 0.68 * studioWarp(p * 6.7));
+  StudioVoronoiCell cell = studioVoronoiCell(p * frequency + 0.68 * studioWarp(p * 6.7), vec3(17.9));
+  float border = studioVoronoiBorder(cell, vec3(1.0));
   float halfWidth = 0.030;
   float radius = max(0.009, 0.5 * frequency * footprint / studioSize);
   float covered = max(0.0, min(border + radius, halfWidth) - max(border - radius, -halfWidth));

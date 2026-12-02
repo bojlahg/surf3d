@@ -41,6 +41,11 @@ export function masonryDepth(surface: LayoutPreset['surface']) {
   return 0.12;
 }
 
+export function resolveLayoutDepth(layout: LayoutPreset, depth = layout.depth): number {
+  if (layout.surface === layoutSurface.rubble && !(depth && depth > 0)) return masonryDepth(layout.surface);
+  return depth ?? 0;
+}
+
 export interface Preset {
   readonly id: string;
   readonly name: string;

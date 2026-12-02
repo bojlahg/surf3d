@@ -6,7 +6,7 @@ import { structureDetails, substanceDetails } from './catalog-detail-surface.ts'
 import { organicDetails, weatherDetails } from './catalog-detail-weather.ts';
 import { effectCode } from './catalog-effects.ts';
 import { catalogFoundations } from './catalog-foundations.ts';
-import { layoutPlane, layoutSurface } from './catalog.ts';
+import { layoutPlane, layoutSurface, resolveLayoutDepth } from './catalog.ts';
 import type { LayoutPlane } from './catalog.ts';
 import { catalogLayouts } from './catalog-layouts.ts';
 import { catalogSurfaces } from './catalog-surfaces.ts';
@@ -258,10 +258,8 @@ vec3 studioRubbleIntersection(vec3 point, vec3 n) {
   vec3 eye = normalize(studioEye);
   float facing = dot(eye, n);
   float cosine = abs(facing);
-  vec3 materialNormal = normalize(mat3(studioInverse) * n);
-  float aligned = abs(studioLayoutFrame(materialNormal).z);
-  // Fade the planar height field near side faces and grazing angles.
-  float weight = smoothstep(0.11, 0.30, cosine) * smoothstep(0.55, 0.88, aligned);
+  // Limit the sample offset at grazing angles on every cut of the 3D field.
+  float weight = smoothstep(0.11, 0.30, cosine);
   if (weight < 0.001 || cosine > 0.998) return point;
   vec3 slope = (eye - n * facing) * (weight / max(cosine, 0.24));
   vec3 frame = studioLayoutFrame((studioInverse * vec4(point, 1.0)).xyz);
@@ -375,7 +373,7 @@ export function updateMaterialUniforms(uniforms: ReturnType<typeof createMateria
     uniforms.studioLayout.value = layout.shape;
     uniforms.studioLayoutSurface.value = layout.surface;
     uniforms.studioLayoutPlane.value = assignment.layoutPlane ? layoutPlane[assignment.layoutPlane] : uniforms.studioAutomaticPlane.value;
-    uniforms.studioLayoutDepth.value = depth ?? layout.depth ?? 0;
+    uniforms.studioLayoutDepth.value = resolveLayoutDepth(layout, depth);
     uniforms.studioLayoutRelief.value = relief ?? layout.relief ?? 0;
   }
   uniforms.studioCoated.value = !!profile?.clearcoat || (preset.family === 3 && preset.variant === 2)
@@ -473,7 +471,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v8' : 'studio-base-v8';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v9' : 'studio-base-v9';
   return material;
 }
 
