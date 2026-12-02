@@ -48,6 +48,10 @@ The Outline shows objects and groups. Nested branches start collapsed and expand
 
 Double-click a row or press `F2` with one object selected to rename it in place. Press `Enter` to save or `Esc` to cancel. The hierarchy and names are saved in `.s3d`. Parts that share a construction vertex form one object. Switch to **Select** to edit individual vertices, edges, or surfaces.
 
+Select one object and open **Radial array** in the Inspector. Enter an axis, its center, a placement count including the source, and a sweep in degrees. A full circle spaces the placements evenly around the axis. A partial sweep measures the angle from the source to the last placement. **Preview** shows the placements before **Apply array** creates an undoable group of editable copies.
+
+For an open sector, enable **Stitch neighboring boundaries** and pick or enter the edge IDs for its start and end. The two boundaries must be matching open chains or loops with the same segmentation and curve types. The preview marks the first seam's edge pairs and shows any deviation above the tolerance, including mismatched Bézier handles. Applying shares vertices and edges at every neighboring seam, including the last-to-first seam for a full circle. Use **Check solid** to verify the result. Try the [Brake Rotor Sector example](examples/README.md#automotive-studies).
+
 ## Surfaces
 
 Select one boundary edge and Shift-click the rest in any order. For an exact selection, open **Select by ID** in the Inspector and enter the edge IDs together, such as `e1, e2, e3, e4`. The editor assembles a closed contour of three to six edges through shared vertices. Choose **Create Surface**, set the topology and shape in the Inspector, and click **Apply**.

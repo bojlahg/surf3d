@@ -10,6 +10,8 @@ import type { ObjectNameConflict } from '../core/objects.ts';
 import { documentUvAtlas } from '../core/uv.ts';
 import { validateSharpAngle } from '../core/uv-charts.ts';
 import { validateUvEdits } from '../core/uv-edit.ts';
+import type { RadialArraySettings } from '../core/radial-array.ts';
+import { applyRadialArray } from './radial-array.ts';
 
 type SurfaceSettings = {
   shape: SurfaceShape;
@@ -46,6 +48,7 @@ export type Command =
   | { type: 'move-vertex'; id: Id; position: Vec3 }
   | { type: 'translate-vertices'; ids: readonly Id[]; delta: Vec3 }
   | { type: 'transform-objects'; ids: readonly Id[]; transform: ObjectTransform }
+  | { type: 'radial-array'; settings: RadialArraySettings }
   | { type: 'rename-object'; id: Id; name: string }
   | { type: 'create-object-group' }
   | { type: 'dissolve-object-group'; id: Id }
@@ -192,6 +195,11 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
         } : side);
         draft.surfaces.set(id, { ...surface, boundary, bulge: surface.bulge * command.transform.scale });
       }
+      return null;
+    }
+    case 'radial-array': {
+      const counters = { v: 'nextVertex', e: 'nextEdge', s: 'nextSurface', g: 'nextGroup' } as const;
+      applyRadialArray(draft, command.settings, kind => allocateId(draft, counters[kind], kind));
       return null;
     }
     case 'rename-object': {

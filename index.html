@@ -184,6 +184,37 @@
               <label id="object-scale-row" hidden>Factor <input name="factor" type="number" min="0" step="any" value="1" required disabled /></label>
               <button type="submit">Apply transform</button>
             </form>
+            <details id="radial-array" hidden>
+              <summary>Radial array</summary>
+              <form id="radial-array-form">
+                <label>Placements <input name="count" type="number" value="12" min="2" max="128" required /></label>
+                <label>Sweep (°) <input name="sweep" type="number" value="360" min="-360" max="360" step="any" required /></label>
+                <label>Axis <select name="axis"><option value="x">X</option><option value="y" selected>Y</option><option value="z">Z</option></select></label>
+                <fieldset>
+                  <legend id="radial-array-center">Axis center (m)</legend>
+                  <div class="xyz">
+                    <label>X <input name="x" type="number" value="0" step="any" required /></label>
+                    <label>Y <input name="y" type="number" value="0" step="any" required /></label>
+                    <label>Z <input name="z" type="number" value="0" step="any" required /></label>
+                  </div>
+                </fieldset>
+                <label><input name="stitch" type="checkbox" /> Stitch neighboring boundaries</label>
+                <fieldset id="radial-array-seams" hidden disabled>
+                  <legend>Seam edges</legend>
+                  <label>Start <input name="start" placeholder="e1, e2, e3" spellcheck="false" required /></label>
+                  <button type="button" data-radial-pick="start" aria-pressed="false">Pick start edges</button>
+                  <label>End <input name="end" placeholder="e4, e5, e6" spellcheck="false" required /></label>
+                  <button type="button" data-radial-pick="end" aria-pressed="false">Pick end edges</button>
+                  <label><span id="radial-array-tolerance">Tolerance (m)</span> <input name="tolerance" type="number" value="0.00001" min="0" step="any" required /></label>
+                </fieldset>
+                <div class="tool-buttons">
+                  <button type="button" id="radial-array-preview">Preview</button>
+                  <button type="submit" id="radial-array-apply" disabled>Apply array</button>
+                </div>
+                <p id="radial-array-status" role="status" hidden></p>
+                <ul id="radial-array-issues" class="entity-list" hidden></ul>
+              </form>
+            </details>
           </section>
           <p id="contour-status" hidden></p>
           <section id="vertex-section" hidden>

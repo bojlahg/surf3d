@@ -16,6 +16,7 @@ import { indexEdges } from './picking.ts';
 import { createFly } from './fly.ts';
 import { createWorldAxes } from './axes.ts';
 import { createSurfaceView } from './generated-mesh.ts';
+import { createRadialPreview } from './radial-preview.ts';
 import type { SurfacePaint } from './generated-mesh.ts';
 import { views } from './views.ts';
 import type { View } from './views.ts';
@@ -44,6 +45,7 @@ export function createViewport(container: HTMLElement) {
   const workplane = createWorkplaneGrid();
   const wire = createWire();
   const surfaces = createSurfaceView();
+  const radialPreview = createRadialPreview();
   const axes = createWorldAxes(2.5);
   const origin = new Mesh(new SphereGeometry(0.026), new MeshBasicMaterial({ color: 0xf4f5f7 }));
   const perspective = new PerspectiveCamera(45, 1, 0.01, 2000);
@@ -54,7 +56,7 @@ export function createViewport(container: HTMLElement) {
   const transform = new TransformControls(camera, canvas);
   const handle = new Object3D();
   transform.setSize(0.75);
-  scene.add(workplane.guides, axes, origin, surfaces.group, wire.group, handle, transform.getHelper());
+  scene.add(workplane.guides, axes, origin, surfaces.group, wire.group, radialPreview.group, handle, transform.getHelper());
 
   let planeMode: PlaneMode = 'auto';
   let activePlane: Workplane = 'XY';
@@ -338,6 +340,7 @@ export function createViewport(container: HTMLElement) {
       surfaces.setOffset(position);
     },
     paintObjectMotion: surfaces.paintObjectMotion,
+    paintRadialArray: radialPreview.update,
     showMoveHandle(target: MoveTarget | null, position?: Vec3, plane?: MovePlane, object?: ObjectHandle) {
       moveTarget = target;
       objectHandle = object;

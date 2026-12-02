@@ -24,6 +24,7 @@ import { createProjectActions } from './project.ts';
 import { setupSidePanels } from './panels.ts';
 import { createPrimitiveEditor } from './primitives.ts';
 import { createObjectEditor } from './objects.ts';
+import { createRadialArrayEditor } from './radial-array.ts';
 import { createObjectTree } from './object-tree.ts';
 import { createMeshTools } from './mesh-tools.ts';
 
@@ -142,7 +143,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   let visibilityRevision = 0;
 
   const drawing = () => tool === 'vertex' || tool === 'line' || tool === 'bezier' || tool === 'primitive';
-  const frameworkVisible = () => surfaceEditor.frameworkVisible || drawing() || tool === 'move' || tool === 'connect' || contour.length > 0;
+  const frameworkVisible = () => surfaceEditor.frameworkVisible || drawing() || tool === 'move' || tool === 'connect' || contour.length > 0 || radialArray.picking;
   const measure = (value: number) => `${format(value * unitScale[unit])} ${unit}`;
   const positionOf = (endpoint: Endpoint) => endpoint.kind === 'vertex' ? vertexPosition(model.graph, endpoint.id) : endpoint.position;
   const lengthOf = (id: Id) => curveLength(edgeCurve(model.graph, model.graph.edges.get(id)!));
@@ -167,6 +168,19 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     view.cancelMove();
     refreshGizmo();
   });
+  const radialArray = createRadialArrayEditor(
+    settings => apply({ type: 'radial-array', settings }, settings.seam ? 'Radial array stitched.' : 'Radial array created.'),
+    (settings, plan) => {
+      for (const candidate of panes) candidate.viewport.paintRadialArray(model.graph, model.surfaceMeshes(), settings, plan);
+      requestDraw();
+    },
+    picking => {
+      view.cancelMove();
+      refreshGizmo();
+      notify(picking ? 'Click the source boundary edges to toggle them. Press Esc to finish picking.' : undefined);
+      requestDraw();
+    },
+  );
   const project = createProjectActions(model, () => unit, resetWorkspace, notify);
 
   function requestDraw() {
@@ -221,6 +235,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     const graph = model.graph;
     objectTree.refresh(graph, objectIds);
     objectEditor.refresh(graph, objectIds, Boolean(currentObjectState()?.target), unit, unitScale[unit]);
+    radialArray.refresh(graph, objectIds, unit, unitScale[unit]);
     const vertex = selected?.kind === 'vertex' ? graph.vertices.get(selected.id) : undefined;
     const edge = selected?.kind === 'edge' ? graph.edges.get(selected.id) : undefined;
     geometryLookup.hidden = !graph.vertices.size;
@@ -303,7 +318,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     if (!drawing() && tool !== 'connect' && surfaceEditor.target) target = surfaceEditor.target;
     const position = target ? targetPosition(target) : undefined;
     const plane = target?.kind === 'guide' ? surfaceEditor.guidePlane(target) : undefined;
-    const object = currentObjectState()?.target;
+    const object = radialArray.picking ? undefined : currentObjectState()?.target;
     for (const candidate of panes) {
       candidate.viewport.showMoveHandle(candidate === pane && position ? target : null, position, plane,
         candidate === pane && object ? { target: object, mode: objectEditor.mode() } : undefined);
@@ -657,6 +672,11 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   function activate(point: ScreenPoint, mode: SelectionMode = 'replace') {
     if (tool === 'object') {
+      if (radialArray.picking) {
+        const id = view.pickEdge(model.graph, point, hiddenEdges);
+        if (!id || !radialArray.pick(id)) notify('Pick an edge belonging to the selected object.', true);
+        return;
+      }
       selectObject(pickObject(point), mode);
       return;
     }
@@ -1113,6 +1133,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
         return;
       }
       if (tool === 'object') {
+        if (radialArray.cancelPicking()) return;
         if (view.transforming) view.cancelMove();
         else selectObject(null, 'replace');
         return;
