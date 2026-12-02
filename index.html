@@ -142,7 +142,7 @@
           <button type="button" id="uv-checker" aria-pressed="false" disabled>3D Checker</button>
           <output id="uv-island-count" aria-live="polite"></output>
           <div class="uv-edit-tools" role="group" aria-label="UV editing tools">
-            <button type="button" data-uv-tool="select" aria-pressed="true" title="Select (Q)">Select</button>
+            <button type="button" data-uv-tool="select" aria-pressed="true" title="Select (Q). Click or drag a box. Shift adds, Ctrl removes.">Select</button>
             <button type="button" data-uv-tool="move" aria-pressed="false" title="Move islands (G)">Move</button>
             <button type="button" data-uv-tool="rotate" aria-pressed="false" title="Rotate islands around their center (R)">Rotate</button>
             <button type="button" data-uv-tool="scale" aria-pressed="false" title="Scale islands around their center (S)">Scale</button>
@@ -153,7 +153,8 @@
           <p id="uv-pack-error" role="status" hidden></p>
         </header>
         <div class="uv-stage">
-          <canvas id="uv-atlas" tabindex="0" aria-label="Packed UV atlas. Scroll to zoom, drag to pan, and click an island to select its surfaces."></canvas>
+          <canvas id="uv-atlas" tabindex="0" aria-label="Packed UV atlas. Scroll to zoom. Middle-drag to pan. In Select, click an island or drag a box. Shift adds, Ctrl removes."></canvas>
+          <div id="uv-marquee" class="selection-marquee" aria-hidden="true" hidden></div>
           <p id="uv-empty" role="status"></p>
         </div>
       </section>

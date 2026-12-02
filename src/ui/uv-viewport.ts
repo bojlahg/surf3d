@@ -3,9 +3,11 @@ import type { SurfaceMesh } from '../core/surfaces.ts';
 import type { UvAtlas } from '../core/uv.ts';
 import { deformUv, editUvCharts, moveUv, rotateUv, scaleUv, selectedUvCharts, uvFfdLattice, uvPivot, uvSelectionBounds } from '../core/uv-edit.ts';
 import type { UvBounds } from '../core/uv-edit.ts';
+import { insideRectangle, screenRectangle } from '../view/picking.ts';
+import type { ScreenRectangle } from '../view/picking.ts';
 
 type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'ffd';
-type DragAction = { kind: 'pan' } | { kind: 'transform'; tool: 'move' | 'rotate' | 'scale'; pivot: Vec2; start: Vec2 } |
+type DragAction = { kind: 'pan' | 'box' } | { kind: 'transform'; tool: 'move' | 'rotate' | 'scale'; pivot: Vec2; start: Vec2 } |
   { kind: 'ffd'; index: number; offset: Vec2 };
 type Drag = DragAction & { id: number; x: number; y: number; panX: number; panY: number; moved: boolean };
 
@@ -22,6 +24,7 @@ interface PatchPath {
 export function createUvViewport(selectIsland: (ids: readonly Id[], event: PointerEvent) => void, commit: (edits: readonly UvIslandEdit[]) => boolean) {
   const panel = document.querySelector<HTMLElement>('#uv-editor')!;
   const canvas = panel.querySelector<HTMLCanvasElement>('#uv-atlas')!;
+  const marquee = panel.querySelector<HTMLElement>('#uv-marquee')!;
   const count = panel.querySelector<HTMLOutputElement>('#uv-island-count')!;
   const empty = panel.querySelector<HTMLElement>('#uv-empty')!;
   const fit = panel.querySelector<HTMLButtonElement>('#uv-fit')!;
@@ -206,6 +209,22 @@ export function createUvViewport(selectIsland: (ids: readonly Id[], event: Point
     return hit?.island;
   }
 
+  function selectionBox(start: Drag, event: PointerEvent) {
+    const rect = canvas.getBoundingClientRect();
+    return screenRectangle({ x: start.x - rect.left, y: start.y - rect.top },
+      { x: event.clientX - rect.left, y: event.clientY - rect.top }, rect.width, rect.height);
+  }
+
+  function pickBox(box: ScreenRectangle) {
+    updatePaths();
+    const { size, left, top } = view(canvas.clientWidth, canvas.clientHeight);
+    const outside = new Set<readonly Id[]>();
+    const contains = ([x, y]: Vec2) => insideRectangle({ x: left + x * size, y: top + y * size }, box);
+    // A joined island is enclosed only when every patch fits in the box.
+    for (const { island, min, max } of paths) if (!contains(min) || !contains(max)) outside.add(island);
+    return displayAtlas?.charts.filter(island => !outside.has(island)).flat() ?? [];
+  }
+
   function syncControls() {
     const pending = !!ffd && !!drafts.length;
     for (const button of tools) {
@@ -228,6 +247,7 @@ export function createUvViewport(selectIsland: (ids: readonly Id[], event: Point
     drag = ffd = undefined;
     if (pointer !== undefined && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
     canvas.classList.remove('panning');
+    marquee.hidden = true;
     setDraft([]);
   }
 
@@ -251,8 +271,13 @@ export function createUvViewport(selectIsland: (ids: readonly Id[], event: Point
   }
 
   function startAction(event: PointerEvent): DragAction {
+    if (event.button !== 0) return { kind: 'pan' };
+    const modified = event.shiftKey || event.ctrlKey || event.metaKey;
+    if (tool === 'select' || modified) {
+      return { kind: event.pointerType !== 'touch' && !(ffd && drafts.length) ? 'box' : 'pan' };
+    }
+    if (!editable) return { kind: 'pan' };
     const point = mouseUv(event);
-    if (!editable || tool === 'select' || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey) return { kind: 'pan' };
     const size = view(canvas.clientWidth, canvas.clientHeight).size;
     if (tool === 'ffd' && targets.length) {
       const bounds = ffd?.bounds ?? uvSelectionBounds(atlas!, targets);
@@ -301,13 +326,20 @@ export function createUvViewport(selectIsland: (ids: readonly Id[], event: Point
   canvas.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId) return;
     const x = event.clientX - drag.x, y = event.clientY - drag.y;
-    drag.moved ||= Math.hypot(x, y) > (drag.kind === 'pan' ? 4 : 1);
+    drag.moved ||= Math.hypot(x, y) > (drag.kind === 'pan' || drag.kind === 'box' ? 4 : 1);
     if (!drag.moved) return;
     if (drag.kind === 'pan') {
       panX = drag.panX + x;
       panY = drag.panY + y;
       canvas.classList.add('panning');
       redraw();
+    } else if (drag.kind === 'box') {
+      const { left, top, right, bottom } = selectionBox(drag, event);
+      marquee.style.left = `${left}px`;
+      marquee.style.top = `${top}px`;
+      marquee.style.width = `${right - left}px`;
+      marquee.style.height = `${bottom - top}px`;
+      marquee.hidden = false;
     } else if (drag.kind === 'ffd' && ffd && atlas) {
       const size = view(canvas.clientWidth, canvas.clientHeight).size;
       ffd.offsets[drag.index] = [drag.offset[0] + x / size, drag.offset[1] - y / size];
@@ -325,12 +357,20 @@ export function createUvViewport(selectIsland: (ids: readonly Id[], event: Point
     if (drag?.id !== event.pointerId) return;
     const finished = drag;
     drag = undefined;
+    marquee.hidden = true;
     if (finished.kind === 'transform' && finished.moved) commitPreview();
-    else if (finished.kind === 'pan' && !finished.moved && !ffd && event.button === 0 && Math.hypot(event.clientX - finished.x, event.clientY - finished.y) <= 4) {
+    else if (finished.kind === 'box' && (finished.moved || Math.hypot(event.clientX - finished.x, event.clientY - finished.y) > 4)) {
+      const box = selectionBox(finished, event);
+      if (box.left < box.right && box.top < box.bottom) selectIsland(pickBox(box), event);
+    } else if ((finished.kind === 'box' || finished.kind === 'pan') && !finished.moved && !ffd && event.button === 0 &&
+      Math.hypot(event.clientX - finished.x, event.clientY - finished.y) <= 4) {
       selectIsland(pick(mouseUv(event)) ?? [], event);
     } else if (finished.kind === 'ffd' && !drafts.length) ffd = undefined;
   });
-  canvas.addEventListener('lostpointercapture', () => { if (drag) cancel(); canvas.classList.remove('panning'); });
+  canvas.addEventListener('lostpointercapture', event => {
+    if (drag?.id === event.pointerId) cancel();
+    canvas.classList.remove('panning');
+  });
   canvas.addEventListener('keydown', event => {
     if (!atlas) return;
     const shortcuts: Partial<Record<string, Tool>> = { q: 'select', g: 'move', r: 'rotate', s: 'scale', f: 'ffd' };

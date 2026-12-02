@@ -88,7 +88,7 @@ Use the [local CLI](docs/CLI.md) to build editable `.s3d` projects from JSON, in
 
 In the Inspector, **Mesh diagnostics → Check solid** reports issues by object. Select an issue to reveal its edges, vertices, or patches.
 
-Open **UV Editor** in the toolbar and choose **Generate UV** to create a packed atlas beside the 3D workspace. Saved layouts appear automatically when the editor is open. Scroll to zoom, drag to pan, and use **Fit** to frame the atlas. Click an island to select its patches in 3D. `Shift` adds to the selection and `Ctrl` removes from it. Use **3D Checker** to toggle the texture on the model.
+Open **UV Editor** in the toolbar and choose **Generate UV** to create a packed atlas beside the 3D workspace. Saved layouts appear automatically when the editor is open. Scroll to zoom, middle-drag to pan, and use **Fit** to frame the atlas. In **Select**, click an island or drag a box with the left mouse button to select every fully enclosed island. `Shift` adds to the selection and `Ctrl` removes from it. Selection highlights the corresponding patches in 3D. Use **3D Checker** to toggle the texture on the model.
 
 Use **Move** (`G`), **Rotate** (`R`), and **Scale** (`S`) to drag the selected islands. Rotation and uniform scaling use the selection center. **FFD** (`F`) uses a 3 × 3 control lattice. Drag several controls, then choose **Apply FFD** or press `Enter` to commit one edit. Use `Esc` or **Cancel** to discard the preview. `Q` returns to **Select**. Each editing tool operates on complete islands, including when you select a single patch of a joined island.
 
