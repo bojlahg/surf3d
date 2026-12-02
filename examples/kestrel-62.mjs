@@ -116,6 +116,15 @@ function noseDepth(x, y) {
   return lampPlane(x, y) + smoothStep((radius - .161) / .098) * (face - lampPlane(x, y));
 }
 const tailSetback = [.057,.057,.057,.060,.068,.083,.079,.023,0,.033,.080,.093,.115,.115];
+const tailProfile = [
+  [.270, 1.881], [.330, 1.940], [.385, 1.978], [.448, 1.994], [.480, 1.995],
+  [.536, 1.984], [.618, 1.963], [.745, 1.959], [.864, 1.952], [.918, 1.959],
+  [.961, 1.969], [.980, 1.964], [1.018, 1.925], [1.080, 1.910],
+];
+function rearDepth(x, y) {
+  const lateral = x / .69;
+  return between(tailProfile, y)[1] - .026 * lateral ** 2 - .025 * lateral ** 6;
+}
 const coarseRails = Array.from({ length: 26 }, (_, i) => i);
 const sideDivisions = [6,4,3,2,2];
 const coachRails = coarseRails.flatMap(i => {
@@ -236,6 +245,13 @@ function body() {
   stations.sort((a, b) => a - b);
   function panelBlock(name, spans, rails) {
     const sections = spans.map(z => bodySection(z, rails));
+    if (spans.at(-1) === rearZ) {
+      const returns = sections.at(-1).map(([x, y, z]) => rearDepth(x, y) - z);
+      for (const [i, section] of sections.entries()) {
+        const blend = smoothStep((spans[i] - 1.84) / (rearZ - 1.84));
+        section.forEach((point, j) => { point[2] += blend * returns[j]; });
+      }
+    }
     const rows = rings(name, sections);
     for (let i = 1; i < sections.length - 1; i++) {
       const section = sections[i].map(point => new Vector3(...point));
@@ -278,8 +294,96 @@ function body() {
       bridge([group[middle], sparse[i], sparse[next]]);
     }
   }
-  add({ op: 'cap', outer: rear.rows.at(-1), refinement: 0 });
+  rearFascia(rear.rows.at(-1), rear.sections.at(-1));
   frontFascia(front.sections[0], front.rows[0], coachRails.indexOf(8));
+}
+
+function rearFascia(shellRim, shellPoints) {
+  // Eight columns and five rows have 26 perimeter edges, matching the last
+  // coachwork station one for one. Start at the top center and walk clockwise.
+  const xs = [-.566, -.421, -.272, -.136, 0, .136, .272, .421, .566];
+  const heights = [.955, .866, .778, .606, .454, .350];
+  const outline = [];
+  for (let col = 4; col <= 8; col++) outline.push([0, col]);
+  for (let row = 1; row <= 5; row++) outline.push([row, 8]);
+  for (let col = 7; col >= 0; col--) outline.push([5, col]);
+  for (let row = 4; row >= 0; row--) outline.push([row, 0]);
+  for (let col = 1; col < 4; col++) outline.push([0, col]);
+  const positions = heights.map((y, row) => xs.map(x => {
+    const across = x / xs.at(-1);
+    const width = row === 0 ? .80 : 1;
+    const cornerLift = row === heights.length - 1 ? .052 : -.007;
+    const px = width * x, py = y + cornerLift * across ** 2;
+    return [px, py, rearDepth(px, py)];
+  }));
+  const grid = rings('Tail panel', positions);
+  const rim = outline.map(([row, col]) => grid[row][col]);
+  const quad = ids => add({ op: 'surface', shape: 'guided', refinement: 0,
+    edges: ids.map((id, i) => namedEdge(id, ids[(i + 1) % 4])) });
+  // Use the same crowned section through the quarter returns, lamp panel and
+  // lower valance. Tangents are taken along the actual XY span of each edge.
+  function skinEdge(a, b, from, to) {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    function handle([x, y, z], sign) {
+      const dz = (rearDepth(x + dx * .001, y + dy * .001) - rearDepth(x - dx * .001, y - dy * .001)) / .002;
+      return [x + sign * dx / 3, y + sign * dy / 3, z + sign * dz / 3];
+    }
+    namedEdge(from, to, [handle(a, 1), handle(b, -1)]);
+  }
+  for (const [row, points] of positions.entries()) {
+    for (const [col, p] of points.entries()) {
+      if (col > 0) skinEdge(points[col-1], p, grid[row][col-1], grid[row][col]);
+      if (row > 0 && !(row === 4 && col > 2 && col < 6)) {
+        skinEdge(positions[row-1][col], p, grid[row-1][col], grid[row][col]);
+      }
+    }
+  }
+  const rimPoints = outline.map(([row, col]) => positions[row][col]);
+  const rolls = [.30, .65].map(t => rimPoints.map(([x, y], i) => {
+    const [sx, sy] = shellPoints[i];
+    const px = sx + t * (x - sx), py = sy + t * (y - sy);
+    return [px, py, rearDepth(px, py)];
+  }));
+  const rollIds = rings('Tail return', rolls);
+  const sections = [shellPoints, ...rolls, rimPoints], ids = [shellRim, ...rollIds, rim];
+  for (let row = 1; row < ids.length; row++) {
+    for (const [i, p] of sections[row].entries()) {
+      skinEdge(sections[row-1][i], p, ids[row-1][i], ids[row][i]);
+      if (row < ids.length-1) {
+        const j = (i+1) % rim.length;
+        skinEdge(p, sections[row][j], ids[row][i], ids[row][j]);
+      }
+    }
+  }
+  loft('Tail return', ids, { caps: false });
+  // Leave the middle four cells in the bumper open for the rolled plate recess.
+  for (let row = 0; row < heights.length - 1; row++) {
+    for (let col = 0; col < xs.length - 1; col++) {
+      if (row === 3 && col >= 2 && col < 6) continue;
+      quad([grid[row][col], grid[row][col+1], grid[row+1][col+1], grid[row+1][col]]);
+    }
+  }
+  const opening = [...grid[3].slice(2, 7), ...grid[4].slice(2, 7).reverse()];
+  const folds = [[.004, .003, .002], [.013, .011, -.010], [.021, .017, -.028], [.025, .020, -.030]];
+  const pocket = folds.map(([insetX, insetY, dz]) =>
+    [3, 4].flatMap(row => (row === 3 ? xs.slice(2,7) : xs.slice(2,7).reverse()).map(x => {
+      const px = x * (1 - insetX / xs[6]);
+      const across = px / xs.at(-1);
+      const py = heights[row] + (row === 3 ? -insetY : insetY) - .007 * across ** 2;
+      return [px, py, rearDepth(px, py) + dz];
+    })));
+  const rows = rings('Plate recess', pocket);
+  for (const [row, contour] of pocket.entries()) {
+    contour.forEach((p, i) => {
+      const j = (i+1) % contour.length;
+      skinEdge(p, contour[j], rows[row][i], rows[row][j]);
+    });
+  }
+  const floor = rows.at(-1);
+  for (let i = 1; i < 4; i++) skinEdge(pocket.at(-1)[i], pocket.at(-1)[9-i], floor[i], floor[9-i]);
+  // The hole border is clockwise in XY, as is the outer coachwork section.
+  loft('Plate recess walls', [opening, ...rows], { caps: false });
+  for (let i = 0; i < 4; i++) quad([floor[i], floor[i+1], floor[8-i], floor[9-i]]);
 }
 
 function turned(name, axis, center, profile, { segments = 12, closed = false, refinement = 0 } = {}) {
@@ -312,10 +416,10 @@ function grilleContour(width, height, y = grilleY) {
 function edgeAlias(from, to) {
   return [from, to].sort().join(' to ');
 }
-function namedEdge(from, to) {
+function namedEdge(from, to, controls) {
   const id = edgeAlias(from, to);
   if (!namedEdges.has(id)) {
-    add({ op: 'edge', id, from, to });
+    add({ op: 'edge', id, from, to, controls });
     namedEdges.add(id);
   }
   return id;
@@ -464,10 +568,21 @@ function details(projectToBody, plate) {
     optic('lens', [[-.004, .024], [.001, .061], [.014, .093], [.030, .102], [.035, .098]]);
     optic('reflector', [[.095, .008], [.091, .039], [.075, .076], [.047, .102], [.053, .102], [.081, .076], [.097, .039], [.101, .008]], true);
     optic('bulb', [[.055, .009], [.062, .019], [.072, .019], [.080, .010]]);
-    const tailName = `Tail lamp ${side}`;
-    const tailRows = [.002, .009].map(gap => capsule(Math.sign(x) * .453, .628, .285, .081)
-      .map(([px, py]) => projectToBody([px, py, 3], [0, 0, -1], gap)));
-    loft(tailName, rings(tailName, tailRows));
+    for (const [name, width, height, radius, back, edge, crown] of [
+      ['Tail lamp bezel', .372, .111, .043, .004, .010, .004],
+      ['Tail lamp', .353, .092, .037, .017, .023, .007],
+    ]) {
+      plate(`${name} ${side}`, 12, 4, (u, v, gap) => {
+        const dx = -.5 * width * Math.cos(Math.PI * u);
+        const corner = Math.max(0, Math.abs(dx) - (width / 2 - radius));
+        const halfHeight = height / 2 - radius + Math.sqrt(Math.max(0, radius ** 2 - corner ** 2));
+        const dy = (2 * v - 1) * halfHeight;
+        const border = Math.min(width / 2 - Math.abs(dx), halfHeight - Math.abs(dy));
+        const face = edge + crown * smoothStep(border / .021);
+        const depth = back + (face - back) * (gap - .008) / .004;
+        return projectToBody([Math.sign(x) * .455 + dx, .714 + dy + .038 * Math.sign(x) * dx, 3], [0, 0, -1], depth);
+      }, { reverse: true });
+    }
   }
   for (const [name, width, height, y, depth, thickness] of [
     ['Lower grille', 1.286, .069, grilleY, .031, .016],
@@ -662,7 +777,7 @@ function makeRecipe() {
   add({ op: 'group', id: 'Kestrel 62', children: ['Coachwork', 'Glazing', ...liners,
     'Headlight bezel R', 'Headlight bezel L', 'Headlight lens R', 'Headlight lens L', 'Lower grille', 'Upper grille louver', 'Lower grille louver',
     'Headlight reflector R', 'Headlight reflector L', 'Headlight bulb R', 'Headlight bulb L',
-    'Tail lamp R', 'Tail lamp L', 'Door skin R', 'Door skin L', 'Door seal R', 'Door seal L',
+    'Tail lamp R', 'Tail lamp L', 'Tail lamp bezel R', 'Tail lamp bezel L', 'Door skin R', 'Door skin L', 'Door seal R', 'Door seal L',
     'Door handle R', 'Door handle L', 'Handle cup R', 'Handle cup L'] });
   return { version: 1, name: 'Kestrel 62', operations };
 }
