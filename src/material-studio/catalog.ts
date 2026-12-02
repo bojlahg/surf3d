@@ -11,6 +11,9 @@ export const layoutSurface = {
   roof: 7, marble: 8, terracotta: 9, checker: 10, mosaic: 11, neutral: 12, metal: 13,
 } as const;
 
+export const layoutPlane = { xy: 0, xz: 1, zy: 2 } as const;
+export type LayoutPlane = keyof typeof layoutPlane;
+
 export const finishVariant = { powder: 0, abs: 1, paintedWood: 2, anodized: 3, rubberStuds: 4, paintLayers: 5, panel: 6 } as const;
 export const groundVariant = { asphalt: 0, wetAsphalt: 1, plaster: 2, sand: 3, mossyRock: 4, terrazzo: 5, crackedClay: 6 } as const;
 export const textileVariant = { plain: 0, denim: 1, leather: 2, carbon: 3, paper: 4 } as const;
@@ -21,6 +24,7 @@ export interface LayoutDimensions {
   readonly width: number;
   readonly height: number;
   readonly joint: number;
+  readonly depth?: number;
 }
 
 export interface LayoutPreset extends LayoutDimensions {
@@ -28,6 +32,12 @@ export interface LayoutPreset extends LayoutDimensions {
   readonly surface: Value<typeof layoutSurface>;
   readonly recess: number;
   readonly bevel: number;
+}
+
+export function masonryDepth(surface: LayoutPreset['surface']) {
+  if (surface === layoutSurface.block) return 0.19;
+  if (surface === layoutSurface.stone) return 0.14;
+  return 0.12;
 }
 
 export interface Preset {
@@ -51,7 +61,8 @@ function pattern(
   shape: Value<typeof layoutShape>, surface: Value<typeof layoutSurface>,
   [width, height, joint, recess, bevel]: readonly [number, number, number, number, number],
 ): Preset {
-  return { ...preset, family: 14, size: 1, layout: { shape, surface, width, height, joint, recess, bevel } };
+  const depth = surface <= layoutSurface.block || surface === layoutSurface.stone ? masonryDepth(surface) : undefined;
+  return { ...preset, family: 14, size: 1, layout: { shape, surface, width, height, joint, recess, bevel, depth } };
 }
 
 const brick = [0.25, 0.065, 0.010, 0.004, 0.002] as const;

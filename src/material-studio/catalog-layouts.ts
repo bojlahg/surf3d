@@ -1,4 +1,4 @@
-import { layoutShape, layoutSurface } from './catalog.ts';
+import { layoutPlane, layoutShape, layoutSurface } from './catalog.ts';
 
 // Layout coordinates use meters at the default projection scale.
 export const catalogLayouts = /* glsl */`
@@ -6,6 +6,14 @@ uniform vec2 studioElement;
 uniform vec3 studioJoint;
 uniform int studioLayout;
 uniform int studioLayoutSurface;
+uniform int studioLayoutPlane;
+uniform float studioLayoutDepth;
+
+vec3 studioLayoutFrame(vec3 p) {
+  if (studioLayoutPlane == ${layoutPlane.xz}) return p.xzy;
+  if (studioLayoutPlane == ${layoutPlane.zy}) return p.zyx;
+  return p;
+}
 
 struct StudioElement {
   vec2 id;
@@ -195,15 +203,23 @@ vec3 studioGlazePalette(float random) {
   return vec3(0.31, 0.42, 0.30);
 }
 
-void studioLayoutSample(vec3 p, vec3 n, float footprint, inout StudioSample s) {
-  vec3 frame = studioFaceFrame(p, n);
+void studioLayoutSample(vec3 p, float footprint, inout StudioSample s) {
+  vec3 frame = studioLayoutFrame(p);
   StudioElement element = studioPattern(frame.xy);
-  vec3 random = studioHash3(vec3(element.id, studioSeed + 29.3));
-  vec3 body = vec3(element.local, frame.z) + random * 3.7;
+  float layer = 0.0;
+  float elementDepth = frame.z;
+  float edge = element.edge;
+  if (studioLayoutDepth > 0.0) {
+    float pitch = studioLayoutDepth + studioJoint.x;
+    layer = floor(frame.z / pitch + 0.5);
+    elementDepth -= layer * pitch;
+    edge = min(edge, 0.5 * studioLayoutDepth - abs(elementDepth));
+  }
+  vec3 random = studioHash3(vec3(element.id, studioSeed + 29.3) + layer * vec3(31.7, 7.3, 11.1));
+  vec3 body = vec3(element.local, elementDepth) + random * 3.7;
   float grit = studioNoise(body * 380.0);
   float firing = studioFbm(body * 24.0);
   float bevel = min(studioJoint.z, max(min(element.halfSize.x, element.halfSize.y) * 0.45, 0.0002));
-  float edge = element.edge;
   float stain = 0.0;
   float damage = 0.0;
   if (studioWear > 0.0) {
@@ -215,6 +231,8 @@ void studioLayoutSample(vec3 p, vec3 n, float footprint, inout StudioSample s) {
       * (1.0 - smoothstep(0.0, 0.026, edge)) * studioWear;
   }
   float aa = clamp(footprint / studioSize, 0.00009, max(bevel * 2.0, studioJoint.x));
+  // Material from one cell can feather into its joint until the neighboring cell takes ownership.
+  if (studioJoint.x > 0.0) aa = min(aa, studioJoint.x * 0.5);
   float face = smoothstep(-aa, aa, edge);
   float depth = studioJoint.y;
   float relief = smoothstep(-0.28 * bevel, bevel, edge);
@@ -305,10 +323,11 @@ void studioLayoutSample(vec3 p, vec3 n, float footprint, inout StudioSample s) {
   if (studioLayoutSurface == ${layoutSurface.metal}) s.metal = face;
   s.element = element.local / max(element.halfSize, vec2(0.001));
   s.elementMask = face;
-  vec3 axis = abs(n);
-  uint plane = axis.y >= max(axis.x, axis.z) ? 1u : axis.x > axis.z ? 2u : 0u;
-  // Pack signed cell coordinates plus a projection plane into one RGB identifier.
-  uint id = 1u + ((plane << 22u) | ((uint(int(element.id.x)) & 2047u) << 11u) | (uint(int(element.id.y)) & 2047u));
+  // Reserve black for mortar and keep each solid cell's ID on all of its cut faces.
+  uint id = 1u + ((uint(studioLayoutPlane) << 22u) | ((uint(int(element.id.x)) & 2047u) << 11u) | (uint(int(element.id.y)) & 2047u));
+  if (studioLayoutDepth > 0.0) {
+    id = 1u + ((uint(mod(layer, 63.0)) << 18u) | ((uint(int(element.id.x)) & 511u) << 9u) | (uint(int(element.id.y)) & 511u));
+  }
   if (face >= 0.5) s.elementId = vec3(id & 255u, (id >> 8u) & 255u, id >> 16u) / 255.0;
 }
 `;

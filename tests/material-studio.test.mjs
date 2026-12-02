@@ -6,6 +6,7 @@ import { serializeProject } from '../src/project/file.ts';
 import { buildRecipe } from '../src/project/recipe.ts';
 import { dilateBakePixels, measureBakeUv, validateBakeUv } from '../src/material-studio/bake-data.ts';
 import { materialBakeChannels } from '../src/material-studio/baker.ts';
+import { automaticLayoutPlane } from '../src/material-studio/layout-plane.ts';
 import { createBakeMaterial, createMaterialUniforms, createPreviewMaterial, updateMaterialUniforms } from '../src/material-studio/material-shader.ts';
 import { assignPreset, getPreset, library } from '../src/material-studio/model.ts';
 import { loadSurferModel } from '../src/material-studio/surfer-model.ts';
@@ -36,7 +37,7 @@ test('switching between brushed and volumetric presets updates the preview finis
 test('catalog layouts keep independent metric dimensions and update both shader passes', () => {
   assert.equal(new Set(library.map(preset => preset.id)).size, library.length);
   const brick = assignPreset('brick-running', undefined, 9);
-  assert.deepEqual(brick.layout, { width: 0.25, height: 0.065, joint: 0.01 });
+  assert.deepEqual(brick.layout, { width: 0.25, height: 0.065, joint: 0.01, depth: 0.12 });
   assert.notEqual(brick.layout, assignPreset('brick-running').layout);
 
   const tile = assignPreset('glazed-hex', undefined, 43);
@@ -58,6 +59,32 @@ test('catalog layouts keep independent metric dimensions and update both shader 
   updateMaterialUniforms(uniforms, assignPreset('clean-steel'), preview);
   assert.equal(preview.clearcoat, 0);
   preview.dispose();
+  bake.dispose();
+});
+
+test('a single part plane and masonry depth are shared by live and UV shader passes', () => {
+  const lid = Float32Array.of(-1, -0.03, -0.5, 1, 0.03, 0.5);
+  const wall = Float32Array.of(-1, -0.5, -0.03, 1, 0.5, 0.03);
+  const side = Float32Array.of(-0.03, -1, -0.5, 0.03, 1, 0.5);
+  assert.equal(automaticLayoutPlane(lid), 'xz');
+  assert.equal(automaticLayoutPlane(wall), 'xy');
+  assert.equal(automaticLayoutPlane(side), 'zy');
+
+  const brick = assignPreset('mas01');
+  const live = createMaterialUniforms(brick, automaticLayoutPlane(lid));
+  const bake = createBakeMaterial(brick, automaticLayoutPlane(lid));
+  assert.equal(live.studioLayoutPlane.value, 1);
+  assert.equal(live.studioLayoutPlane.value, bake.uniforms.studioLayoutPlane.value);
+  assert.equal(live.studioLayoutDepth.value, 0.12);
+  assert.equal(live.studioLayoutDepth.value, bake.uniforms.studioLayoutDepth.value);
+  const flattened = { ...brick, layoutPlane: 'zy', layout: { ...brick.layout, depth: 0 } };
+  updateMaterialUniforms(live, flattened);
+  assert.equal(live.studioLayoutPlane.value, 2);
+  assert.equal(live.studioLayoutDepth.value, 0);
+  updateMaterialUniforms(live, brick);
+  assert.equal(live.studioLayoutPlane.value, 1);
+  assert.equal(live.studioLayoutDepth.value, 0.12);
+  assert.equal(createMaterialUniforms(assignPreset('pat10')).studioLayoutDepth.value, 0);
   bake.dispose();
 });
 

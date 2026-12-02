@@ -5,6 +5,7 @@ import type { measureBakeUv } from './bake-data.ts';
 import { studioJob } from './jobs.ts';
 import { channels, createBakeMaterial, shaderChannels } from './material-shader.ts';
 import type { GeometryBakeOptions, GeometryMaps } from './geometry-bake.ts';
+import { automaticLayoutPlane } from './layout-plane.ts';
 import type { MaterialAssignment, StudioPart } from './model.ts';
 import { getPreset } from './model.ts';
 
@@ -61,8 +62,8 @@ export async function bakeTextures(renderer: WebGLRenderer, targets: readonly Ba
   const uv = await studioJob('validate', { parts: targets.map(({ part: { name, scale, geometry: { uv, indices, positions } } }) =>
     ({ name, scale, geometry: { uv, indices, positions } })) }, signal);
   const camera = new Camera(), scene = new Scene();
-  const materials = targets.map(({ geometry, assignment }) => {
-    const material = createBakeMaterial(assignment);
+  const materials = targets.map(({ part, geometry, assignment }) => {
+    const material = createBakeMaterial(assignment, automaticLayoutPlane(part.geometry.positions));
     const mesh = new Mesh(geometry, material);
     mesh.frustumCulled = false;
     scene.add(mesh);

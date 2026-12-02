@@ -6,7 +6,8 @@ import { structureDetails, substanceDetails } from './catalog-detail-surface.ts'
 import { organicDetails, weatherDetails } from './catalog-detail-weather.ts';
 import { effectCode } from './catalog-effects.ts';
 import { catalogFoundations } from './catalog-foundations.ts';
-import { layoutSurface } from './catalog.ts';
+import { layoutPlane, layoutSurface } from './catalog.ts';
+import type { LayoutPlane } from './catalog.ts';
 import { catalogLayouts } from './catalog-layouts.ts';
 import { catalogSurfaces } from './catalog-surfaces.ts';
 import type { MaterialAssignment } from './model.ts';
@@ -144,7 +145,7 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
   #elif STUDIO_FAMILY == 13
     studioGlaze(p, normalize(mat3(studioInverse) * objectNormal), s);
   #elif STUDIO_FAMILY == 14
-    studioLayoutSample(p, normalize(mat3(studioInverse) * objectNormal), footprint, s);
+    studioLayoutSample(p, footprint, s);
   #else
     p += studioSeed * vec3(0.137, 0.019, 0.107);
     #if STUDIO_FAMILY == 3
@@ -213,9 +214,10 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
   #endif
   #if STUDIO_DETAIL_GROUP > 0
   vec3 n = normalize(mat3(studioInverse) * objectNormal);
-  vec2 q = studioProjector ? source.xy : studioFaceFrame(source, n).xy;
   #if STUDIO_FAMILY == 14
-    q /= max(studioElement.y * 3.2, 0.014);
+    vec2 q = studioLayoutFrame(source).xy / max(studioElement.y * 3.2, 0.014);
+  #else
+    vec2 q = studioProjector ? source.xy : studioFaceFrame(source, n).xy;
   #endif
   float projector = studioProjector
     ? studioInside(abs(source.z) - 0.23, 0.11) * smoothstep(0.17, 0.51, n.z)
@@ -251,13 +253,15 @@ float studioSlope(vec3 point, vec3 objectNormal, vec3 direction, float height, f
 }
 `;
 
-export function createMaterialUniforms(assignment: MaterialAssignment) {
+export function createMaterialUniforms(assignment: MaterialAssignment, automaticPlane: LayoutPlane = 'xy') {
   const uniforms = {
     studioInverse: { value: new Matrix4() }, studioTint: { value: new Color() }, studioFamily: { value: 0 },
     studioVariant: { value: 0 }, studioBrushed: { value: false },
     studioRoughness: { value: 0 }, studioWear: { value: 0 }, studioSeed: { value: 0 }, studioSize: { value: 1 },
     studioElement: { value: new Vector2() }, studioJoint: { value: new Vector3() },
     studioLayout: { value: 0 }, studioLayoutSurface: { value: 0 }, studioCoated: { value: false },
+    studioAutomaticPlane: { value: layoutPlane[automaticPlane] }, studioLayoutPlane: { value: layoutPlane.xy as number },
+    studioLayoutDepth: { value: 0 },
     studioDetailGroup: { value: 0 }, studioEffect: { value: 0 }, studioDetail: { value: new Vector2(1, 1) },
     studioOptics: { value: new Vector3(1, 0, 0) }, studioIor: { value: 1.5 }, studioTime: { value: 0 },
     studioCutout: { value: false }, studioAnimated: { value: false }, studioProjector: { value: false },
@@ -317,11 +321,13 @@ export function updateMaterialUniforms(uniforms: ReturnType<typeof createMateria
   uniforms.studioHasReferenceImage.value = uniforms.studioReferenceImage.value !== null;
   const layout = preset.layout;
   if (layout) {
-    const { width, height, joint } = assignment.layout ?? layout;
+    const { width, height, joint, depth } = assignment.layout ?? layout;
     uniforms.studioElement.value.set(width, height);
     uniforms.studioJoint.value.set(joint, layout.recess, layout.bevel);
     uniforms.studioLayout.value = layout.shape;
     uniforms.studioLayoutSurface.value = layout.surface;
+    uniforms.studioLayoutPlane.value = assignment.layoutPlane ? layoutPlane[assignment.layoutPlane] : uniforms.studioAutomaticPlane.value;
+    uniforms.studioLayoutDepth.value = depth ?? layout.depth ?? 0;
   }
   uniforms.studioCoated.value = !!profile?.clearcoat || (preset.family === 3 && preset.variant === 2)
     || layout?.surface === layoutSurface.glazed || layout?.surface === layoutSurface.wood || layout?.surface === layoutSurface.checker;
@@ -402,7 +408,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v5' : 'studio-base-v5';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v6' : 'studio-base-v6';
   return material;
 }
 
@@ -410,8 +416,8 @@ export const channels = ['Base color', 'Metallic', 'Roughness', 'Normal'] as con
 export const optionalChannels = ['Opacity', 'Transmission', 'Emission', 'Decal mask', 'Height', 'Element ID'] as const;
 export const shaderChannels = [...channels, ...optionalChannels] as const;
 
-export function createBakeMaterial(assignment: MaterialAssignment) {
-  const uniforms = createMaterialUniforms(assignment);
+export function createBakeMaterial(assignment: MaterialAssignment, automaticPlane?: LayoutPlane) {
+  const uniforms = createMaterialUniforms(assignment, automaticPlane);
   return new ShaderMaterial({
     side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
     defines: { STUDIO_FAMILY: uniforms.studioFamily.value, STUDIO_DETAIL_GROUP: uniforms.studioDetailGroup.value },

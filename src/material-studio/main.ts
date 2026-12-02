@@ -2,6 +2,8 @@ import { CanvasTexture, Euler, Quaternion, SRGBColorSpace } from 'three';
 import { bakeChannels, materialBakeChannels, paintBakeCanvas } from './baker.ts';
 import type { BakeChannel, BakeResult } from './baker.ts';
 import { layoutShape, presetCategory } from './catalog.ts';
+import type { LayoutPlane } from './catalog.ts';
+import { automaticLayoutPlane } from './layout-plane.ts';
 import { studioJob } from './jobs.ts';
 import { assignPreset, defaultMaterial, getPreset, library, neutralProjection } from './model.ts';
 import type { MaterialAssignment, StudioModel } from './model.ts';
@@ -24,6 +26,7 @@ function start() {
   const seed = get<HTMLInputElement>('seed'), size = get<HTMLInputElement>('material-scale');
   const elementWidth = get<HTMLInputElement>('element-width'), elementHeight = get<HTMLInputElement>('element-height');
   const elementJoint = get<HTMLInputElement>('element-joint');
+  const elementDepth = get<HTMLInputElement>('element-depth'), elementPlane = get<HTMLSelectElement>('layout-plane');
   const detailStrength = get<HTMLInputElement>('detail-strength'), detailFrequency = get<HTMLInputElement>('detail-frequency');
   const decalFile = get<HTMLInputElement>('decal-file'), decalText = get<HTMLInputElement>('decal-text');
   const scope = get<HTMLSelectElement>('bake-scope'), resolution = get<HTMLSelectElement>('bake-resolution');
@@ -114,10 +117,15 @@ function start() {
     get('material-scale-label').textContent = preset.layout ? 'Pattern scale' : 'Scale (m)';
     size.title = preset.layout ? 'Multiplier for the element and joint dimensions' : 'Pattern size in object-local meters';
     if (preset.layout) {
-      const { width, height, joint } = assignment.layout ?? preset.layout;
+      const { width, height, joint, depth } = assignment.layout ?? preset.layout;
+      const part = model?.parts.find(part => part.id === selected);
+      elementPlane.options[0].text = part ? `Auto (${automaticLayoutPlane(part.geometry.positions).toUpperCase()})` : 'Auto';
+      elementPlane.value = assignment.layoutPlane ?? '';
       elementWidth.value = String(width);
       elementHeight.value = String(height);
       elementJoint.value = String(joint);
+      elementDepth.value = String(depth ?? preset.layout.depth ?? 0);
+      get('element-depth-row').hidden = preset.layout.depth === undefined;
       elementJoint.max = String(Math.min(width, height) * 0.5);
       get('parquet-dimensions').hidden = preset.layout.shape !== layoutShape.herringbone && preset.layout.shape !== layoutShape.basket;
     }
@@ -288,7 +296,7 @@ function start() {
       const { offset, rotation, seed } = previous;
       const projection = item.profile?.projector && !getPreset(previous.preset).profile?.projector
         ? view.decalProjection(selected) : { offset, rotation };
-      update(selected, { layout: undefined, decalText: samePreset ? previous.decalText : undefined,
+      update(selected, { layout: undefined, layoutPlane: item.layout ? previous.layoutPlane : undefined, decalText: samePreset ? previous.decalText : undefined,
         referenceImage: samePreset ? previous.referenceImage : undefined, ...assignPreset(item.id, projection, seed) });
       showMaterial();
     });
@@ -407,11 +415,16 @@ function start() {
     if (selected && input.value && input.checkValidity()) update(selected, { [field]: input.valueAsNumber });
     else showMaterial();
   });
-  for (const input of [elementWidth, elementHeight, elementJoint]) input.addEventListener('change', () => {
-    if (selected && input.checkValidity() && current()?.layout) {
+  elementPlane.addEventListener('change', () => {
+    if (selected && current()?.layout) update(selected, { layoutPlane: (elementPlane.value || undefined) as LayoutPlane | undefined });
+  });
+  for (const input of [elementWidth, elementHeight, elementJoint, elementDepth]) input.addEventListener('change', () => {
+    const assignment = current();
+    if (selected && input.checkValidity() && assignment?.layout) {
       const width = elementWidth.valueAsNumber, height = elementHeight.valueAsNumber;
       const joint = Math.min(elementJoint.valueAsNumber, Math.min(width, height) * 0.5);
-      update(selected, { layout: { width, height, joint } });
+      const depth = getPreset(assignment.preset).layout?.depth === undefined ? undefined : elementDepth.valueAsNumber;
+      update(selected, { layout: { width, height, joint, depth } });
     }
     showMaterial();
   });

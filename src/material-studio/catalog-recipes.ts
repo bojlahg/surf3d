@@ -1,7 +1,7 @@
 import { catalogEntries } from './catalog-entries.ts';
 import { simpleBase } from './catalog-effects.ts';
 import type { CatalogEffect } from './catalog-effects.ts';
-import { layoutShape, layoutSurface } from './catalog.ts';
+import { layoutShape, layoutSurface, masonryDepth } from './catalog.ts';
 import type { LayoutPreset, Preset } from './catalog.ts';
 
 const categories = {
@@ -74,7 +74,9 @@ export function buildFullCatalog(existing: readonly Preset[]): readonly Preset[]
   return catalogEntries.map(([code, name, base, effect, color, roughness, size, strength = 0.55, frequency = 1]) => {
     const category = categories[code.replace(/\d+$/, '') as keyof typeof categories];
     const original = originals.get(base);
-    const layout = templates[base] ?? original?.layout;
+    const baseLayout = templates[base] ?? original?.layout;
+    const solid = code.startsWith('MAS') || /^B\d/.test(code);
+    const layout = baseLayout && { ...baseLayout, depth: solid ? masonryDepth(baseLayout.surface) : undefined };
     const foundation = foundations[base];
     if (!original && !layout && !foundation) throw new Error(`Unknown catalog foundation ${base} for ${code}`);
     const opacity = effect === 'hologram' ? 0.35 : effect === 'shield' ? 0.51 : foundation?.[3] ?? 1;

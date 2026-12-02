@@ -77,8 +77,13 @@
             </div>
             <div id="layout-settings" hidden>
               <h3>Element layout</h3>
+              <label>Plane <select id="layout-plane">
+                <option value="">Auto</option><option value="xy">XY</option><option value="xz">XZ</option><option value="zy">ZY</option>
+              </select></label>
               <label>Width (m) <input id="element-width" type="number" min="0.001" max="100" step="any" required /></label>
               <label>Height (m) <input id="element-height" type="number" min="0.001" max="100" step="any" required /></label>
+              <label id="element-depth-row">Depth (m) <input id="element-depth" type="number" min="0" max="100" step="any"
+                title="Depth of one solid layer. Use zero to extend the layout through the whole object." required /></label>
               <label>Joint (m) <input id="element-joint" type="number" min="0" step="any" required /></label>
               <p id="parquet-dimensions" hidden>Perpendicular planks snap to 2–16 multiples of the short pitch.</p>
             </div>
