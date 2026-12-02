@@ -192,6 +192,26 @@ void studioRecycledPlastic(vec3 p, inout StudioSample s) {
   s.height = studioSize * (0.0022 * fleck + 0.0015 * streak);
 }
 
+float studioCheesePoreDistance(vec3 p) {
+  vec3 q = p * 4.8 + 0.045 * studioWarp(p * 14.0);
+  vec3 base = floor(q), local = fract(q);
+  // Bubbles outside the neighboring cells are beyond this distance even at their largest radius.
+  float distance = 0.25;
+  const float blend = 0.055;
+  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) for (int k = -1; k <= 1; k++) {
+    vec3 offset = vec3(float(i), float(j), float(k));
+    vec3 id = base + offset;
+    float pick = studioHash(id + 29.1);
+    if (pick < 0.11) continue;
+    vec3 center = offset + 0.10 + 0.80 * studioHash3(id);
+    float bubble = length(center - local) - mix(0.19, 0.62, pick);
+    // Compare bubble surfaces instead of centers, and round the join where two pores meet.
+    float overlap = max(blend - abs(distance - bubble), 0.0);
+    distance = min(distance, bubble) - overlap * overlap / (4.0 * blend);
+  }
+  return distance;
+}
+
 void studioFood(vec3 p, inout StudioSample s) {
   float tissue = studioFbm(p * 4.5), grain = studioNoise(p * 69.0);
   if (studioVariant == 0) {
@@ -203,10 +223,22 @@ void studioFood(vec3 p, inout StudioSample s) {
     s.rough -= 0.16 * fat;
     return;
   }
-  float frequency = studioVariant == 1 ? 9.5 : studioVariant == 2 ? 4.8 : 9.2;
-  StudioCell cell = studioCells(p * frequency + (studioVariant == 2 ? 0.09 : 0.49) * studioWarp(p * 21.0));
+  if (studioVariant == 2) {
+    float distance = studioCheesePoreDistance(p);
+    // Fixed transition widths give small and large pores the same rounded rim.
+    float wall = 1.0 - smoothstep(-0.086, 0.018, distance);
+    float bowl = 1.0 - smoothstep(-0.24, 0.018, distance);
+    float cavity = 0.53 * wall + 0.47 * bowl;
+    float microGrain = mix(grain, 0.5, 0.72 * wall);
+    s.color = studioTint * mix(0.68, 1.22, tissue) * mix(1.0, 0.32, cavity) * mix(0.91, 1.07, microGrain);
+    s.rough += 0.12 * bowl;
+    s.height = studioSize * (0.0028 * microGrain - 0.027 * cavity);
+    return;
+  }
+  float frequency = studioVariant == 1 ? 9.5 : 9.2;
+  StudioCell cell = studioCells(p * frequency + 0.49 * studioWarp(p * 21.0));
   float random = studioHash(cell.id + 29.1);
-  float radius = studioVariant == 2 ? mix(0.19, 0.62, random) : mix(0.22, 0.62, random) * mix(0.74, 1.18, tissue);
+  float radius = mix(0.22, 0.62, random) * mix(0.74, 1.18, tissue);
   float region = (1.0 - smoothstep(radius * 0.67, radius, cell.distance)) * step(0.11, random);
   if (studioVariant == 1) {
     float pepper = smoothstep(0.79, 0.94, grain);
@@ -214,10 +246,10 @@ void studioFood(vec3 p, inout StudioSample s) {
     s.color *= 1.0 - 0.47 * pepper;
     s.height = studioSize * (0.004 * grain + 0.004 * region);
   } else {
-    s.color = studioTint * mix(0.68, 1.22, tissue) * mix(studioVariant == 2 ? 0.29 : 0.13, 1.0, 1.0 - region);
+    s.color = studioTint * mix(0.68, 1.22, tissue) * mix(0.13, 1.0, 1.0 - region);
     s.color *= mix(0.87, 1.09, grain);
     s.rough += 0.14 * region;
-    s.height = studioSize * (0.005 * grain - (studioVariant == 2 ? 0.048 : 0.038) * region);
+    s.height = studioSize * (0.005 * grain - 0.038 * region);
   }
 }
 
