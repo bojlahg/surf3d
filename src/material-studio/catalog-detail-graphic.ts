@@ -78,13 +78,20 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
   float mask = 0.0;
   vec3 glow = studioTint;
   if (studioEffect == ${e('hologram')} || studioEffect == ${e('shield')}) {
-    float scan = studioStripe(q.y * 31.0 - studioTime * 4.3, 0.12, 0.096);
-    float pulse = 0.52 + 0.48 * sin(q.y * 14.0 - studioTime * 2.7);
+    // Each scan plane keeps one phase across the whole part, including bevels and UV seams.
+    vec3 p = d.p * d.f;
+    float interval = 31.0 * d.aa;
+    float scan = studioStripe(p.y * 31.0 - studioTime * 4.3, 0.12, 0.096 + min(0.08, interval * 0.32));
+    scan = mix(scan, 0.336, smoothstep(0.19, 0.62, interval));
+    float pulse = 0.52 + 0.48 * sin(p.y * 14.0 - studioTime * 2.7);
     mask = scan * (0.23 + 0.77 * pulse);
     if (studioEffect == ${e('shield')}) {
-      StudioDetailContext field = d;
-      field.f *= 7.0;
-      float mesh = studioVoronoiCrack(field, 0.039);
+      vec3 frame = mat3(0.80, 0.36, -0.48, 0.0, 0.80, 0.60, 0.60, -0.48, 0.64) * (p * 7.0);
+      vec3 warped = frame + 0.21 * studioWarp(frame * 1.14 + 34.8);
+      StudioVoronoiCell cell = studioVoronoiCell(warped, vec3(19.4, 32.7, 74.1));
+      float border = 0.58 * studioVoronoiDistanceGap(cell);
+      float aa = min(0.037, 1.8 * d.aa);
+      float mesh = 1.0 - smoothstep(max(0.0, 0.022 - aa), 0.047 + aa, border);
       mask = max(mask * 0.36, mesh * (0.44 + 0.56 * pulse));
     }
     s.opacity *= 0.24 + 0.76 * mask;

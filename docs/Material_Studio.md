@@ -37,6 +37,7 @@ For brushed metals, orient the material's local Y axis along the intended stroke
 | Fish skin (FOD17), fish scales (ORG05) | Staggered, overlapping surface scales wrap around local X. Point the projection gizmo from head to tail along that axis and center it in the body. Flat sheets use planar mapping. The UV bake records the same pattern and relief in **Base color**, **Normal**, and optional **Height**. |
 | Alien chitin (STY08) | Raised, rounded plates and darker recessed joints share a continuous 3D cellular field. The plates use violet-to-teal tones and a glossy coat in Studio. The same plate profile drives the baked **Normal** and **Height** maps. |
 | Molten magma (STY15), cooled and glowing lava (TER31–32) | The crust and recessed fissures use continuous 3D fields across faces. The molten channels use the same fissure mask for color, relief, and baked **Emission**. |
+| Hologram (STY12), Energy shield (STY13) | Scan planes move along local Y across all faces. The shield's cellular grid uses one continuous 3D field. Both sample the same pattern for opacity and emission. |
 
 Volume presets sample the same field on modeled cut faces. Pores, inclusions, and glaze chips affect surface shading and baked channels. Geometry cuts are authored on the source model.
 
