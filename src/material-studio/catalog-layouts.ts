@@ -25,22 +25,41 @@ StudioElement studioCourses(vec2 q, vec2 pitch, float gap, float corners) {
   float row = floor(q.y / pitch.y);
   float y = mod(q.y, pitch.y) - 0.5 * pitch.y;
   float odd = mod(row, 2.0);
-  if (studioLayout == ${layoutShape.flemish}) {
-    float groupWidth = pitch.x * 1.5;
+  if (studioLayout == ${layoutShape.flemish} || studioLayout == ${layoutShape.garden}) {
+    float stretchers = studioLayout == ${layoutShape.garden} ? 3.0 : 1.0;
+    float groupWidth = pitch.x * (stretchers + 0.5);
     float x = q.x + odd * pitch.x * 0.75;
     float group = floor(x / groupWidth);
     x -= group * groupWidth;
-    bool header = x >= pitch.x;
+    float index = min(floor(x / pitch.x), stretchers);
+    bool header = index == stretchers;
     float width = pitch.x * (header ? 0.5 : 1.0);
-    return studioRect(vec2(group * 2.0 + (header ? 1.0 : 0.0), row),
-      vec2(x - (header ? pitch.x : 0.0) - 0.5 * width, y), vec2(width, pitch.y), gap, corners);
+    return studioRect(vec2(group * (stretchers + 1.0) + index, row),
+      vec2(x - index * pitch.x - 0.5 * width, y), vec2(width, pitch.y), gap, corners);
   }
-  float width = studioLayout == ${layoutShape.english} && odd > 0.0 ? pitch.x * 0.5 : pitch.x;
+  bool header = studioLayout == ${layoutShape.header}
+    || (studioLayout == ${layoutShape.english} && odd > 0.0)
+    || (studioLayout == ${layoutShape.common} && mod(row, 6.0) == 5.0);
+  float width = header ? pitch.x * 0.5 : pitch.x;
   float shift = 0.0;
-  if (studioLayout == ${layoutShape.running}) shift = odd * pitch.x * 0.5;
+  if (studioLayout == ${layoutShape.running} || studioLayout == ${layoutShape.common}) shift = odd * width * 0.5;
   if (studioLayout == ${layoutShape.english}) shift = odd * pitch.x * 0.25;
-  if (studioLayout == ${layoutShape.plank}) shift = studioHash(vec3(row, studioSeed, 56.3)) * pitch.x;
+  if (studioLayout == ${layoutShape.header}) shift = odd * width * 0.5;
+  if (studioLayout == ${layoutShape.plank} || studioLayout == ${layoutShape.uneven}) {
+    shift = studioHash(vec3(row, studioSeed, 56.3)) * pitch.x;
+  }
   float x = q.x + shift;
+  if (studioLayout == ${layoutShape.uneven}) {
+    float index = floor(x / width);
+    float position = x / width;
+    float left = index + 0.46 * (studioHash(vec3(index, row, studioSeed + 24.1)) - 0.5);
+    float right = index + 1.0 + 0.46 * (studioHash(vec3(index + 1.0, row, studioSeed + 24.1)) - 0.5);
+    index += position < left ? -1.0 : position >= right ? 1.0 : 0.0;
+    left = index + 0.46 * (studioHash(vec3(index, row, studioSeed + 24.1)) - 0.5);
+    right = index + 1.0 + 0.46 * (studioHash(vec3(index + 1.0, row, studioSeed + 24.1)) - 0.5);
+    return studioRect(vec2(index, row), vec2((position - 0.5 * (left + right)) * width, y),
+      vec2((right - left) * width, pitch.y), gap, corners);
+  }
   return studioRect(vec2(floor(x / width), row), vec2(mod(x, width) - 0.5 * width, y), vec2(width, pitch.y), gap, corners);
 }
 
@@ -100,6 +119,11 @@ StudioElement studioIrregular(vec2 q, vec2 pitch, float gap) {
   return StudioElement(id, -closest * pitch, 0.5 * pitch, edge * min(pitch.x, pitch.y) - gap * 0.5, 0.0);
 }
 
+float studioScallopBoundary(float x, float row) {
+  float phase = (fract(x + mod(row, 2.0) * 0.5) - 0.5) * 2.0;
+  return row + 0.61 * sqrt(max(0.0, 1.0 - phase * phase));
+}
+
 StudioElement studioPattern(vec2 q) {
   float gap = studioJoint.x;
   vec2 pitch = studioElement + gap;
@@ -107,6 +131,44 @@ StudioElement studioPattern(vec2 q) {
   if (studioLayout == ${layoutShape.herringbone} || studioLayout == ${layoutShape.basket}) return studioParquet(q, pitch, gap, corners);
   if (studioLayout == ${layoutShape.hex}) return studioHexagon(q, pitch, gap);
   if (studioLayout == ${layoutShape.irregular}) return studioIrregular(q, pitch, gap);
+  if (studioLayout == ${layoutShape.arch}) {
+    float radius = length(q);
+    float ring = floor(radius / pitch.y);
+    float center = (ring + 0.5) * pitch.y;
+    float count = max(3.0, round(6.283185307 * center / pitch.x));
+    float spoke = (atan(q.x, q.y + 1e-10) / 6.283185307 + 0.5) * count + mod(ring, 2.0) * 0.5;
+    float width = 6.283185307 * max(radius, pitch.y * 0.25) / count;
+    return studioRect(vec2(mod(floor(spoke), count), ring), vec2((fract(spoke) - 0.5) * width, radius - center),
+      vec2(width, pitch.y), gap, corners);
+  }
+  if (studioLayout == ${layoutShape.chevron}) {
+    float columnWidth = 0.70710678 * pitch.x;
+    float column = floor(q.x / columnWidth);
+    float x = mod(q.x, columnWidth);
+    float slope = mod(column, 2.0) * 2.0 - 1.0;
+    float y = (q.y - slope * x) * 0.70710678;
+    float strip = mod(y, pitch.y) - pitch.y * 0.5;
+    float end = min(x, columnWidth - x) - gap * 0.5;
+    float edge = min(end, (pitch.y - gap) * 0.5 - abs(strip));
+    return StudioElement(vec2(column, floor(y / pitch.y)), vec2((x - columnWidth * 0.5) * 1.41421356, strip),
+      vec2(pitch.x, pitch.y) * 0.5, edge, 0.0);
+  }
+  if (studioLayout == ${layoutShape.scallop}) {
+    vec2 unit = q / pitch;
+    float row = floor(unit.y);
+    if (unit.y < studioScallopBoundary(unit.x, row)) row -= 1.0;
+    float bottom = studioScallopBoundary(unit.x, row);
+    float top = studioScallopBoundary(unit.x, row + 1.0);
+    float column = unit.x + mod(row, 2.0) * 0.5;
+    float x = fract(column) - 0.5;
+    float edge = min((0.5 - abs(x)) * pitch.x, min(top - unit.y, unit.y - bottom) * pitch.y) - 0.5 * gap;
+    return StudioElement(vec2(floor(column), row), vec2(x, unit.y - 0.5 * (top + bottom)) * pitch, 0.5 * pitch, edge, 0.0);
+  }
+  if (studioLayout == ${layoutShape.lantern} || studioLayout == ${layoutShape.interlock}) {
+    float t = cos(6.283185307 * (q.y / pitch.y - 0.5));
+    float bend = studioLayout == ${layoutShape.lantern} ? t : clamp(t * 2.0, -1.0, 1.0);
+    q.x += pitch.x * 0.19 * bend;
+  }
   StudioElement element = studioCourses(q, pitch, gap, corners);
   if (studioLayout == ${layoutShape.penny}) {
     vec2 p = q / pitch;
@@ -223,9 +285,30 @@ void studioLayoutSample(vec3 p, vec3 n, float footprint, inout StudioSample s) {
     mortar = vec3(0.34, 0.33, 0.30);
     s.coat = (studioLayoutSurface == ${layoutSurface.glazed} ? 0.83 : 0.45) * face;
   }
+  if (studioHasReferenceImage) {
+    // Sample the reference per cell, so a tile keeps one palette color after a UV edit.
+    vec2 pitch = studioElement + studioJoint.x;
+    vec2 uv = (element.id + 0.5) * pitch + 0.5;
+    if (all(greaterThanEqual(uv, vec2(0))) && all(lessThanEqual(uv, vec2(1)))) {
+      vec2 d = pitch * 0.24;
+      vec4 reference = texture2D(studioReferenceImage, uv) * 0.4;
+      reference += 0.15 * (texture2D(studioReferenceImage, uv - d) + texture2D(studioReferenceImage, uv + d)
+        + texture2D(studioReferenceImage, uv + vec2(d.x, -d.y)) + texture2D(studioReferenceImage, uv + vec2(-d.x, d.y)));
+      vec3 shade = floor(clamp(sqrt(max(reference.rgb, vec3(0))) * 4.0 + 0.5, 0.0, 4.0)) * 0.25;
+      material = mix(material, shade * shade * (0.86 + 0.20 * random.z), reference.a);
+    }
+  }
   float mortarGrain = studioNoise(frame * 510.0 + studioSeed);
   s.color = mix(mortar * mix(0.76, 1.20, mortarGrain), material, face);
   s.rough = mix(0.93 + 0.05 * (mortarGrain - 0.5), rough, face);
   s.height = studioSize * (-depth + depth * relief + mix(mortarGrain * min(0.00052, depth * 0.18), height, face));
+  if (studioLayoutSurface == ${layoutSurface.metal}) s.metal = face;
+  s.element = element.local / max(element.halfSize, vec2(0.001));
+  s.elementMask = face;
+  vec3 axis = abs(n);
+  uint plane = axis.y >= max(axis.x, axis.z) ? 1u : axis.x > axis.z ? 2u : 0u;
+  // Pack signed cell coordinates plus a projection plane into one RGB identifier.
+  uint id = 1u + ((plane << 22u) | ((uint(int(element.id.x)) & 2047u) << 11u) | (uint(int(element.id.y)) & 2047u));
+  if (face >= 0.5) s.elementId = vec3(id & 255u, (id >> 8u) & 255u, id >> 16u) / 255.0;
 }
 `;

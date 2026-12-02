@@ -5,8 +5,9 @@ import { createDocument } from '../src/project/document.ts';
 import { serializeProject } from '../src/project/file.ts';
 import { buildRecipe } from '../src/project/recipe.ts';
 import { dilateBakePixels, measureBakeUv, validateBakeUv } from '../src/material-studio/bake-data.ts';
+import { materialBakeChannels } from '../src/material-studio/baker.ts';
 import { createBakeMaterial, createMaterialUniforms, createPreviewMaterial, updateMaterialUniforms } from '../src/material-studio/material-shader.ts';
-import { assignPreset, library } from '../src/material-studio/model.ts';
+import { assignPreset, getPreset, library } from '../src/material-studio/model.ts';
 import { loadSurferModel } from '../src/material-studio/surfer-model.ts';
 
 test('switching between brushed and volumetric presets updates the preview finish', () => {
@@ -58,6 +59,51 @@ test('catalog layouts keep independent metric dimensions and update both shader 
   assert.equal(preview.clearcoat, 0);
   preview.dispose();
   bake.dispose();
+});
+
+test('every catalog code has an independently assignable recipe', () => {
+  const counts = { MAS: 24, PAT: 42, STO: 36, WOD: 30, MET: 40, POL: 30, GLS: 14, CER: 12,
+    FAB: 35, TER: 40, ORG: 20, FOD: 18, LIQ: 18, DEC: 22, STY: 24, B: 14 };
+  const expected = Object.entries(counts).flatMap(([group, count]) =>
+    Array.from({ length: count }, (_, index) => group + String(index + 1).padStart(2, '0')));
+  const actual = library.flatMap(({ code }) => code ? [code] : []);
+  assert.deepEqual(actual.toSorted(), expected.toSorted());
+  for (const code of expected) {
+    const preset = getPreset(code.toLowerCase());
+    const assignment = assignPreset(preset.id);
+    assert.equal(preset.code, code);
+    assert.ok(preset.category && /^#[\da-f]{6}$/i.test(assignment.tint), code);
+    assert.ok(assignment.size > 0 && assignment.roughness >= 0 && assignment.roughness <= 1, code);
+    const uniforms = createMaterialUniforms(assignment);
+    assert.equal(uniforms.studioProjector.value, code.startsWith('DEC'), code);
+    if (preset.profile?.effect) assert.ok(uniforms.studioDetailGroup.value > 0 && uniforms.studioEffect.value > 0, code);
+  }
+  const bonds = expected.filter(code => /^B\d/.test(code)).map(code => getPreset(code.toLowerCase()).layout);
+  assert.equal(new Set(bonds.map(layout => JSON.stringify(layout))).size, 14);
+});
+
+test('catalog optics enable only the channels and preview features required by the selected recipes', () => {
+  const opaque = assignPreset('mas01'), glass = assignPreset('gls01'), holes = assignPreset('met33');
+  const hologram = assignPreset('sty12'), decal = assignPreset('dec02');
+  assert.deepEqual(materialBakeChannels([opaque], false), ['Base color', 'Metallic', 'Roughness', 'Normal']);
+  assert.deepEqual(materialBakeChannels([opaque, glass, holes, hologram, decal], true),
+    ['Base color', 'Metallic', 'Roughness', 'Normal', 'Opacity', 'Transmission', 'Emission', 'Decal mask', 'Height', 'Element ID']);
+  const uniforms = createMaterialUniforms(hologram);
+  const preview = createPreviewMaterial(uniforms, true);
+  assert.equal(preview.transparent, true);
+  assert.equal(preview.depthWrite, false);
+  assert.equal(uniforms.studioAnimated.value, true);
+  updateMaterialUniforms(uniforms, glass, preview);
+  assert.equal(preview.transparent, false);
+  assert.equal(preview.depthWrite, true);
+  assert.ok(preview.transmission > 0);
+  assert.equal(preview.ior, 1.5);
+  updateMaterialUniforms(uniforms, holes, preview);
+  assert.equal(preview.transmission, 0);
+  assert.equal(preview.alphaTest, 0.5);
+  updateMaterialUniforms(uniforms, opaque, preview);
+  assert.equal(preview.alphaTest, 0);
+  preview.dispose();
 });
 
 test('studio import retains object-local geometry, current UVs, and separate linked placements', () => {

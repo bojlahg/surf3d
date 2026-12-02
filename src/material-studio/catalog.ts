@@ -1,11 +1,14 @@
+import type { CatalogProfile } from './catalog-effects.ts';
+
 export const layoutShape = {
   running: 0, stack: 1, english: 2, flemish: 3, hex: 4, herringbone: 5, basket: 6,
   irregular: 7, roof: 8, penny: 9, plank: 10, checker: 11,
+  common: 12, garden: 13, chevron: 14, header: 15, uneven: 16, scallop: 17, lantern: 18, interlock: 19, arch: 20,
 } as const;
 
 export const layoutSurface = {
   clay: 0, oldClay: 1, clinker: 2, block: 3, glazed: 4, wood: 5, stone: 6,
-  roof: 7, marble: 8, terracotta: 9, checker: 10, mosaic: 11,
+  roof: 7, marble: 8, terracotta: 9, checker: 10, mosaic: 11, neutral: 12, metal: 13,
 } as const;
 
 export const finishVariant = { powder: 0, abs: 1, paintedWood: 2, anodized: 3, rubberStuds: 4, paintLayers: 5, panel: 6 } as const;
@@ -20,7 +23,7 @@ export interface LayoutDimensions {
   readonly joint: number;
 }
 
-interface LayoutPreset extends LayoutDimensions {
+export interface LayoutPreset extends LayoutDimensions {
   readonly shape: Value<typeof layoutShape>;
   readonly surface: Value<typeof layoutSurface>;
   readonly recess: number;
@@ -38,6 +41,9 @@ export interface Preset {
   readonly finish?: 'brushed';
   readonly variant?: number;
   readonly layout?: LayoutPreset;
+  readonly code?: string;
+  readonly category?: string;
+  readonly profile?: CatalogProfile;
 }
 
 function pattern(
@@ -98,6 +104,7 @@ export const catalogPresets: readonly Preset[] = [
 ];
 
 export function presetCategory(preset: Preset): string {
+  if (preset.category) return preset.category;
   if (preset.layout) {
     if (preset.layout.surface <= layoutSurface.block || preset.layout.surface === layoutSurface.stone) return 'Masonry';
     if (preset.layout.surface === layoutSurface.wood) return 'Wood and flooring';

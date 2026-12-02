@@ -1,5 +1,11 @@
-import { Color, DoubleSide, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, Quaternion, ShaderMaterial, Vector2, Vector3 } from 'three';
-import type { Material } from 'three';
+import { Color, DoubleSide, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, Quaternion, ShaderChunk, ShaderMaterial, Vector2, Vector3 } from 'three';
+import type { Material, Texture } from 'three';
+import { catalogDetailCommon } from './catalog-detail-common.ts';
+import { graphicDetails, specialDetails } from './catalog-detail-graphic.ts';
+import { structureDetails, substanceDetails } from './catalog-detail-surface.ts';
+import { organicDetails, weatherDetails } from './catalog-detail-weather.ts';
+import { effectCode } from './catalog-effects.ts';
+import { catalogFoundations } from './catalog-foundations.ts';
 import { layoutSurface } from './catalog.ts';
 import { catalogLayouts } from './catalog-layouts.ts';
 import { catalogSurfaces } from './catalog-surfaces.ts';
@@ -22,7 +28,20 @@ uniform bool studioBrushed;
 varying vec3 studioPoint;
 varying vec3 studioNormal;
 
-struct StudioSample { vec3 color; float metal; float rough; float height; float coat; };
+struct StudioSample {
+  vec3 color;
+  float metal;
+  float rough;
+  float height;
+  float coat;
+  float opacity;
+  float transmission;
+  vec3 emission;
+  vec2 element;
+  float elementMask;
+  float mark;
+  vec3 elementId;
+};
 
 float studioHash(vec3 p) {
   p = fract(p * 0.1031);
@@ -88,14 +107,32 @@ float studioBrushing(vec3 p, vec3 n) {
   return mix(fallback, studioBrushTracks(p, n, studioUnitAxis(primary)), weight);
 }
 ${substances}
+${catalogDetailCommon}
 #if STUDIO_FAMILY == 14
   ${catalogLayouts}
-#elif STUDIO_FAMILY >= 15
+#elif STUDIO_FAMILY >= 15 && STUDIO_FAMILY <= 17
   ${catalogSurfaces}
+#elif STUDIO_FAMILY == 18
+  ${catalogFoundations}
+#endif
+#if STUDIO_DETAIL_GROUP == 1
+  ${substanceDetails}
+#elif STUDIO_DETAIL_GROUP == 2
+  ${structureDetails}
+#elif STUDIO_DETAIL_GROUP == 3
+  ${weatherDetails}
+#elif STUDIO_DETAIL_GROUP == 4
+  ${organicDetails}
+#elif STUDIO_DETAIL_GROUP == 5
+  ${graphicDetails}
+#elif STUDIO_DETAIL_GROUP == 6
+  ${specialDetails}
 #endif
 StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
   vec3 p = (studioInverse * vec4(point, 1.0)).xyz;
-  StudioSample s = StudioSample(studioTint, 0.0, studioRoughness, 0.0, 0.0);
+  vec3 source = p;
+  StudioSample s = StudioSample(studioTint, 0.0, studioRoughness, 0.0, 0.0, studioOptics.x, studioOptics.y,
+    vec3(0), vec2(3), 1.0, 0.0, vec3(0));
   #if STUDIO_FAMILY == 0
     s.metal = 1.0;
     if (studioBrushed) {
@@ -134,6 +171,8 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
     studioGround(p, normalize(mat3(studioInverse) * objectNormal), s);
     #elif STUDIO_FAMILY == 17
     studioTextile(p, normalize(mat3(studioInverse) * objectNormal), footprint, s);
+    #elif STUDIO_FAMILY == 18
+    studioCatalogFoundation(p, s);
     #elif STUDIO_FAMILY == 1
     float grit = studioNoise(p * 34.0 + 7.0);
     float cloud = studioFbm(p * 2.1);
@@ -172,6 +211,32 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
     s.height = studioSize * 0.00224 * (0.66 * grit + 0.34 * cloud);
     #endif
   #endif
+  #if STUDIO_DETAIL_GROUP > 0
+  vec3 n = normalize(mat3(studioInverse) * objectNormal);
+  vec2 q = studioProjector ? source.xy : studioFaceFrame(source, n).xy;
+  #if STUDIO_FAMILY == 14
+    q /= max(studioElement.y * 3.2, 0.014);
+  #endif
+  float projector = studioProjector
+    ? studioInside(abs(source.z) - 0.23, 0.11) * smoothstep(0.17, 0.51, n.z)
+      * studioInside(max(abs(q.x), abs(q.y)) - 0.52, 0.055)
+    : 1.0;
+  if (studioProjector && studioHasReferenceImage) {
+    vec4 decal = texture2D(studioReferenceImage, clamp(q + 0.5, vec2(0.0), vec2(1.0)));
+    float inside = step(max(abs(q.x), abs(q.y)), 0.5);
+    s.mark = decal.a * inside * projector * studioDetail.x;
+    studioLayer(s, decal.rgb * studioTint, studioRoughness, 0.0, 0.0015, s.mark);
+  } else {
+    vec3 detailPoint = studioProjector ? source : p;
+    #if STUDIO_FAMILY == 14
+      detailPoint = source / max(studioElement.y * 3.2, 0.014) + studioSeed * vec3(0.137, 0.019, 0.107);
+    #endif
+    StudioDetailContext detail = StudioDetailContext(detailPoint, q, s.element, n, studioDetail.x, studioDetail.y,
+      studioNoise(detailPoint * 54.0 + studioSeed * 0.37), studioFbm(detailPoint * 4.8 + studioSeed * 0.17),
+      projector, clamp(footprint * studioDetail.y / studioSize, 0.0005, 0.09));
+    studioCatalogDetail(detail, s);
+  }
+  #endif
   s.rough = clamp(s.rough, 0.04, 1.0);
   return s;
 }
@@ -193,15 +258,37 @@ export function createMaterialUniforms(assignment: MaterialAssignment) {
     studioRoughness: { value: 0 }, studioWear: { value: 0 }, studioSeed: { value: 0 }, studioSize: { value: 1 },
     studioElement: { value: new Vector2() }, studioJoint: { value: new Vector3() },
     studioLayout: { value: 0 }, studioLayoutSurface: { value: 0 }, studioCoated: { value: false },
+    studioDetailGroup: { value: 0 }, studioEffect: { value: 0 }, studioDetail: { value: new Vector2(1, 1) },
+    studioOptics: { value: new Vector3(1, 0, 0) }, studioIor: { value: 1.5 }, studioTime: { value: 0 },
+    studioCutout: { value: false }, studioAnimated: { value: false }, studioProjector: { value: false },
+    studioReferenceImage: { value: null as Texture | null }, studioHasReferenceImage: { value: false },
   };
   updateMaterialUniforms(uniforms, assignment);
   return uniforms;
 }
 
-function specialize(material: Material, family: number) {
-  if (material.defines?.STUDIO_FAMILY === family) return;
-  material.defines = { ...material.defines, STUDIO_FAMILY: family };
+function specialize(material: Material, family: number, detailGroup: number) {
+  if (material.defines?.STUDIO_FAMILY === family && material.defines.STUDIO_DETAIL_GROUP === detailGroup) return;
+  material.defines = { ...material.defines, STUDIO_FAMILY: family, STUDIO_DETAIL_GROUP: detailGroup };
   material.needsUpdate = true;
+}
+
+function configurePreview(material: Material, uniforms: ReturnType<typeof createMaterialUniforms>) {
+  if (!(material instanceof MeshBasicMaterial || material instanceof MeshPhysicalMaterial)) return;
+  const { x: opacity, y: transmission } = uniforms.studioOptics.value;
+  const transparent = opacity < 1;
+  if (transparent !== material.transparent) {
+    material.transparent = transparent;
+    material.depthWrite = !transparent;
+    material.needsUpdate = true;
+  }
+  material.alphaTest = uniforms.studioCutout.value ? 0.5 : 0;
+  if (material instanceof MeshPhysicalMaterial) {
+    material.anisotropy = uniforms.studioBrushed.value ? brushAnisotropy : 0;
+    material.clearcoat = Number(uniforms.studioCoated.value);
+    material.transmission = Number(transmission > 0);
+    material.ior = uniforms.studioIor.value;
+  }
 }
 
 export function updateMaterialUniforms(uniforms: ReturnType<typeof createMaterialUniforms>, assignment: MaterialAssignment, ...materials: Material[]) {
@@ -216,6 +303,18 @@ export function updateMaterialUniforms(uniforms: ReturnType<typeof createMateria
   uniforms.studioWear.value = assignment.wear;
   uniforms.studioSeed.value = assignment.seed;
   uniforms.studioSize.value = size;
+  const profile = preset.profile;
+  const detail = profile?.effect && effectCode(profile.effect);
+  uniforms.studioDetailGroup.value = detail ? detail.group : 0;
+  uniforms.studioEffect.value = detail ? detail.index : 0;
+  uniforms.studioDetail.value.set(assignment.detailStrength ?? profile?.strength ?? 1, assignment.detailFrequency ?? profile?.frequency ?? 1);
+  uniforms.studioOptics.value.set(profile?.opacity ?? 1, profile?.transmission ?? 0, Number(!!profile?.emission));
+  uniforms.studioIor.value = profile?.ior ?? 1.5;
+  uniforms.studioCutout.value = !!profile?.cutout;
+  uniforms.studioAnimated.value = !!profile?.animated;
+  uniforms.studioProjector.value = !!profile?.projector;
+  uniforms.studioReferenceImage.value = profile?.projector || profile?.mosaic ? assignment.referenceImage ?? null : null;
+  uniforms.studioHasReferenceImage.value = uniforms.studioReferenceImage.value !== null;
   const layout = preset.layout;
   if (layout) {
     const { width, height, joint } = assignment.layout ?? layout;
@@ -224,15 +323,12 @@ export function updateMaterialUniforms(uniforms: ReturnType<typeof createMateria
     uniforms.studioLayout.value = layout.shape;
     uniforms.studioLayoutSurface.value = layout.surface;
   }
-  uniforms.studioCoated.value = (preset.family === 3 && preset.variant === 2)
+  uniforms.studioCoated.value = !!profile?.clearcoat || (preset.family === 3 && preset.variant === 2)
     || layout?.surface === layoutSurface.glazed || layout?.surface === layoutSurface.wood || layout?.surface === layoutSurface.checker;
   // Limit each shader program to its selected family, including the height samples used for normals.
   for (const material of materials) {
-    specialize(material, preset.family);
-    if (material instanceof MeshPhysicalMaterial) {
-      material.anisotropy = uniforms.studioBrushed.value ? brushAnisotropy : 0;
-      material.clearcoat = Number(uniforms.studioCoated.value);
-    }
+    specialize(material, preset.family, uniforms.studioDetailGroup.value);
+    configurePreview(material, uniforms);
   }
 }
 
@@ -240,11 +336,11 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
 export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterialUniforms>, lit: false): MeshBasicMaterial;
 export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterialUniforms>, lit: boolean) {
   const material = lit ? new MeshPhysicalMaterial({
-    side: DoubleSide, anisotropy: uniforms.studioBrushed.value ? brushAnisotropy : 0,
-    clearcoat: Number(uniforms.studioCoated.value), clearcoatRoughness: 0.21,
+    side: DoubleSide, clearcoatRoughness: 0.21, thickness: 0.035,
   })
     : new MeshBasicMaterial({ side: DoubleSide, toneMapped: false });
-  specialize(material, uniforms.studioFamily.value);
+  configurePreview(material, uniforms);
+  specialize(material, uniforms.studioFamily.value, uniforms.studioDetailGroup.value);
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     const brushAxes = /* glsl */`
@@ -273,7 +369,11 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         float footprint = 0.45 * (dx + dy);
         StudioSample appearance = studioSample(studioPoint, sampleNormal, footprint);
         diffuseColor.rgb = appearance.color;
+        diffuseColor.a *= appearance.opacity;
       `)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += appearance.emission;')
+      .replace('#include <transmission_fragment>', ShaderChunk.transmission_fragment.replace(
+        'material.transmission = transmission;', 'material.transmission = appearance.transmission;'))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = appearance.rough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = appearance.metal;')
       .replace('#include <normal_fragment_maps>', /* glsl */`
@@ -302,17 +402,19 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v4' : 'studio-base-v4';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v5' : 'studio-base-v5';
   return material;
 }
 
 export const channels = ['Base color', 'Metallic', 'Roughness', 'Normal'] as const;
+export const optionalChannels = ['Opacity', 'Transmission', 'Emission', 'Decal mask', 'Height', 'Element ID'] as const;
+export const shaderChannels = [...channels, ...optionalChannels] as const;
 
 export function createBakeMaterial(assignment: MaterialAssignment) {
   const uniforms = createMaterialUniforms(assignment);
   return new ShaderMaterial({
     side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
-    defines: { STUDIO_FAMILY: uniforms.studioFamily.value },
+    defines: { STUDIO_FAMILY: uniforms.studioFamily.value, STUDIO_DETAIL_GROUP: uniforms.studioDetailGroup.value },
     uniforms: { ...uniforms, studioChannel: { value: 0 }, studioUvZoom: { value: 1 }, studioUvOffset: { value: new Vector2() } },
     vertexShader: /* glsl */`
       varying vec3 studioPoint;
@@ -341,6 +443,12 @@ export function createBakeMaterial(assignment: MaterialAssignment) {
         if (studioChannel == 0) value = srgb(s.color);
         else if (studioChannel == 1) value = vec3(s.metal);
         else if (studioChannel == 2) value = vec3(s.rough);
+        else if (studioChannel == 4) value = vec3(s.opacity);
+        else if (studioChannel == 5) value = vec3(s.transmission);
+        else if (studioChannel == 6) value = srgb(s.emission);
+        else if (studioChannel == 7) value = vec3(s.mark);
+        else if (studioChannel == 8) value = vec3(clamp(0.5 + s.height / 0.128, 0.0, 1.0));
+        else if (studioChannel == 9) value = s.elementId;
         else {
           vec3 t = normalize(du - n * dot(n, du));
           vec3 b = cross(n, t) * (dot(cross(n, t), dv) < 0.0 ? -1.0 : 1.0);

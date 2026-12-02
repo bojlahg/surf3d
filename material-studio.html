@@ -28,8 +28,10 @@
           <h2 id="library-title">Material library</h2>
           <input id="material-filter" type="search" placeholder="Find a material" aria-label="Find a material" />
           <select id="material-category" aria-label="Material category"><option value="">All categories</option></select>
+          <output id="material-count" aria-live="polite"></output>
           <ul id="library"></ul>
           <p id="material-empty" hidden>No materials match.</p>
+          <button id="material-more" type="button" hidden>Show more</button>
         </section>
       </aside>
       <section id="viewport" aria-label="3D viewport">
@@ -62,6 +64,17 @@
             <label>Roughness <input id="roughness" type="range" min="0.04" max="1" step="0.01" /></label>
             <label id="wear-row">Wear <input id="wear" type="range" min="0" max="1" step="0.01" /></label>
             <label>Seed <input id="seed" type="number" min="0" max="9999" step="1" /></label>
+            <div id="detail-settings" hidden>
+              <label>Detail strength <input id="detail-strength" type="range" min="0" max="1" step="0.01" /></label>
+              <label>Detail frequency <input id="detail-frequency" type="number" min="0.1" max="10" step="any" required /></label>
+            </div>
+            <div id="decal-settings" hidden>
+              <h3 id="reference-title">Projected mark</h3>
+              <label id="decal-text-row">Text <input id="decal-text" type="text" maxlength="64" /></label>
+              <button id="decal-open" type="button">Open decal image</button>
+              <input id="decal-file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              <button id="decal-reset" type="button" hidden>Reset to procedural mark</button>
+            </div>
             <div id="layout-settings" hidden>
               <h3>Element layout</h3>
               <label>Width (m) <input id="element-width" type="number" min="0.001" max="100" step="any" required /></label>
@@ -88,6 +101,7 @@
             <label>Material sampling <select id="bake-samples"><option value="1">1 sample</option><option value="4" selected>4 samples</option></select></label>
             <label>Padding (px) <input id="bake-padding" type="number" min="0" max="32" value="4" required /></label>
             <label class="geometry-toggle"><input id="bake-geometry" type="checkbox" checked /> Ambient occlusion and curvature</label>
+            <label class="geometry-toggle"><input id="bake-utility" type="checkbox" /> Height and element IDs</label>
             <div id="ao-settings">
               <label>AO radius (m) <input id="ao-radius" type="number" min="0" step="any" placeholder="Auto" title="Auto uses 15% of the scene diagonal" /></label>
               <label>AO rays <select id="ao-rays"><option>8</option><option selected>16</option><option>32</option></select></label>

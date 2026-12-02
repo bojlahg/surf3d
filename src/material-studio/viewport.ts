@@ -1,6 +1,6 @@
 import { ACESFilmicToneMapping, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, DataTexture,
-  DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial,
-  Object3D, PerspectiveCamera, PMREMGenerator, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
+  DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
+  Object3D, PerspectiveCamera, PMREMGenerator, Quaternion, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
 import type { MeshBasicMaterial } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -30,13 +30,18 @@ function bakedMaterial(result: BakeResult, anisotropy: number) {
     texture.minFilter = LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
     texture.anisotropy = anisotropy;
-    if (channel === 'Base color') texture.colorSpace = SRGBColorSpace;
+    if (channel === 'Base color' || channel === 'Emission') texture.colorSpace = SRGBColorSpace;
     texture.needsUpdate = true;
     return texture;
   };
-  return new MeshStandardMaterial({ side: DoubleSide, map: map('Base color'), normalMap: map('Normal'),
+  const opacity = result.maps.has('Opacity'), transmission = result.maps.has('Transmission'), emission = result.maps.has('Emission');
+  return new MeshPhysicalMaterial({ side: DoubleSide, map: map('Base color'), normalMap: map('Normal'),
     metalness: 1, metalnessMap: map('Metallic'), roughness: 1, roughnessMap: map('Roughness'),
-    aoMap: result.maps.has('Ambient occlusion') ? map('Ambient occlusion') : null });
+    aoMap: result.maps.has('Ambient occlusion') ? map('Ambient occlusion') : null,
+    transparent: opacity, depthWrite: !opacity, alphaTest: opacity ? 0.005 : 0, alphaMap: opacity ? map('Opacity') : null,
+    transmission: Number(transmission), transmissionMap: transmission ? map('Transmission') : null, thickness: 0.035,
+    emissive: emission ? 0xffffff : 0x000000, emissiveMap: emission ? map('Emission') : null,
+  });
 }
 
 export function createStudioViewport(container: HTMLElement, onSelect: (id: string | undefined) => void,
@@ -82,13 +87,26 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
   let selection: string | undefined, grid: GridHelper | undefined;
   let mode: PreviewMode = 'studio';
   let previewScale = 1;
-  let baked: { result: BakeResult; material: MeshStandardMaterial } | undefined;
-  let pending = 0;
+  let baked: { result: BakeResult; material: MeshPhysicalMaterial } | undefined;
+  let pending = 0, busy = false;
+  const animated = new Set<string>();
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
 
   function draw() {
     if (pending) return;
-    pending = requestAnimationFrame(() => { pending = 0; renderer.render(scene, camera); });
+    pending = requestAnimationFrame(time => {
+      pending = 0;
+      let continueAnimation = false;
+      if (!busy && !motion.matches) for (const id of animated) {
+        if (mode === 'baked' && baked?.result.parts.has(id)) continue;
+        views.get(id)!.uniforms.studioTime.value = time * 0.001;
+        continueAnimation = true;
+      }
+      renderer.render(scene, camera);
+      if (continueAnimation) draw();
+    });
   }
+  motion.addEventListener('change', draw);
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = container;
@@ -131,6 +149,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
       geometryPool.set(part.geometry, geometry);
     }
     const uniforms = createMaterialUniforms(assignment);
+    if (uniforms.studioAnimated.value) animated.add(part.id);
     const studio = createPreviewMaterial(uniforms, true), base = createPreviewMaterial(uniforms, false);
     const mesh = new Mesh<BufferGeometry, MeshStandardMaterial | MeshBasicMaterial>(geometry, studio);
     mesh.position.fromArray(part.position);
@@ -150,8 +169,8 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
 
   function setBake(result?: BakeResult) {
     if (baked) {
-      const { map, normalMap, metalnessMap, roughnessMap, aoMap } = baked.material;
-      for (const texture of [map, normalMap, metalnessMap, roughnessMap, aoMap]) texture?.dispose();
+      const { map, normalMap, metalnessMap, roughnessMap, aoMap, alphaMap, transmissionMap, emissiveMap } = baked.material;
+      for (const texture of [map, normalMap, metalnessMap, roughnessMap, aoMap, alphaMap, transmissionMap, emissiveMap]) texture?.dispose();
       baked.material.dispose();
     }
     baked = result && { result, material: bakedMaterial(result, Math.min(8, renderer.capabilities.getMaxAnisotropy())) };
@@ -203,7 +222,22 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
     setPreviewScale(value: number) { previewScale = value; resize(); },
     setGizmoMode(value: 'translate' | 'rotate') { gizmo.setMode(value); draw(); },
     setGizmoSpace(value: 'local' | 'world') { gizmo.setSpace(value); draw(); },
-    setBusy(busy: boolean) { gizmo.enabled = !busy; },
+    setBusy(value: boolean) { busy = value; gizmo.enabled = !busy; draw(); },
+    decalProjection(id: string): Projection {
+      const geometry = views.get(id)!.mesh.geometry;
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const bounds = geometry.boundingBox!;
+      const center = bounds.getCenter(new Vector3()), span = bounds.getSize(new Vector3());
+      const rotation = new Quaternion();
+      if (span.y < 0.20 * Math.min(span.x, span.z)) {
+        center.y = bounds.max.y;
+        rotation.setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI * 0.5);
+      } else if (span.x < 0.20 * Math.min(span.y, span.z)) {
+        center.x = bounds.max.x;
+        rotation.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI * 0.5);
+      } else center.z = bounds.max.z;
+      return { offset: center.toArray(), rotation: rotation.toArray() };
+    },
     setBake,
     bake(partIds: readonly string[], parts: readonly StudioPart[], options: BakeOptions, signal: AbortSignal,
       progress: (done: number, stage?: string) => void) {
@@ -217,6 +251,8 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
       const entry = views.get(id)!;
       entry.assignment = value;
       updateMaterialUniforms(entry.uniforms, value, entry.studio, entry.base);
+      if (entry.uniforms.studioAnimated.value) animated.add(id);
+      else animated.delete(id);
       if (id === selection && !gizmo.dragging) attach(value);
       draw();
     },
@@ -226,6 +262,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
       for (const geometry of geometryPool.values()) geometry.dispose();
       geometryPool.clear();
       views.clear();
+      animated.clear();
       ids.clear();
       objects.clear();
       setBake();

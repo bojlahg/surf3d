@@ -1,9 +1,8 @@
-import { Euler, Quaternion } from 'three';
-import { bakeChannels, paintBakeCanvas } from './baker.ts';
+import { CanvasTexture, Euler, Quaternion, SRGBColorSpace } from 'three';
+import { bakeChannels, materialBakeChannels, paintBakeCanvas } from './baker.ts';
 import type { BakeChannel, BakeResult } from './baker.ts';
 import { layoutShape, presetCategory } from './catalog.ts';
 import { studioJob } from './jobs.ts';
-import { channels } from './material-shader.ts';
 import { assignPreset, defaultMaterial, getPreset, library, neutralProjection } from './model.ts';
 import type { MaterialAssignment, StudioModel } from './model.ts';
 import { createStudioViewport } from './viewport.ts';
@@ -19,15 +18,19 @@ function start() {
   const outline = get('objects'), filter = get<HTMLInputElement>('object-filter');
   const presets = get('library'), materialFilter = get<HTMLInputElement>('material-filter');
   const materialCategory = get<HTMLSelectElement>('material-category');
+  const materialMore = get<HTMLButtonElement>('material-more');
   const inspector = get<HTMLFieldSetElement>('assignment'), empty = get('selection-empty');
   const tint = get<HTMLInputElement>('tint'), roughness = get<HTMLInputElement>('roughness'), wear = get<HTMLInputElement>('wear');
   const seed = get<HTMLInputElement>('seed'), size = get<HTMLInputElement>('material-scale');
   const elementWidth = get<HTMLInputElement>('element-width'), elementHeight = get<HTMLInputElement>('element-height');
   const elementJoint = get<HTMLInputElement>('element-joint');
+  const detailStrength = get<HTMLInputElement>('detail-strength'), detailFrequency = get<HTMLInputElement>('detail-frequency');
+  const decalFile = get<HTMLInputElement>('decal-file'), decalText = get<HTMLInputElement>('decal-text');
   const scope = get<HTMLSelectElement>('bake-scope'), resolution = get<HTMLSelectElement>('bake-resolution');
   const samples = get<HTMLSelectElement>('bake-samples'), aoSampling = get<HTMLSelectElement>('ao-sampling');
   const padding = get<HTMLInputElement>('bake-padding'), bake = get<HTMLButtonElement>('bake');
   const geometryBake = get<HTMLInputElement>('bake-geometry'), aoRadius = get<HTMLInputElement>('ao-radius'), aoRays = get<HTMLSelectElement>('ao-rays');
+  const utilityBake = get<HTMLInputElement>('bake-utility');
   const preview = get<HTMLSelectElement>('preview-mode'), cancelBake = get<HTMLButtonElement>('cancel-bake');
   const previewScale = get<HTMLSelectElement>('preview-scale');
   const resultPane = get('bake-results'), channel = get<HTMLSelectElement>('baked-channel'), atlas = get<HTMLCanvasElement>('baked-atlas');
@@ -40,6 +43,8 @@ function start() {
   const assignments = new Map<string, MaterialAssignment>();
   const objectButtons = new Map<string, HTMLButtonElement>();
   const presetButtons = new Map<string, HTMLButtonElement>();
+  const libraryPageSize = 72;
+  let libraryLimit = libraryPageSize;
 
   function message(text: string, error = false) {
     status.value = text;
@@ -70,7 +75,7 @@ function start() {
     move.disabled = rotate.disabled = !selected || busy;
     view.setBusy(busy);
     scope.disabled = resolution.disabled = samples.disabled = padding.disabled = busy;
-    geometryBake.disabled = busy;
+    geometryBake.disabled = utilityBake.disabled = busy;
     aoRadius.disabled = aoRays.disabled = aoSampling.disabled = busy || !geometryBake.checked;
     get('ao-settings').hidden = !geometryBake.checked;
     const eligible = model && !model.uvIssue && (scope.value === 'scene' || !!selected);
@@ -86,12 +91,23 @@ function start() {
     if (!assignment) return;
     const preset = getPreset(assignment.preset);
     get('selected-name').textContent = objectButtons.get(selected!)?.textContent ?? '';
-    get('assigned-preset').textContent = assignments.has(selected!) ? preset.name : 'Neutral preview';
+    get('assigned-preset').textContent = assignments.has(selected!) ? [preset.code, preset.name].filter(Boolean).join(' · ') : 'Neutral preview';
     tint.value = assignment.tint;
     roughness.value = String(assignment.roughness);
     wear.value = String(assignment.wear);
     get('wear-row').hidden = preset.wear === undefined;
     get('brush-direction').hidden = preset.finish !== 'brushed';
+    get('detail-settings').hidden = !preset.profile?.effect;
+    detailStrength.value = String(assignment.detailStrength ?? 1);
+    detailFrequency.value = String(assignment.detailFrequency ?? 1);
+    const mosaic = preset.profile?.mosaic;
+    get('decal-settings').hidden = !preset.profile?.projector && !mosaic;
+    get('decal-text-row').hidden = !!mosaic;
+    get('reference-title').textContent = mosaic ? 'Mosaic reference' : 'Projected mark';
+    get('decal-open').textContent = mosaic ? 'Open target image' : 'Open decal image';
+    get('decal-reset').hidden = !assignment.referenceImage;
+    get('decal-reset').textContent = mosaic ? 'Reset to procedural colors' : 'Reset to procedural mark';
+    decalText.value = assignment.decalText ?? '';
     size.value = String(assignment.size);
     seed.value = String(assignment.seed);
     get('layout-settings').hidden = !preset.layout;
@@ -151,9 +167,11 @@ function start() {
   }
 
   function update(id: string, fields: Partial<MaterialAssignment>) {
-    const assignment = { ...(assignments.get(id) ?? defaultMaterial), ...fields };
+    const previous = assignments.get(id) ?? defaultMaterial;
+    const assignment = { ...previous, ...fields };
     assignments.set(id, assignment);
     view.setAssignment(id, assignment);
+    if (previous.referenceImage !== assignment.referenceImage) previous.referenceImage?.dispose();
     if (selected === id && (fields.offset || fields.rotation)) showProjection(assignment);
     if (result?.parts.has(id)) {
       setResult();
@@ -163,6 +181,7 @@ function start() {
 
   function install(incoming: StudioModel, isDemo: boolean) {
     model = incoming;
+    for (const assignment of assignments.values()) assignment.referenceImage?.dispose();
     assignments.clear();
     setResult();
     for (const [i, part] of incoming.parts.entries()) if (isDemo) {
@@ -222,7 +241,8 @@ function start() {
     const controller = new AbortController();
     baking = controller;
     progress.value = 0;
-    const count = geometryBake.checked ? bakeChannels.length : channels.length;
+    const count = materialBakeChannels(parts.map(part => assignments.get(part.id) ?? defaultMaterial), utilityBake.checked).length
+      + (geometryBake.checked ? 2 : 0);
     progress.max = count;
     const geometry = geometryBake.checked ? { radius: aoRadius.valueAsNumber || 0, rays: Number(aoRays.value),
       sampling: aoSampling.value === 'full' ? 'full' as const : 'interpolated' as const } : undefined;
@@ -230,7 +250,8 @@ function start() {
     message('Checking the current UV layout…');
     try {
       const baked = await view.bake(parts.map(part => part.id), model.parts,
-        { size: Number(resolution.value), padding: padding.valueAsNumber, samples: samples.value === '4' ? 4 : 1, geometry },
+        { size: Number(resolution.value), padding: padding.valueAsNumber, samples: samples.value === '4' ? 4 : 1,
+          geometry, utility: utilityBake.checked },
         controller.signal, (done, stage) => {
         progress.value = done;
         message(stage ?? `Baked ${done} of ${count} maps…`);
@@ -255,14 +276,20 @@ function start() {
     button.type = 'button';
     button.dataset.preset = item.id;
     button.dataset.category = presetCategory(item);
+    button.title = [item.code, item.name].filter(Boolean).join(' · ');
     swatch.className = `swatch swatch-${item.id}`;
     swatch.style.setProperty('--swatch', item.color);
     swatch.setAttribute('aria-hidden', 'true');
     button.append(swatch, item.name);
     button.addEventListener('click', () => {
       if (!selected) return;
-      const { offset, rotation, seed } = current()!;
-      update(selected, { layout: undefined, ...assignPreset(item.id, { offset, rotation }, seed) });
+      const previous = current()!;
+      const samePreset = previous.preset === item.id;
+      const { offset, rotation, seed } = previous;
+      const projection = item.profile?.projector && !getPreset(previous.preset).profile?.projector
+        ? view.decalProjection(selected) : { offset, rotation };
+      update(selected, { layout: undefined, decalText: samePreset ? previous.decalText : undefined,
+        referenceImage: samePreset ? previous.referenceImage : undefined, ...assignPreset(item.id, projection, seed) });
       showMaterial();
     });
     row.append(button);
@@ -273,17 +300,22 @@ function start() {
   function filterMaterials() {
     const term = materialFilter.value.trim().toLowerCase();
     const category = materialCategory.value;
-    let hasResults = false;
+    let count = 0;
     for (const [id, button] of presetButtons) {
       const matchesCategory = !category || button.dataset.category === category;
       const matchesSearch = `${button.textContent} ${id} ${button.dataset.category}`.toLowerCase().includes(term);
-      button.parentElement!.hidden = !(matchesCategory && matchesSearch);
-      hasResults ||= matchesCategory && matchesSearch;
+      if (matchesCategory && matchesSearch) count++;
+      button.parentElement!.hidden = !(matchesCategory && matchesSearch && count <= libraryLimit);
     }
-    get('material-empty').hidden = hasResults;
+    get('material-empty').hidden = count > 0;
+    get('material-count').textContent = count ? `${Math.min(count, libraryLimit)} of ${count} materials` : '';
+    materialMore.hidden = count <= libraryLimit;
   }
-  materialFilter.addEventListener('input', filterMaterials);
-  materialCategory.addEventListener('change', filterMaterials);
+  function resetMaterialFilter() { libraryLimit = libraryPageSize; filterMaterials(); }
+  materialFilter.addEventListener('input', resetMaterialFilter);
+  materialCategory.addEventListener('change', resetMaterialFilter);
+  materialMore.addEventListener('click', () => { libraryLimit += libraryPageSize; filterMaterials(); });
+  filterMaterials();
   open.addEventListener('click', () => file.click());
   demo.addEventListener('click', loadDemo);
   file.addEventListener('change', () => {
@@ -316,6 +348,61 @@ function start() {
   tint.addEventListener('input', () => { if (selected) update(selected, { tint: tint.value }); });
   roughness.addEventListener('input', () => { if (selected) update(selected, { roughness: roughness.valueAsNumber }); });
   wear.addEventListener('input', () => { if (selected) update(selected, { wear: wear.valueAsNumber }); });
+  detailStrength.addEventListener('input', () => { if (selected) update(selected, { detailStrength: detailStrength.valueAsNumber }); });
+  detailFrequency.addEventListener('change', () => {
+    if (selected && detailFrequency.checkValidity()) update(selected, { detailFrequency: detailFrequency.valueAsNumber });
+    else showMaterial();
+  });
+  function referenceTexture(canvas: HTMLCanvasElement) {
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = 4;
+    return texture;
+  }
+  function clearReference() {
+    if (!selected) return;
+    update(selected, { referenceImage: undefined, decalText: undefined });
+    showMaterial();
+  }
+  get('decal-reset').addEventListener('click', clearReference);
+  get('decal-open').addEventListener('click', () => decalFile.click());
+  decalText.addEventListener('change', () => {
+    if (!selected || !getPreset(current()!.preset).profile?.projector) return;
+    const label = decalText.value.trim();
+    if (!label) { clearReference(); return; }
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1024;
+    const context = canvas.getContext('2d')!;
+    context.font = '700 220px system-ui';
+    context.fillStyle = '#ffffff';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(label, 512, 512, 910);
+    update(selected, { referenceImage: referenceTexture(canvas), decalText: label });
+    showMaterial();
+  });
+  decalFile.addEventListener('change', async () => {
+    const source = decalFile.files?.[0], id = selected, preset = current()?.preset, sourceModel = model;
+    decalFile.value = '';
+    if (!id || !preset || !source) return;
+    const profile = getPreset(preset).profile;
+    if (!profile?.projector && !profile?.mosaic) return;
+    try {
+      if (source.size > 16 * 1024 * 1024) throw new Error('Choose an image smaller than 16 MiB.');
+      const bitmap = await createImageBitmap(source);
+      try {
+        if (model !== sourceModel || assignments.get(id)?.preset !== preset || baking) return;
+        const canvas = document.createElement('canvas');
+        const sourceExtent = Math.max(bitmap.width, bitmap.height);
+        const extent = Math.min(2048, sourceExtent);
+        canvas.width = canvas.height = extent;
+        const scale = extent / sourceExtent, width = bitmap.width * scale, height = bitmap.height * scale;
+        canvas.getContext('2d')!.drawImage(bitmap, (extent - width) * 0.5, (extent - height) * 0.5, width, height);
+        update(id, { referenceImage: referenceTexture(canvas), decalText: undefined });
+        if (id === selected) showMaterial();
+      } finally { bitmap.close(); }
+    } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+  });
   for (const [input, field] of [[size, 'size'], [seed, 'seed']] as const) input.addEventListener('change', () => {
     if (selected && input.value && input.checkValidity()) update(selected, { [field]: input.valueAsNumber });
     else showMaterial();

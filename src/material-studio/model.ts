@@ -1,6 +1,8 @@
 import type { ObjectTransform, Vec3 } from '../core/model.ts';
+import type { Texture } from 'three';
 import { catalogPresets } from './catalog.ts';
 import type { LayoutDimensions, Preset } from './catalog.ts';
+import { buildFullCatalog } from './catalog-recipes.ts';
 
 export interface PartGeometry {
   readonly positions: Float32Array;
@@ -34,12 +36,16 @@ export interface MaterialAssignment {
   readonly offset: Vec3;
   readonly rotation: ObjectTransform['quaternion'];
   readonly layout?: LayoutDimensions;
+  readonly detailStrength?: number;
+  readonly detailFrequency?: number;
+  readonly referenceImage?: Texture;
+  readonly decalText?: string;
 }
 
 export const neutralProjection = { offset: [0, 0, 0], rotation: [0, 0, 0, 1] } as const;
 
 // Family numbers identify the reusable substances in the GLSL evaluator.
-export const library: readonly Preset[] = [
+const originalPresets: readonly Preset[] = [
   { id: 'enamel', name: 'Green enamel', color: '#4e8e74', family: 1, roughness: 0.36, size: 0.23, wear: 0.06 },
   { id: 'aged', name: 'Weathered enamel', color: '#57866e', family: 1, roughness: 0.47, size: 0.19, wear: 0.43 },
   { id: 'steel', name: 'Brushed steel', color: '#afbac3', family: 0, roughness: 0.3, size: 0.22, finish: 'brushed' },
@@ -67,6 +73,7 @@ export const library: readonly Preset[] = [
   ...catalogPresets,
 ];
 
+export const library: readonly Preset[] = [...originalPresets, ...buildFullCatalog(originalPresets)];
 const presetsById = new Map(library.map(preset => [preset.id, preset]));
 
 export function getPreset(id: string): Preset {
@@ -78,7 +85,8 @@ export function getPreset(id: string): Preset {
 export function assignPreset(id: string, projection = neutralProjection as Pick<MaterialAssignment, 'offset' | 'rotation'>,
   seed = 0): MaterialAssignment {
   const preset = getPreset(id);
-  const base = { ...projection, preset: id, seed, tint: preset.color, roughness: preset.roughness, size: preset.size, wear: preset.wear ?? 0 };
+  const base = { ...projection, preset: id, seed, tint: preset.color, roughness: preset.roughness, size: preset.size, wear: preset.wear ?? 0,
+    detailStrength: preset.profile?.strength, detailFrequency: preset.profile?.frequency };
   if (!preset.layout) return base;
   const { width, height, joint } = preset.layout;
   return { ...base, layout: { width, height, joint } };

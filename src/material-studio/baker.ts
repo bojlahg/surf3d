@@ -3,17 +3,19 @@ import type { BufferGeometry, WebGLRenderer } from 'three';
 import { createBakeResolve } from './bake-resolve.ts';
 import type { measureBakeUv } from './bake-data.ts';
 import { studioJob } from './jobs.ts';
-import { channels, createBakeMaterial } from './material-shader.ts';
+import { channels, createBakeMaterial, shaderChannels } from './material-shader.ts';
 import type { GeometryBakeOptions, GeometryMaps } from './geometry-bake.ts';
 import type { MaterialAssignment, StudioPart } from './model.ts';
+import { getPreset } from './model.ts';
 
-export const bakeChannels = [...channels, 'Ambient occlusion', 'Curvature'] as const;
+export const bakeChannels = [...shaderChannels, 'Ambient occlusion', 'Curvature'] as const;
 export type BakeChannel = typeof bakeChannels[number];
 
 export interface BakeOptions {
   readonly size: number;
   readonly padding: number;
   readonly samples: 1 | 4;
+  readonly utility?: boolean;
   readonly geometry?: Pick<GeometryBakeOptions, 'radius' | 'rays' | 'sampling'>;
 }
 
@@ -26,6 +28,20 @@ export interface BakeResult {
 
 interface BakeTarget { part: StudioPart; geometry: BufferGeometry; assignment: MaterialAssignment }
 const geometryCache = new WeakMap<readonly StudioPart[], { key: string; maps: GeometryMaps }>();
+
+export function materialBakeChannels(assignments: readonly MaterialAssignment[], utility: boolean | undefined) {
+  const presets = assignments.map(assignment => getPreset(assignment.preset));
+  const output: Array<typeof shaderChannels[number]> = [...channels];
+  if (presets.some(({ profile }) => profile && (profile.cutout || profile.opacity < 1))) output.push('Opacity');
+  if (presets.some(({ profile }) => profile && profile.transmission > 0)) output.push('Transmission');
+  if (presets.some(({ profile }) => profile?.emission)) output.push('Emission');
+  if (presets.some(({ profile }) => profile?.projector)) output.push('Decal mask');
+  if (utility) {
+    output.push('Height');
+    if (presets.some(({ layout }) => !!layout)) output.push('Element ID');
+  }
+  return output;
+}
 
 function occupiedTiles(targets: readonly BakeTarget[], zoom: number, count: number) {
   const occupied = new Uint8Array(count * count);
@@ -62,10 +78,12 @@ export async function bakeTextures(renderer: WebGLRenderer, targets: readonly Ba
   const tilePixels = tileCount > 1 ? new Uint8Array(tileSize * tileSize * 4) : undefined;
   for (const material of materials) material.uniforms.studioUvZoom.value = zoom;
   const maps = new Map<BakeChannel, Uint8Array<ArrayBuffer>>();
+  const output = materialBakeChannels(targets.map(target => target.assignment), options.utility);
   try {
-    for (const [index, channel] of channels.entries()) {
+    for (const [index, channel] of output.entries()) {
       signal.throwIfAborted();
-      for (const material of materials) material.uniforms.studioChannel.value = index;
+      const shaderChannel = shaderChannels.indexOf(channel);
+      for (const material of materials) material.uniforms.studioChannel.value = shaderChannel;
       const pixels = new Uint8Array(size * size * 4);
       for (const [i, [x, y]] of tiles.entries()) {
         signal.throwIfAborted();
@@ -77,7 +95,7 @@ export async function bakeTextures(renderer: WebGLRenderer, targets: readonly Ba
           renderer.setClearColor(0, 0);
           renderer.clear();
           renderer.render(scene, camera);
-          if (resolved && resolver) resolver.draw(renderer, resolved, index);
+          if (resolved && resolver) resolver.draw(renderer, resolved, shaderChannel);
         } finally {
           renderer.setRenderTarget(previous);
           renderer.setClearColor(color, alpha);
@@ -109,7 +127,7 @@ export async function bakeTextures(renderer: WebGLRenderer, targets: readonly Ba
     const settings = { size, padding, ...geometry };
     const key = JSON.stringify([ids, settings]);
     const saved = geometryCache.get(parts);
-    const report = (ratio: number) => progress(channels.length + ratio * 2, 'Baking ambient occlusion and curvature…');
+    const report = (ratio: number) => progress(output.length + ratio * 2, 'Baking ambient occlusion and curvature…');
     report(0);
     const result = saved?.key === key ? saved.maps : await studioJob('geometry', { parts, targets: ids, options: settings }, signal, [], report);
     signal.throwIfAborted();

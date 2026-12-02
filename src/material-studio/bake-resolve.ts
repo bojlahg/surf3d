@@ -26,14 +26,16 @@ export function createBakeResolve(source: Texture) {
         float weight = 0.0;
         for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) {
           vec4 value = texelFetch(supersampled, first + ivec2(x, y), 0);
-          vec3 rgb = bakeChannel == 0 ? decodeSrgb(value.rgb) : value.rgb;
+          // Element IDs are categorical. Select a covered subsample instead of inventing a blended ID.
+          if (bakeChannel == 9 && value.a > 0.0) { pixel = vec4(value.rgb, 1.0); return; }
+          vec3 rgb = bakeChannel == 0 || bakeChannel == 6 ? decodeSrgb(value.rgb) : value.rgb;
           if (bakeChannel == 3) rgb = rgb * 2.0 - 1.0;
           sum += rgb * value.a;
           weight += value.a;
         }
         if (weight == 0.0) { pixel = vec4(0.0); return; }
         vec3 rgb = sum / weight;
-        if (bakeChannel == 0) rgb = encodeSrgb(rgb);
+        if (bakeChannel == 0 || bakeChannel == 6) rgb = encodeSrgb(rgb);
         if (bakeChannel == 3) rgb = normalize(rgb) * 0.5 + 0.5;
         pixel = vec4(rgb, 1.0);
       }
