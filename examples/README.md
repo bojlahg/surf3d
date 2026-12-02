@@ -28,6 +28,10 @@ Choose **Open** in Surfer3D and select a `.s3d` file. Click a viewport name to m
 | [Crown Turbine](14-crown-turbine.s3d) | Eight swept vanes, a stepped hub, and a closed shroud. The ten shells have assembly clearances. Use **Overlay** and select a vane patch to inspect its pitch and shared edges. |
 | [Aster Descent Module](15-aster-descent-module.s3d) | A crew capsule, docking collar, engine bell, and three landing assemblies. Orbit below to see the bell's inner wall and the separate footpads. |
 
+## Game props
+
+[Industrial game props](game-props/README.md) contains an editable cargo crate, a wall vent with six through-slots, and a flanged valve with a continuous bore. Each project includes a packed UV atlas and can be rebuilt from its CLI recipe.
+
 ## Automotive studies
 
 | Project | What to look for |
