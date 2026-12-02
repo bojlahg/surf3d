@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { edgeCurve } from '../src/core/graph.ts';
 import { constructionObjects, identityTransform, objectRotation, objectTarget, objectTransformFunctions } from '../src/core/objects.ts';
+import { exportScene, meshComponents } from '../src/io/mesh-data.ts';
 import { createDocument } from '../src/project/document.ts';
 import { parseProject, serializeProject } from '../src/project/file.ts';
+import { buildRecipe } from '../src/project/recipe.ts';
 
 test('the Cinder GT scene contains a car group and four wheels with separate tires and rims', () => {
   const file = new URL('../examples/16-cinder-gt.s3d', import.meta.url);
@@ -62,6 +64,35 @@ test('one transform can move a tire and rim together without affecting a third o
   assert.deepEqual([...doc.graph.vertices.values()].map(vertex => vertex.position), [[0, 0, 2], [2, 0, 2], [5, 0, 0]]);
   doc.undo();
   assert.equal(doc.graph, before);
+});
+
+test('placing separate parts in contact survives history, save, and later geometry edits', () => {
+  const left = { op: 'box', id: 'Moving', size: [1, 1, 1], center: [-1.25, 0, 0], refinement: 0 };
+  const right = { ...left, id: 'Fixed', center: [0.25, 0, 0] };
+  const recipe = { version: 1, name: 'Assembly', operations: [left, right] };
+  const { project, references } = buildRecipe(recipe);
+  assert.throws(() => buildRecipe({ ...recipe, operations: [{ ...left, center: [-0.25, 0, 0] }, right] }), /intersect/);
+  const doc = createDocument();
+  doc.replace(project.graph, project.nextIds);
+  const before = doc.graph;
+  doc.dispatch({ type: 'transform-objects', ids: [references.Moving], transform: { ...identityTransform(), translation: [1, 0, 0] } });
+  const placed = doc.graph;
+  assert.equal(placed.vertices.get('v1').position[0], before.vertices.get('v1').position[0] + 1);
+  assert.strictEqual(placed.vertices.get('v9'), before.vertices.get('v9'));
+  assert.ok(doc.undo());
+  assert.strictEqual(doc.graph, before);
+  assert.ok(doc.redo());
+  assert.strictEqual(doc.graph, placed);
+
+  const loaded = parseProject(serializeProject({ ...project, graph: placed, nextIds: doc.nextIds }));
+  doc.replace(loaded.graph, loaded.nextIds);
+  doc.dispatch({ type: 'add-vertex', position: [0, 2, 0] });
+  const edited = doc.graph;
+  const { graph, meshes } = exportScene(edited);
+  assert.equal(meshComponents(graph, meshes).length, 2);
+  assert.throws(() => doc.dispatch({ type: 'add-edge', start: { kind: 'vertex', id: 'v1' },
+    end: { kind: 'vertex', id: 'v9' } }), /intersect/);
+  assert.strictEqual(doc.graph, edited);
 });
 
 test('nested groups reparent without moving geometry and transform each descendant once', () => {

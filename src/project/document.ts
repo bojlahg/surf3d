@@ -437,7 +437,9 @@ export function createDocument() {
       command.type === 'create-instance' || command.type === 'delete-instance' || (command.type === 'radial-array' && !!command.settings.linked) ||
       (command.type === 'transform-objects' && !objectTarget(graph, new Set(command.ids))?.vertices.size);
     if (!sceneOnly) validateGraph(draft);
-    const meshes = sceneOnly ? surfaceMeshes() : generateSurfaceMeshes(draft);
+    // Whole-object placements can overlap. Geometry edits still reject new crossings between parts.
+    const meshes = sceneOnly ? surfaceMeshes() : generateSurfaceMeshes(draft,
+      command.type === 'transform-objects' ? undefined : { graph, meshes: surfaceMeshes() });
     let conflicts: readonly ObjectNameConflict[] = [];
     if (!sceneOnly) {
       for (const [id, minimalPartition] of surfacePartitions(draft, meshes)) {
@@ -500,14 +502,14 @@ export function createDocument() {
     get canUndo() { return past.length > 0; },
     get canRedo() { return future.length > 0; },
     surfaceMeshes,
-    replace(source: ConstructionGraph, counters?: EntityCounters) {
+    replace(source: ConstructionGraph, counters?: EntityCounters, options?: { validateNewContacts: boolean }) {
       const next = nextEntityCounters(source, counters);
       validateGraph(source);
       validateObjectParents(source);
       validateInstances(source);
       const objectMaterials = source.objectMaterials?.size ? readObjectMaterials(source, source.objectMaterials) : undefined;
       const surfaces = new Map(source.surfaces);
-      const meshes = generateSurfaceMeshes(source);
+      const meshes = generateSurfaceMeshes(source, options?.validateNewContacts ? { graph, meshes: surfaceMeshes() } : undefined);
       for (const [id, minimalPartition] of surfacePartitions(source, meshes)) {
         surfaces.set(id, { ...surfaces.get(id)!, minimalPartition });
       }

@@ -6,6 +6,7 @@ import { buildPatchMesh } from './surface-mesh.ts';
 import type { PatchSide } from './surface-mesh.ts';
 import { centroid, planeAxes } from './surface-topology.ts';
 import { intersectingSurfaces } from './surface-intersections.ts';
+import type { SurfaceState } from './surface-intersections.ts';
 import { add, cross, dot, magnitude, normalize, scale, sub } from './vector.ts';
 
 export interface SurfaceGuideView {
@@ -433,8 +434,8 @@ export function rememberValidatedProjectMeshes(graph: ConstructionGraph, meshes:
   validatedProjectMeshes.set(graph, meshes);
 }
 
-export function generateSurfaceMeshes(graph: ConstructionGraph) {
-  const validated = validatedProjectMeshes.get(graph);
+export function generateSurfaceMeshes(graph: ConstructionGraph, previous?: SurfaceState) {
+  const validated = previous ? undefined : validatedProjectMeshes.get(graph);
   // Export can extend its mesh map with instances. Keep the cached project meshes intact.
   if (validated) return new Map(validated);
   const errors: string[] = [];
@@ -459,7 +460,7 @@ export function generateSurfaceMeshes(graph: ConstructionGraph) {
       errors.push(`Surface ${surface.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  if (!errors.length) errors.push(...intersectingSurfaces(graph, meshes, epsilon));
+  if (!errors.length) errors.push(...intersectingSurfaces(graph, meshes, epsilon, previous));
   if (!errors.length) for (const component of surfaceComponents(graph)) {
     // Shared seams must use the same origin before conversion to Float32.
     const origin = meshes.get(component[0].id)!.origin;

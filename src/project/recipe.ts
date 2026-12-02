@@ -330,7 +330,7 @@ export function buildRecipe(value: unknown): { project: ProjectFile; meshes: Rea
       ...(packing ? { packing } : {}) };
   }
   const doc = createDocument();
-  try { doc.replace({ ...graph, uv }); }
+  try { doc.replace({ ...graph, uv }, undefined, { validateNewContacts: true }); }
   catch (error) {
     const detail = message(error);
     const entities = [...new Set(detail.match(/\b[ves][1-9]\d*\b/g) ?? [])];

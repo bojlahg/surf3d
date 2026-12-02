@@ -1,5 +1,7 @@
 import { interpolate } from './curves.ts';
+import { geometryEpsilon } from './graph.ts';
 import type { ConstructionGraph, Id, Quad, Vec3 } from './model.ts';
+import { constructionObjects } from './objects.ts';
 import type { SurfaceMesh } from './surfaces.ts';
 import { cross, dot, magnitude, normalize, sub } from './vector.ts';
 
@@ -80,35 +82,70 @@ export function trianglesTouch(a: Triangle, b: Triangle, epsilon: number) {
   return crosses(a, b, () => false, epsilon);
 }
 
-export function intersectingSurfaces(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>, epsilon: number): string[] {
+export interface SurfaceState {
+  readonly graph: ConstructionGraph;
+  readonly meshes: ReadonlyMap<Id, SurfaceMesh>;
+}
+
+function intersectionEntry(graph: ConstructionGraph, id: Id, mesh: SurfaceMesh) {
+  const vertexIds = new Set<Id>();
+  for (const edgeId of mesh.boundarySamples.keys()) {
+    const edge = graph.edges.get(edgeId)!;
+    vertexIds.add(edge.startVertexId);
+    vertexIds.add(edge.endVertexId);
+  }
+  return { id, mesh, vertexIds, triangles: surfaceTriangles(mesh.vertices, mesh.quads), box: bounds(mesh.vertices) };
+}
+
+type IntersectionEntry = ReturnType<typeof intersectionEntry>;
+
+function pairCrosses(graph: ConstructionGraph, a: IntersectionEntry, b: IntersectionEntry, epsilon: number) {
+  if (!overlaps(a.box, b.box, epsilon)) return false;
+  const sharedPoints = [...a.vertexIds].filter(id => b.vertexIds.has(id)).map(id => graph.vertices.get(id)!.position);
+  const sharedSegments: Segment[] = [];
+  for (const [id, samples] of a.mesh.boundarySamples) {
+    if (b.mesh.boundarySamples.has(id)) samples.slice(1).forEach((point, k) => sharedSegments.push([samples[k], point]));
+  }
+  const permitted = (point: Vec3) => sharedPoints.some(vertex => magnitude(sub(point, vertex)) <= epsilon)
+    || sharedSegments.some(segment => segmentDistance(point, segment) <= epsilon);
+  return a.triangles.some(first => b.triangles.some(second => crosses(first, second, permitted, epsilon)));
+}
+
+export function intersectingSurfaces(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>, epsilon: number,
+  previous?: SurfaceState): string[] {
   if (meshes.size < 2) return [];
-  const entries = [...meshes].map(([id, mesh], order) => {
-    const vertexIds = new Set<Id>();
-    for (const edgeId of mesh.boundarySamples.keys()) {
-      const edge = graph.edges.get(edgeId)!;
-      vertexIds.add(edge.startVertexId);
-      vertexIds.add(edge.endVertexId);
-    }
-    const triangles = surfaceTriangles(mesh.vertices, mesh.quads);
-    return { id, mesh, vertexIds, triangles, box: bounds(mesh.vertices), order };
-  }).sort((a, b) => a.box.min[0] - b.box.min[0]);
+  const { owners } = constructionObjects(graph);
+  const priorOwners = previous && constructionObjects(previous.graph).owners;
+  const priorEpsilon = previous ? geometryEpsilon(previous.graph) : epsilon;
+  const priorEntries = new Map<Id, IntersectionEntry>();
+  function priorEntry(id: Id) {
+    if (!previous) return;
+    const cached = priorEntries.get(id);
+    if (cached) return cached;
+    const mesh = previous.meshes.get(id);
+    if (!mesh) return;
+    const entry = intersectionEntry(previous.graph, id, mesh);
+    priorEntries.set(id, entry);
+    return entry;
+  }
+
+  const entries = [...meshes].map(([id, mesh], order) => ({ ...intersectionEntry(graph, id, mesh), order }))
+    .sort((a, b) => a.box.min[0] - b.box.min[0]);
   const conflicts: { first: typeof entries[number]; second: typeof entries[number] }[] = [];
   // Sweep by the left face of the bounding box before testing overlap in all axes.
   for (const [i, entry] of entries.entries()) for (let j = i + 1; j < entries.length; j++) {
     const next = entries[j];
     if (next.box.min[0] > entry.box.max[0] + epsilon) break;
     const [a, b] = entry.order < next.order ? [entry, next] : [next, entry];
-    if (!overlaps(a.box, b.box, epsilon)) continue;
-    const sharedPoints = [...a.vertexIds].filter(id => b.vertexIds.has(id)).map(id => graph.vertices.get(id)!.position);
-    const sharedSegments: Segment[] = [];
-    for (const [id, samples] of a.mesh.boundarySamples) {
-      if (b.mesh.boundarySamples.has(id)) samples.slice(1).forEach((point, k) => sharedSegments.push([samples[k], point]));
+    const sameObject = owners.get(a.id) === owners.get(b.id);
+    if (!sameObject && !previous) continue;
+    if (!pairCrosses(graph, a, b, epsilon)) continue;
+    // Geometry edits can keep contact between separate parts that were already placed together.
+    if (!sameObject && previous && priorOwners && priorOwners.get(a.id) !== priorOwners.get(b.id)) {
+      const priorA = priorEntry(a.id), priorB = priorEntry(b.id);
+      if (priorA && priorB && pairCrosses(previous.graph, priorA, priorB, priorEpsilon)) continue;
     }
-    const permitted = (point: Vec3) => sharedPoints.some(vertex => magnitude(sub(point, vertex)) <= epsilon)
-      || sharedSegments.some(segment => segmentDistance(point, segment) <= epsilon);
-    if (a.triangles.some(first => b.triangles.some(second => crosses(first, second, permitted, epsilon)))) {
-      conflicts.push({ first: a, second: b });
-    }
+    conflicts.push({ first: a, second: b });
   }
   return conflicts.sort((a, b) => a.first.order - b.first.order || a.second.order - b.second.order).map(({ first, second }) =>
     `Surfaces ${first.id} and ${second.id} intersect outside their shared boundary. Adjust the contour, bulge, or direction guides.`);
