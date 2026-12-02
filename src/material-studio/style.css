@@ -61,7 +61,7 @@ ul { list-style: none; padding: 0; margin: 0; }
 
 #viewport { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: radial-gradient(ellipse at 49% 39%, #374451 1%, #232d37 47%, #12191f 100%); }
 #viewport > canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
-.viewport-tools { display: flex; align-items: center; gap: 0.45rem; position: absolute; inset: 0.75rem 0.75rem auto; pointer-events: none; }
+.viewport-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; position: absolute; inset: 0.75rem 0.75rem auto; pointer-events: none; }
 .viewport-tools > * { pointer-events: auto; }
 .segments { display: flex; }
 .segments button:first-child { border-radius: 5px 0 0 5px; }
@@ -87,10 +87,12 @@ button.primary { color: #102421; background: var(--accent); border-color: #a2ead
 button.primary:hover:not(:disabled) { color: #0a1d1b; background: #a4f0e2; }
 progress { width: 100%; margin-top: 0.65rem; }
 #bake-results { border-top: 1px solid var(--border); margin-block-start: 0.8rem; padding-block-start: 0.75rem; }
+#atlas-window { min-width: 0; max-height: 340px; overflow: auto; scrollbar-width: thin; border: 1px solid var(--border); border-radius: 4px; }
 #baked-atlas {
-  width: 100%; height: auto; aspect-ratio: 1; border: 1px solid var(--border); border-radius: 4px;
+  display: block; width: 100%; height: auto; aspect-ratio: 1;
   background: repeating-conic-gradient(#23313b 0 25%, #1b252e 0 50%) 0 0 / 18px 18px;
 }
+#atlas-window[data-zoom='actual'] #baked-atlas { width: auto; image-rendering: pixelated; }
 
 footer { min-height: 31px; display: flex; gap: 0.7rem; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 0.35rem 0.85rem; background: #141a20; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.87rem; }
 footer .error { color: #ffb296; }

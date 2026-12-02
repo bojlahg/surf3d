@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bakeGeometryMaps } from '../src/material-studio/geometry-bake.ts';
+import { bakeGeometryMaps, createAoGrid } from '../src/material-studio/geometry-bake.ts';
 
 function part(id, positions, indices, uv, position = [0, 0, 0], scale = 1) {
   return { id, name: id, position, scale, geometry: { positions: Float32Array.from(positions.flat()),
@@ -11,6 +11,17 @@ const size = 64;
 const settings = { size, padding: 0, radius: 0.65, rays: 32 };
 const at = (map, u, v) => Array.from(map.slice((Math.floor(v * size) * size + Math.floor(u * size)) * 4,
   (Math.floor(v * size) * size + Math.floor(u * size)) * 4 + 4));
+
+test('coarse AO interpolates within a triangle and clears the samples on a new triangle', () => {
+  const grid = createAoGrid(16, 4);
+  const linear = (x, y) => (x + 2 * y) / 64;
+  let samples = 0;
+  grid.begin(0, 15, (x, y) => { samples++; return linear(x, y); });
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) assert.equal(grid.at(x, y), linear(x, y));
+  assert.equal(samples, 25);
+  grid.begin(3, 7, () => 0.875);
+  assert.equal(grid.at(4, 2), 0.875);
+});
 
 test('ambient occlusion uses real world-space occluders even when only one part is baked', () => {
   const plane = [[-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]];

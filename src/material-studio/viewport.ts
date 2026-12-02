@@ -1,5 +1,5 @@
 import { ACESFilmicToneMapping, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, DataTexture,
-  DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, Mesh, MeshStandardMaterial,
+  DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial,
   Object3D, PerspectiveCamera, PMREMGenerator, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
 import type { MeshBasicMaterial } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -23,10 +23,13 @@ function createGeometry(source: PartGeometry) {
   return geometry;
 }
 
-function bakedMaterial(result: BakeResult) {
+function bakedMaterial(result: BakeResult, anisotropy: number) {
   const map = (channel: BakeChannel) => {
     const texture = new DataTexture(result.maps.get(channel)!, result.size, result.size);
-    texture.minFilter = texture.magFilter = LinearFilter;
+    texture.magFilter = LinearFilter;
+    texture.minFilter = LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = anisotropy;
     if (channel === 'Base color') texture.colorSpace = SRGBColorSpace;
     texture.needsUpdate = true;
     return texture;
@@ -39,7 +42,6 @@ function bakedMaterial(result: BakeResult) {
 export function createStudioViewport(container: HTMLElement, onSelect: (id: string | undefined) => void,
   onProjection: (id: string, projection: Projection) => void) {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setClearColor(0, 0);
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
@@ -79,6 +81,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
   const ids = new Map<Object3D, string>();
   let selection: string | undefined, grid: GridHelper | undefined;
   let mode: PreviewMode = 'studio';
+  let previewScale = 1;
   let baked: { result: BakeResult; material: MeshStandardMaterial } | undefined;
   let pending = 0;
 
@@ -90,6 +93,8 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
   function resize() {
     const { clientWidth: width, clientHeight: height } = container;
     if (!width || !height) return;
+    const density = Math.min(Math.min(devicePixelRatio, 2) * previewScale, renderer.capabilities.maxTextureSize / Math.max(width, height));
+    if (renderer.getPixelRatio() !== density) renderer.setPixelRatio(density);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -149,7 +154,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
       for (const texture of [map, normalMap, metalnessMap, roughnessMap, aoMap]) texture?.dispose();
       baked.material.dispose();
     }
-    baked = result && { result, material: bakedMaterial(result) };
+    baked = result && { result, material: bakedMaterial(result, Math.min(8, renderer.capabilities.getMaxAnisotropy())) };
     updateDisplay();
   }
 
@@ -195,6 +200,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
   return {
     frame, select,
     setMode(value: PreviewMode) { mode = value; updateDisplay(); },
+    setPreviewScale(value: number) { previewScale = value; resize(); },
     setGizmoMode(value: 'translate' | 'rotate') { gizmo.setMode(value); draw(); },
     setGizmoSpace(value: 'local' | 'world') { gizmo.setSpace(value); draw(); },
     setBusy(busy: boolean) { gizmo.enabled = !busy; },

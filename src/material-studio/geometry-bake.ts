@@ -12,6 +12,7 @@ export interface GeometryBakeOptions {
   readonly padding: number;
   readonly radius: number;
   readonly rays: number;
+  readonly sampling?: 'interpolated' | 'full';
 }
 
 export interface GeometryMaps {
@@ -102,6 +103,38 @@ function mixPoint(a: Vec3, b: Vec3, c: Vec3, x: number, y: number, z: number): V
   return [a[0] * x + b[0] * y + c[0] * z, a[1] * x + b[1] * y + c[1] * z, a[2] * x + b[2] * y + c[2] * z];
 }
 
+export function createAoGrid(size: number, stride: number) {
+  let lower = new Float32Array(Math.ceil(size / stride) + 1), upper = new Float32Array(lower.length);
+  let activeRow = -2, first = 0, last = lower.length;
+  let sample: (x: number, y: number) => number;
+  const value = (row: Float32Array, i: number, y: number) => row[i] >= 0 ? row[i] : (row[i] = sample(i * stride, y));
+  return {
+    // The caller supplies a per-triangle sampler, so interpolation cannot pull values across UV seams.
+    begin(left: number, right: number, sampler: (x: number, y: number) => number) {
+      first = Math.floor(left / stride);
+      last = Math.floor(right / stride) + 2;
+      activeRow = -2;
+      sample = sampler;
+    },
+    at(x: number, y: number) {
+      const row = Math.floor(y / stride), column = Math.floor(x / stride);
+      if (row !== activeRow) {
+        if (row === activeRow + 1) [lower, upper] = [upper, lower];
+        else lower.fill(-1, first, last);
+        upper.fill(-1, first, last);
+        activeRow = row;
+      }
+      const u = x / stride - column, v = y / stride - row;
+      const a = value(lower, column, row * stride);
+      const bottom = u ? a + u * (value(lower, column + 1, row * stride) - a) : a;
+      if (!v) return bottom;
+      const b = value(upper, column, (row + 1) * stride);
+      const top = u ? b + u * (value(upper, column + 1, (row + 1) * stride) - b) : b;
+      return bottom + v * (top - bottom);
+    },
+  };
+}
+
 export function bakeGeometryMaps(parts: readonly StudioPart[], targets: readonly string[], options: GeometryBakeOptions,
   progress: (ratio: number) => void = () => {}): GeometryMaps {
   const { size, padding, radius, rays } = options;
@@ -117,13 +150,13 @@ export function bakeGeometryMaps(parts: readonly StudioPart[], targets: readonly
   const total = scene.reduce((sum, part) => sum + (part.target ? part.faces.length : 0), 0);
   if (!total) throw new Error('The bake target has no non-degenerate geometry.');
   let completed = 0;
-  const stride = Math.ceil(size / 512);
+  const stride = options.sampling === 'full' ? 1 : Math.ceil(size / 512);
+  const grid = stride > 1 ? createAoGrid(size, stride) : undefined;
 
   for (const { part, points, normals, faces, target } of scene) {
     if (!target) continue;
     const uv = part.geometry.uv!;
     const field = curvatureField(points, faces);
-    const cache = new Float32Array(Math.ceil(size / stride));
     for (const face of faces) {
       const { corners: [ia, ib, ic], triangle, bends } = face;
       const ax = uv[ia * 2] * size - 0.5, ay = uv[ia * 2 + 1] * size - 0.5;
@@ -135,22 +168,23 @@ export function bakeGeometryMaps(parts: readonly StudioPart[], targets: readonly
       const { a, b, c, normal, doubleArea } = triangle;
       const heights = [doubleArea / magnitude(triangle.ab), doubleArea / magnitude(sub(c, b)), doubleArea / magnitude(triangle.ac)];
       const values = [field.values[ia], field.values[ib], field.values[ic]];
-      let previousRow = -1;
+      const vAt = (x: number, y: number) => ((x - ax) * (cy - ay) - (y - ay) * (cx - ax)) / determinant;
+      const wAt = (x: number, y: number) => ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / determinant;
+      const visibilityAt = (u: number, v: number, w: number) => {
+        const shading = normalize(mixPoint(normals[ia], normals[ib], normals[ic], u, v, w));
+        return sampleAo(mixPoint(a, b, c, u, v, w), dot(shading, normal) > 0.15 ? shading : normal, triangle);
+      };
+      grid?.begin(x0, x1, (x, y) => {
+        const v = vAt(x, y), w = wAt(x, y);
+        const uClamped = Math.max(0, 1 - v - w), vClamped = Math.max(0, v), wClamped = Math.max(0, w);
+        const sum = uClamped + vClamped + wClamped;
+        return visibilityAt(uClamped / sum, vClamped / sum, wClamped / sum);
+      });
       for (let y = y0; y <= y1; y++) {
-        const row = Math.floor(y / stride);
-        if (row !== previousRow) { cache.fill(-1, Math.floor(x0 / stride), Math.floor(x1 / stride) + 1); previousRow = row; }
         for (let x = x0; x <= x1; x++) {
-          const v = ((x - ax) * (cy - ay) - (y - ay) * (cx - ax)) / determinant;
-          const w = ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / determinant;
+          const v = vAt(x, y), w = wAt(x, y);
           const u = 1 - v - w;
           if (Math.min(u, v, w) < -1e-9) continue;
-          const column = Math.floor(x / stride);
-          // At high atlas resolutions, sample one local AO value per triangle and tile.
-          if (cache[column] < 0) {
-            const shading = normalize(mixPoint(normals[ia], normals[ib], normals[ic], u, v, w));
-            const point = mixPoint(a, b, c, u, v, w);
-            cache[column] = sampleAo(point, dot(shading, normal) > 0.15 ? shading : normal, triangle);
-          }
           const weights = [w, u, v];
           let convex = 0, concave = 0;
           for (let side = 0; side < 3; side++) if (bends[side]) {
@@ -161,7 +195,8 @@ export function bakeGeometryMaps(parts: readonly StudioPart[], targets: readonly
           }
           const k = cap(u * values[0] + v * values[1] + w * values[2] + convex + concave, -1, 1);
           const offset = 4 * (y * size + x);
-          const visibility = Math.round(cache[column] * 255), curvatureByte = Math.round((0.5 + 0.5 * k) * 255);
+          const visibility = Math.round((grid ? grid.at(x, y) : visibilityAt(u, v, w)) * 255);
+          const curvatureByte = Math.round((0.5 + 0.5 * k) * 255);
           ao[offset] = ao[offset + 1] = ao[offset + 2] = visibility;
           curvature[offset] = curvature[offset + 1] = curvature[offset + 2] = curvatureByte;
           ao[offset + 3] = curvature[offset + 3] = 255;

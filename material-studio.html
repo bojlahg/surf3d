@@ -37,9 +37,14 @@
             <button id="rotate-gizmo" type="button" aria-pressed="true">Rotate</button>
           </div>
           <select id="preview-mode" aria-label="Preview mode">
-            <option value="studio">Studio</option>
+            <option value="studio">Studio · live</option>
             <option value="base">Base color</option>
             <option value="baked" disabled>Baked maps</option>
+          </select>
+          <select id="preview-scale" aria-label="Preview resolution" title="Viewport render resolution">
+            <option value="1">100%</option>
+            <option value="1.5">150%</option>
+            <option value="2">200%</option>
           </select>
           <button id="frame-model" type="button">Frame</button>
         </div>
@@ -70,20 +75,25 @@
           <h2 id="bake-title">Bake textures</h2>
           <div class="bake-fields">
             <label>Target <select id="bake-scope"><option value="object">Selected object</option><option value="scene">Scene atlas</option></select></label>
-            <label>Resolution <select id="bake-resolution"><option>256</option><option>512</option><option selected>1024</option><option>2048</option></select></label>
+            <label>Resolution <select id="bake-resolution"><option>256</option><option>512</option><option selected>1024</option><option>2048</option><option>4096</option></select></label>
+            <label>Material sampling <select id="bake-samples"><option value="1">1 sample</option><option value="4" selected>4 samples</option></select></label>
             <label>Padding (px) <input id="bake-padding" type="number" min="0" max="32" value="4" required /></label>
             <label class="geometry-toggle"><input id="bake-geometry" type="checkbox" checked /> Ambient occlusion and curvature</label>
             <div id="ao-settings">
               <label>AO radius (m) <input id="ao-radius" type="number" min="0" step="any" placeholder="Auto" title="Auto uses 15% of the scene diagonal" /></label>
               <label>AO rays <select id="ao-rays"><option>8</option><option selected>16</option><option>32</option></select></label>
+              <label>AO sampling <select id="ao-sampling"><option value="interpolated">Interpolated</option><option value="full">Full resolution</option></select></label>
             </div>
             <button class="primary" id="bake" type="button">Bake current UVs</button>
             <button id="cancel-bake" type="button" hidden>Cancel bake</button>
           </div>
           <progress id="bake-progress" max="6" value="0" hidden></progress>
           <div id="bake-results" hidden>
+            <p id="baked-density"></p>
+            <p id="baked-stretch" hidden></p>
             <label>Map <select id="baked-channel"></select></label>
-            <canvas id="baked-atlas" width="256" height="256" aria-label="Baked texture preview"></canvas>
+            <label>Zoom <select id="atlas-zoom"><option value="fit">Fit</option><option value="actual">100%</option></select></label>
+            <div id="atlas-window" data-zoom="fit"><canvas id="baked-atlas" width="256" height="256" aria-label="Baked texture preview"></canvas></div>
             <button id="download-map" type="button">Download PNG</button>
           </div>
         </section>

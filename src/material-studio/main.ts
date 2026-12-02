@@ -21,10 +21,13 @@ function start() {
   const tint = get<HTMLInputElement>('tint'), roughness = get<HTMLInputElement>('roughness'), wear = get<HTMLInputElement>('wear');
   const seed = get<HTMLInputElement>('seed'), size = get<HTMLInputElement>('material-scale');
   const scope = get<HTMLSelectElement>('bake-scope'), resolution = get<HTMLSelectElement>('bake-resolution');
+  const samples = get<HTMLSelectElement>('bake-samples'), aoSampling = get<HTMLSelectElement>('ao-sampling');
   const padding = get<HTMLInputElement>('bake-padding'), bake = get<HTMLButtonElement>('bake');
   const geometryBake = get<HTMLInputElement>('bake-geometry'), aoRadius = get<HTMLInputElement>('ao-radius'), aoRays = get<HTMLSelectElement>('ao-rays');
   const preview = get<HTMLSelectElement>('preview-mode'), cancelBake = get<HTMLButtonElement>('cancel-bake');
+  const previewScale = get<HTMLSelectElement>('preview-scale');
   const resultPane = get('bake-results'), channel = get<HTMLSelectElement>('baked-channel'), atlas = get<HTMLCanvasElement>('baked-atlas');
+  const atlasZoom = get<HTMLSelectElement>('atlas-zoom'), atlasWindow = get('atlas-window');
   const progress = get<HTMLProgressElement>('bake-progress');
   const move = get<HTMLButtonElement>('move-gizmo'), rotate = get<HTMLButtonElement>('rotate-gizmo');
   let model: StudioModel | undefined, selected: string | undefined;
@@ -62,9 +65,9 @@ function start() {
     for (const button of presetButtons.values()) button.disabled = busy || !selected;
     move.disabled = rotate.disabled = !selected || busy;
     view.setBusy(busy);
-    scope.disabled = resolution.disabled = padding.disabled = busy;
+    scope.disabled = resolution.disabled = samples.disabled = padding.disabled = busy;
     geometryBake.disabled = busy;
-    aoRadius.disabled = aoRays.disabled = busy || !geometryBake.checked;
+    aoRadius.disabled = aoRays.disabled = aoSampling.disabled = busy || !geometryBake.checked;
     get('ao-settings').hidden = !geometryBake.checked;
     const eligible = model && !model.uvIssue && (scope.value === 'scene' || !!selected);
     bake.disabled = !eligible || busy;
@@ -109,6 +112,15 @@ function start() {
     result = next;
     resultPane.hidden = !next;
     channel.replaceChildren(...bakeChannels.filter(label => next?.maps.has(label)).map(label => new Option(label)));
+    if (next) {
+      const { uvArea, surfaceArea, stretchedFraction } = next.uv;
+      const percent = Math.min(100, uvArea * 100);
+      const density = surfaceArea ? ` · ~${Math.round(next.size * Math.sqrt(uvArea / surfaceArea))} px/m` : '';
+      get('baked-density').textContent = `${percent.toFixed(percent < 1 ? 2 : 1)}% of atlas${density}`;
+      const stretch = get('baked-stretch');
+      stretch.hidden = stretchedFraction < 0.005;
+      stretch.textContent = `${Math.round(stretchedFraction * 100)}% of the surface has over 4× directional UV stretch.`;
+    }
     preview.options[2].disabled = !next;
     if (!next && preview.value === 'baked') {
       preview.value = 'studio';
@@ -197,12 +209,14 @@ function start() {
     progress.value = 0;
     const count = geometryBake.checked ? bakeChannels.length : channels.length;
     progress.max = count;
-    const geometry = geometryBake.checked ? { radius: aoRadius.valueAsNumber || 0, rays: Number(aoRays.value) } : undefined;
+    const geometry = geometryBake.checked ? { radius: aoRadius.valueAsNumber || 0, rays: Number(aoRays.value),
+      sampling: aoSampling.value === 'full' ? 'full' as const : 'interpolated' as const } : undefined;
     refreshControls();
     message('Checking the current UV layout…');
     try {
       const baked = await view.bake(parts.map(part => part.id), model.parts,
-        { size: Number(resolution.value), padding: padding.valueAsNumber, geometry }, controller.signal, (done, stage) => {
+        { size: Number(resolution.value), padding: padding.valueAsNumber, samples: samples.value === '4' ? 4 : 1, geometry },
+        controller.signal, (done, stage) => {
         progress.value = done;
         message(stage ?? `Baked ${done} of ${count} maps…`);
       });
@@ -259,6 +273,7 @@ function start() {
   });
   filter.addEventListener('input', refreshOutline);
   preview.addEventListener('change', () => view.setMode(preview.value as PreviewMode));
+  previewScale.addEventListener('change', () => view.setPreviewScale(Number(previewScale.value)));
   get('frame-model').addEventListener('click', view.frame);
   function gizmoMode(mode: 'translate' | 'rotate') {
     view.setGizmoMode(mode);
@@ -282,6 +297,7 @@ function start() {
   bake.addEventListener('click', runBake);
   cancelBake.addEventListener('click', () => baking?.abort());
   channel.addEventListener('change', showAtlas);
+  atlasZoom.addEventListener('change', () => { atlasWindow.dataset.zoom = atlasZoom.value; });
   get('download-map').addEventListener('click', () => {
     if (!result) return;
     const name = bakeName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim();

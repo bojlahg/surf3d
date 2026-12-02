@@ -4,7 +4,7 @@ import { documentUvAtlas } from '../src/core/uv.ts';
 import { createDocument } from '../src/project/document.ts';
 import { serializeProject } from '../src/project/file.ts';
 import { buildRecipe } from '../src/project/recipe.ts';
-import { dilateBakePixels, validateBakeUv } from '../src/material-studio/bake-data.ts';
+import { dilateBakePixels, measureBakeUv, validateBakeUv } from '../src/material-studio/bake-data.ts';
 import { createMaterialUniforms, createPreviewMaterial, updateMaterialUniforms } from '../src/material-studio/material-shader.ts';
 import { assignPreset } from '../src/material-studio/model.ts';
 import { loadSurferModel } from '../src/material-studio/surfer-model.ts';
@@ -60,6 +60,15 @@ test('UV bake validation permits shared borders and mirrored charts and rejects 
   assert.throws(() => validateBakeUv([part([0, 0, 1, 0, 1, 0])]), /degenerate UV/);
   assert.throws(() => validateBakeUv([part([0, 0, 1.01, 0, 1, 1])]), /outside the 0–1 atlas/);
   assert.throws(() => validateBakeUv([part(undefined)]), /no UV0/);
+});
+
+test('bake metrics report atlas use, object scale, and directional UV stretch', () => {
+  const part = (uv, scale = 1) => ({ name: 'Triangle', scale, geometry: {
+    positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0), indices: Uint32Array.of(0, 1, 2), uv: Float32Array.from(uv),
+  } });
+  assert.deepEqual(measureBakeUv([part([0, 0, 0.5, 0, 0, 0.5])]), { uvArea: 0.125, surfaceArea: 0.5, stretchedFraction: 0 });
+  const stretched = measureBakeUv([part([0, 0, 0, 0.5, 0.0625, 0], 2)]);
+  assert.deepEqual(stretched, { uvArea: 0.015625, surfaceArea: 2, stretchedFraction: 1 });
 });
 
 test('padding fills only nearby empty texels and preserves the original channel values', () => {

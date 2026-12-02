@@ -1,4 +1,4 @@
-import { Color, DoubleSide, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, Quaternion, ShaderMaterial, Vector3 } from 'three';
+import { Color, DoubleSide, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, Quaternion, ShaderMaterial, Vector2, Vector3 } from 'three';
 import type { Material } from 'three';
 import type { MaterialAssignment } from './model.ts';
 import { library } from './model.ts';
@@ -136,8 +136,8 @@ StudioSample studioSample(vec3 point, vec3 objectNormal) {
   s.rough = clamp(s.rough, 0.04, 1.0);
   return s;
 }
-float studioSlope(vec3 point, vec3 objectNormal, vec3 direction, float height) {
-  float stepSize = max(studioSize * 0.0015, 0.000001);
+float studioSlope(vec3 point, vec3 objectNormal, vec3 direction, float height, float footprint) {
+  float stepSize = max(footprint, max(studioSize * 0.0015, 0.000001));
   return (studioSample(point + direction * stepSize, objectNormal).height - height) / stepSize;
 }
 `;
@@ -213,8 +213,10 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = appearance.metal;')
       .replace('#include <normal_fragment_maps>', /* glsl */`
         vec3 objectDx = dFdx(studioPoint), objectDy = dFdy(studioPoint);
-        float hX = studioSlope(studioPoint, sampleNormal, normalize(objectDx), appearance.height) * length(objectDx);
-        float hY = studioSlope(studioPoint, sampleNormal, normalize(objectDy), appearance.height) * length(objectDy);
+        float dx = length(objectDx), dy = length(objectDy);
+        // Integrate height over at least one viewport pixel to reduce undersampled specular detail.
+        float hX = studioSlope(studioPoint, sampleNormal, normalize(objectDx), appearance.height, dx) * dx;
+        float hY = studioSlope(studioPoint, sampleNormal, normalize(objectDy), appearance.height, dy) * dy;
         vec3 worldDx = dFdx(-vViewPosition), worldDy = dFdy(-vViewPosition);
         vec3 r1 = cross(worldDy, normal), r2 = cross(normal, worldDx);
         float det = dot(worldDx, r1);
@@ -245,14 +247,16 @@ export function createBakeMaterial(assignment: MaterialAssignment) {
   return new ShaderMaterial({
     side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
     defines: { STUDIO_FAMILY: uniforms.studioFamily.value },
-    uniforms: { ...uniforms, studioChannel: { value: 0 } },
+    uniforms: { ...uniforms, studioChannel: { value: 0 }, studioUvZoom: { value: 1 }, studioUvOffset: { value: new Vector2() } },
     vertexShader: /* glsl */`
       varying vec3 studioPoint;
       varying vec3 studioNormal;
+      uniform float studioUvZoom;
+      uniform vec2 studioUvOffset;
       void main() {
         studioPoint = position;
         studioNormal = normal;
-        gl_Position = vec4(2.0 * uv - 1.0, 0.0, 1.0);
+        gl_Position = vec4(2.0 * (uv * studioUvZoom + studioUvOffset) - 1.0, 0.0, 1.0);
       }
     `,
     fragmentShader: /* glsl */`
@@ -273,7 +277,7 @@ export function createBakeMaterial(assignment: MaterialAssignment) {
           vec3 du = dFdx(studioPoint), dv = dFdy(studioPoint);
           vec3 t = normalize(du - n * dot(n, du));
           vec3 b = cross(n, t) * (dot(cross(n, t), dv) < 0.0 ? -1.0 : 1.0);
-          vec3 detail = normalize(vec3(-studioSlope(studioPoint, n, t, s.height), -studioSlope(studioPoint, n, b, s.height), 1.0));
+          vec3 detail = normalize(vec3(-studioSlope(studioPoint, n, t, s.height, 0.0), -studioSlope(studioPoint, n, b, s.height, 0.0), 1.0));
           value = detail * 0.5 + 0.5;
         }
         gl_FragColor = vec4(value, 1.0);
