@@ -41,6 +41,8 @@ For brushed metals, orient the material's local Y axis along the intended stroke
 
 Volume presets sample the same field on modeled cut faces. Pores, inclusions, and glaze chips affect surface shading and baked channels. Geometry cuts are authored on the source model.
 
+Volumetric crack networks and fine material texture are sampled in 3D. Surface motifs such as fabric weaves and panel graphics share one projection based on the broadest plane of the part. Use the projection gizmo to reorient them. The projected spacing compresses on faces that approach edge-on to that plane.
+
 The library includes 382 named material recipes and the 14 brick bonds from the procedural material catalog, alongside the studio presets. Search by catalog code, such as **GLS03**, **PAT10**, or **B09**. The **Detail strength** and **Detail frequency** inputs control the secondary pattern or coating while the projection gizmo controls its material-space frame. Change **Seed** to regenerate the repeatable variation.
 
 **Element layout → Plane** fixes one material-space frame for the entire object. **Auto** uses the two broadest object-local dimensions. Choose **XY**, **XZ**, or **ZY** to set the plane explicitly, then use the projection gizmo to orient or move it. Facets and UV islands share the same pattern coordinates. In layered masonry, **Depth (m)** sets the thickness of each layer. A depth of zero extends a layered layout through the object without an additional layer joint. Construction relief is represented by normals. Use modeled geometry for visible brick, board, and roof silhouettes.
@@ -70,3 +72,5 @@ The baker adds **Opacity**, **Transmission**, and **Emission** when a selected r
 Material settings and mosaic references live in the current window session. The studio reads source files without writing them back and retains one bake result at a time. AO and curvature are available as geometry maps. Editable mesh-mask graphs, automatic unwrapping, and baked GLB export are outside this workflow.
 
 The initial verification covered object assignments, move and rotate gizmos, UV-free preview, PNG downloads, cancelling a bake, and selected-object and scene bakes on the demo crate and its GLB export. Automated tests cover UV retention on import, linked atlas conflicts, and pixel padding.
+
+Run `npm run dev` and open `/tests/browser/material-continuity.html` for the WebGL catalog check. It renders each preset on a beveled box and compares baked channels at identical positions with slightly different normals on either side of each former projection switch.

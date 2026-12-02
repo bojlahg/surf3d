@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Material continuity check</title>
+</head>
+<body>
+  <h1>Material continuity check</h1>
+  <p id="status" role="status">Starting WebGL…</p>
+  <pre id="failures"></pre>
+  <script type="module">
+    import { auditMaterials } from './material-continuity.ts';
+
+    const status = document.querySelector('#status');
+    const failures = document.querySelector('#failures');
+    try {
+      const report = await auditMaterials(count => { status.textContent = `Checked ${count} materials…`; });
+      const failed = report.materials.filter(item => !item.covered || item.max > 5);
+      status.textContent = `${report.materials.length} materials checked, ${failed.length} failures.`;
+      if (failed.length) failures.textContent = JSON.stringify(failed, null, 2);
+    } catch (error) {
+      status.textContent = 'WebGL check failed.';
+      failures.textContent = String(error);
+    }
+  </script>
+</body>
+</html>

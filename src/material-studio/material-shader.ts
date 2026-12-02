@@ -31,6 +31,7 @@ uniform float studioSeed;
 uniform float studioSize;
 uniform int studioVariant;
 uniform bool studioBrushed;
+uniform int studioAutomaticPlane;
 varying vec3 studioPoint;
 varying vec3 studioNormal;
 
@@ -82,10 +83,9 @@ float studioSurfaceNoise(vec2 q) {
   float b = mix(studioHash(vec3(i + vec2(0, 1), 5.3)), studioHash(vec3(i + vec2(1, 1), 5.3)), f.x);
   return mix(a, b, f.y);
 }
-vec3 studioFaceFrame(vec3 p, vec3 n) {
-  vec3 axis = abs(n);
-  if (axis.y >= max(axis.x, axis.z)) return p.xzy;
-  if (axis.x > axis.z) return p.zyx;
+vec3 studioPlanarFrame(vec3 p, int plane) {
+  if (plane == ${layoutPlane.xz}) return p.xzy;
+  if (plane == ${layoutPlane.zy}) return p.zyx;
   return p;
 }
 float studioBoxEdge(vec2 local, vec2 halfSize, float radius) {
@@ -178,11 +178,11 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
     #elif STUDIO_FAMILY == 12
     studioFood(p, s);
     #elif STUDIO_FAMILY == 15
-    studioFinishedSurface(p, normalize(mat3(studioInverse) * objectNormal), s);
+    studioFinishedSurface(p, s);
     #elif STUDIO_FAMILY == 16
     studioGround(p, normalize(mat3(studioInverse) * objectNormal), s);
     #elif STUDIO_FAMILY == 17
-    studioTextile(p, normalize(mat3(studioInverse) * objectNormal), footprint, s);
+    studioTextile(p, footprint, s);
     #elif STUDIO_FAMILY == 18
     studioCatalogFoundation(p, s);
     #elif STUDIO_FAMILY == 1
@@ -198,8 +198,7 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
     s.rough = mix(studioRoughness + 0.13 * (grit - 0.5), mix(0.33,0.89,corrosion), chip);
     s.height = studioSize * (0.0018 * grit + (1.0 - chip) * 0.005 + chip * corrosion * 0.004 * grit);
     if (studioVariant == 1) {
-      vec2 q = studioFaceFrame(p, normalize(mat3(studioInverse) * objectNormal)).xy;
-      float track = studioSurfaceNoise(q * vec2(62.0, 3.3));
+      float track = studioNoise(p * vec3(62.0, 3.3, 62.0));
       float scratch = smoothstep(0.84, 0.94, track) * smoothstep(0.39, 0.69, cloud) * studioWear;
       float paint = 1.0 - max(chip, scratch);
       float rust = smoothstep(0.35, 0.65, 0.49 * cloud + 0.51 * studioNoise(p * 14.2) - 0.36 * scratch);
@@ -233,7 +232,8 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
       vec2 q = vec2(0);
       vec3 detailPoint = source;
     #else
-      vec2 q = studioFaceFrame(source, n).xy;
+      // Surface motifs use the part's projection plane instead of switching planes at a bevel.
+      vec2 q = studioPlanarFrame(source, studioAutomaticPlane).xy;
       vec3 detailPoint = p;
     #endif
     StudioDetailContext detail = StudioDetailContext(detailPoint, q, s.element, n, studioDetail.x, studioDetail.y,
@@ -484,7 +484,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v17' : 'studio-base-v17';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v18' : 'studio-base-v18';
   return material;
 }
 

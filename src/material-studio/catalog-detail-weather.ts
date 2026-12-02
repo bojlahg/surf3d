@@ -21,9 +21,7 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
       pigment *= vec3(1.26, 0.75, 0.73);
       height = 0.008;
     } else {
-      StudioDetailContext field = d;
-      field.f *= 3.5;
-      mask = studioVoronoiCrack(field, 0.029) * smoothstep(0.37, 0.63, d.cloud + 0.11);
+      mask = studioVoronoiCrack(d, 3.5, 0.029) * smoothstep(0.37, 0.63, d.cloud + 0.11);
       height = -0.012;
       if (s.transmission > 0.1) {
         vec2 radial = q - vec2(0.13, 0.14) + 0.033 * studioWarp(p * 9.0).xy;
@@ -91,11 +89,7 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
     }
     pigment = s.color * (0.52 + 0.24 * d.cloud);
     if (studioEffect == ${e('interference')}) {
-      #if STUDIO_FAMILY == 13
-        float bands = dot(p, vec3(9.0, -7.0, 5.0));
-      #else
-        float bands = q.x * 9.0 - q.y * 7.0;
-      #endif
+      float bands = dot(p, vec3(9.0, -7.0, 5.0));
       float phase = 1.6 * d.cloud + 0.31 * sin(bands);
       pigment = mix(s.color, studioRainbow(phase), 0.45);
     }
@@ -180,9 +174,8 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
       height = 0.007 * waves;
     }
   } else if (studioEffect == ${e('mycelium')} || studioEffect == ${e('luminous')}) {
-    StudioDetailContext field = d;
-    field.f *= studioEffect == ${e('luminous')} ? 5.6 : 9.4;
-    float network = studioVoronoiCrack(field, 0.037);
+    float frequency = studioEffect == ${e('luminous')} ? 5.6 : 9.4;
+    float network = studioVoronoiCrack(d, frequency, 0.037);
     mask = network * smoothstep(0.36, 0.73, d.cloud + 0.10 * d.grain);
     pigment = studioEffect == ${e('luminous')} ? studioTint * 1.66 : vec3(0.73, 0.68, 0.57);
     if (studioEffect == ${e('luminous')}) s.emission += studioTint * 3.4 * mask * d.amount;

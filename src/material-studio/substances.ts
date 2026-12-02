@@ -22,19 +22,6 @@ StudioCell studioCells(vec3 p) {
   }
   return StudioCell(sqrt(first), sqrt(second) - sqrt(first), closest);
 }
-float studioCellEdge2(vec2 p) {
-  vec2 base = floor(p), local = fract(p);
-  float first = 10.0, second = 10.0;
-  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
-    vec2 offset = vec2(float(x), float(y));
-    vec2 delta = offset + 0.08 + 0.84 * studioHash3(vec3(base + offset, 53.2)).xy - local;
-    float distance = dot(delta, delta);
-    if (distance < first) { second = first; first = distance; }
-    else second = min(second, distance);
-  }
-  return sqrt(second) - sqrt(first);
-}
-
 void studioWood(vec3 p, vec3 woodTint, int profile, inout StudioSample s) {
   bool pine = profile == 1;
   bool varnish = profile == 2;
@@ -291,6 +278,11 @@ float studioVoronoiBorder(StudioVoronoiCell cell, vec3 pitch) {
 float studioVoronoiDistanceGap(StudioVoronoiCell cell) {
   // The distance gap stays continuous when a different neighbor becomes second closest.
   return length(cell.local - cell.separation) - length(cell.local);
+}
+
+float studioCrackDistance(vec3 point, vec3 seed) {
+  vec3 p = point + 0.46 * studioWarp(point * 1.23 + seed);
+  return studioVoronoiDistanceGap(studioVoronoiCell(p, seed));
 }
 
 void studioGlaze(vec3 point, float footprint, inout StudioSample s) {

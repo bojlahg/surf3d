@@ -48,9 +48,9 @@ vec2 studioTilePoint(StudioDetailContext d) {
   return length(d.local) > 2.0 ? fract(d.q * d.f) * 2.0 - 1.0 : d.local;
 }
 
-float studioVoronoiCrack(StudioDetailContext d, float width) {
-  vec2 q = d.q * d.f + studioWarp(d.p * 12.0).xy * 0.14;
-  return studioInside(studioCellEdge2(q) - width, width * 0.55 + d.aa);
+float studioVoronoiCrack(StudioDetailContext d, float frequency, float width) {
+  float border = studioCrackDistance(d.p * (d.f * frequency), vec3(11.4, 21.2, 53.2));
+  return studioInside(border - width, width * 0.55 + d.aa);
 }
 
 vec3 studioRainbow(float phase) {

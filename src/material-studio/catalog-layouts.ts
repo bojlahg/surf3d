@@ -1,4 +1,4 @@
-import { layoutPlane, layoutShape, layoutSurface } from './catalog.ts';
+import { layoutShape, layoutSurface } from './catalog.ts';
 
 // Layout coordinates use meters at the default projection scale.
 export const catalogLayouts = /* glsl */`
@@ -11,9 +11,7 @@ uniform float studioLayoutDepth;
 uniform float studioLayoutRelief;
 
 vec3 studioLayoutFrame(vec3 p) {
-  if (studioLayoutPlane == ${layoutPlane.xz}) return p.xzy;
-  if (studioLayoutPlane == ${layoutPlane.zy}) return p.zyx;
-  return p;
+  return studioPlanarFrame(p, studioLayoutPlane);
 }
 
 struct StudioElement {

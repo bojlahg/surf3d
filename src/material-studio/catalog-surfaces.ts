@@ -1,11 +1,10 @@
 import { finishVariant, groundVariant, textileVariant } from './catalog.ts';
 
 export const catalogSurfaces = /* glsl */`
-void studioFinishedSurface(vec3 p, vec3 n, inout StudioSample s) {
-  vec3 frame = studioFaceFrame(p, n);
-  vec2 q = frame.xy;
-  float fine = studioSurfaceNoise(q * 125.0);
-  float fleck = studioSurfaceNoise(q * 61.0 + 17.0);
+void studioFinishedSurface(vec3 p, inout StudioSample s) {
+  vec2 q = studioPlanarFrame(p, studioAutomaticPlane).xy;
+  float fine = studioNoise(p * 125.0);
+  float fleck = studioNoise(p * 61.0 + 17.0);
   float cloud = studioFbm(p * 3.7);
   if (studioVariant == ${finishVariant.powder}) {
     float orangePeel = smoothstep(0.16, 0.88, fleck);
@@ -73,13 +72,12 @@ void studioFinishedSurface(vec3 p, vec3 n, inout StudioSample s) {
 
 void studioGround(vec3 p, vec3 n, inout StudioSample s) {
   float cloud = studioFbm(p * 2.9);
-  vec2 q = studioFaceFrame(p, n).xy;
   float grit = studioNoise(p * 108.0);
   if (studioVariant == ${groundVariant.asphalt} || studioVariant == ${groundVariant.wetAsphalt}) {
     StudioCell stone = studioCells(p * 39.0);
     float pick = studioHash(stone.id + 7.1);
     float aggregate = (1.0 - smoothstep(0.35, 0.52, stone.distance)) * smoothstep(0.37, 0.61, pick);
-    float split = studioCellEdge2(q * (1.9 + studioWear) + 0.11 * studioWarp(p * 18.0).xy);
+    float split = studioCrackDistance(p * (1.9 + studioWear), vec3(9.0, 15.7, 4.1));
     float crack = (1.0 - smoothstep(0.006, 0.018 + 0.026 * studioWear, split)) * smoothstep(0.39, 0.59, cloud) * studioWear;
     s.color = mix(studioTint * (0.75 + 0.42 * grit), vec3(0.14, 0.134, 0.12) * (0.52 + 0.82 * pick), aggregate);
     s.color *= 1.0 - 0.72 * crack;
@@ -92,7 +90,7 @@ void studioGround(vec3 p, vec3 n, inout StudioSample s) {
       s.height *= 1.0 - 0.85 * pools;
     }
   } else if (studioVariant == ${groundVariant.plaster}) {
-    float marks = studioNoise(vec3(q * vec2(4.5, 22.0) + 0.47 * sin(q.yx * 6.0), 4.0));
+    float marks = studioNoise(p * vec3(4.5, 22.0, 8.0) + 0.75 * studioWarp(p * 4.0));
     float pits = smoothstep(0.81, 0.98, grit);
     float dirty = smoothstep(0.52, 0.76, cloud) * studioWear;
     s.color *= (0.81 + 0.23 * cloud + 0.14 * marks) * (1.0 - 0.42 * dirty - 0.18 * pits);
@@ -117,12 +115,13 @@ void studioGround(vec3 p, vec3 n, inout StudioSample s) {
     s.rough = mix(s.rough, 0.70, snow);
     s.height = studioSize * (0.007 * grit + 0.020 * moss + 0.033 * snow);
   } else if (studioVariant == ${groundVariant.sand}) {
+    vec2 q = studioPlanarFrame(p, studioAutomaticPlane).xy;
     float ridges = pow(0.5 + 0.5 * sin(q.x * 39.0 + 2.7 * cloud + 2.3 * sin(q.y * 6.0)), 2.4);
     s.color *= 0.77 + 0.21 * ridges + 0.20 * grit;
     s.rough += 0.09 * (grit - 0.5);
     s.height = studioSize * (0.012 * ridges + 0.0015 * grit);
   } else {
-    float edge = studioCellEdge2(q * 4.4 + 0.17 * studioWarp(p * 13.0).xy);
+    float edge = studioCrackDistance(p * 4.4, vec3(8.4, 21.7, 36.2));
     float plate = smoothstep(0.022, 0.085, edge);
     s.color *= (0.53 + 0.46 * plate) * (0.82 + 0.21 * grit + 0.17 * cloud);
     s.rough += 0.09 * (grit - 0.5);
@@ -130,23 +129,23 @@ void studioGround(vec3 p, vec3 n, inout StudioSample s) {
   }
 }
 
-void studioTextile(vec3 p, vec3 n, float footprint, inout StudioSample s) {
-  vec2 q = studioFaceFrame(p, n).xy;
+void studioTextile(vec3 p, float footprint, inout StudioSample s) {
   if (studioVariant == ${textileVariant.leather}) {
-    float crease = studioCellEdge2(q * 38.0 + 0.25 * studioWarp(p * 44.0).xy);
+    float crease = studioCrackDistance(p * 38.0, vec3(6.9, 16.7, 42.5));
     float pebble = smoothstep(0.018, 0.22, crease);
-    float folds = studioSurfaceNoise(q * vec2(21.0, 5.8));
+    float folds = studioNoise(p * vec3(21.0, 5.8, 21.0));
     float polish = smoothstep(0.44, 0.75, folds + 0.15 * studioWear) * studioWear;
     s.color *= (0.60 + 0.35 * pebble + 0.16 * folds) * (1.0 + 0.34 * polish);
     s.rough += 0.17 * (1.0 - pebble) - 0.31 * polish;
     s.height = studioSize * 0.004 * pebble * (1.0 - 0.61 * polish);
   } else if (studioVariant == ${textileVariant.paper}) {
-    float pulp = studioSurfaceNoise(q * 71.0);
-    float fibers = studioSurfaceNoise(q * vec2(155.0, 29.0));
+    float pulp = studioNoise(p * 71.0);
+    float fibers = studioNoise(p * vec3(155.0, 29.0, 155.0));
     s.color *= 0.91 + 0.16 * pulp + 0.07 * fibers;
     s.rough += 0.067 * (pulp - 0.5);
     s.height = studioSize * 0.0011 * pulp;
   } else {
+    vec2 q = studioPlanarFrame(p, studioAutomaticPlane).xy;
     bool plain = studioVariant == ${textileVariant.plain};
     bool denim = studioVariant == ${textileVariant.denim};
     float frequency = denim ? 29.0 : 19.0;
