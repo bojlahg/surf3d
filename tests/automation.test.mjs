@@ -9,7 +9,7 @@ import { inspectSolids } from '../src/core/check-mesh.ts';
 import { inspectUv, unwrapUv } from '../src/core/uv.ts';
 import { generateSurfaceMeshes } from '../src/core/surfaces.ts';
 import { packUvBounds } from '../src/core/uv-packing.ts';
-import { deformUv, editUvCharts, mergeUvEdits, moveUv, packEditedUv, rotateUv, scaleUv, selectedUvCharts, uvFfdLattice, uvPivot, uvSelectionBounds } from '../src/core/uv-edit.ts';
+import { applyUvEdits, deformUv, editUvCharts, mergeUvEdits, moveUv, packEditedUv, rotateUv, scaleUv, selectedUvCharts, uvFfdLattice, uvPivot, uvSelectionBounds } from '../src/core/uv-edit.ts';
 import { exportObj } from '../src/io/polygon-export.ts';
 import { createDocument } from '../src/project/document.ts';
 import { buildRecipe, RecipeError } from '../src/project/recipe.ts';
@@ -56,7 +56,7 @@ test('UV edits apply to whole joined islands and preserve hand-edited shapes thr
   assert.deepEqual(unwrapUv(doc.graph, meshes).uv, deformed.uv);
 
   const packing = { resolution: 1024, padding: 6, rotate: true };
-  doc.dispatch({ type: 'set-uv', settings: { ...doc.graph.uv, packing, edits: packEditedUv(deformed, packing) } });
+  doc.dispatch({ type: 'set-uv', settings: { ...doc.graph.uv, packing, edits: packEditedUv(deformed, meshes, packing) } });
   const packed = unwrapUv(doc.graph, meshes);
   assert.equal(packed.charts.length, old.charts.length);
   const points = deformed.uv.get('s1'), packedPoints = packed.uv.get('s1');
@@ -142,6 +142,37 @@ test('compact UV packing preserves a texel gap and improves scale with optional 
     for (const b of boxes.slice(i + 1)) assert.ok(Math.max(b.x - a.right, a.x - b.right, b.y - a.top, a.y - b.top) >= gap);
   }
   assert.equal(packUvBounds(sizes, { ...settings, resolution: 64, padding: 31 }), undefined);
+});
+
+test('polygon packing nests an island in a hole while keeping uniform scale and texel clearance', () => {
+  const ring = [[0, 0], [10, 0], [10, 10], [0, 10], [2.25, 3.5], [7.75, 3.5], [7.75, 6.5], [2.25, 6.5]];
+  const insert = [[0, 0], [2, 0], [2, 4], [0, 4]];
+  const mesh = (points, quads) => ({ quads, vertices: points.map(([x, y]) => [x, y, 0]) });
+  const meshes = new Map([
+    ['s1', mesh(ring, [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]])],
+    ['s2', mesh(insert, [[0, 1, 2, 3]])],
+  ]);
+  const source = { uv: new Map([['s1', ring], ['s2', insert]]), islands: 2, charts: [['s1'], ['s2']], coverage: 0, fallbackPatches: [] };
+  const settings = { resolution: 256, padding: 6, rotate: true, method: 'polygons' };
+  const edits = packEditedUv(source, meshes, settings);
+  assert.deepEqual(packEditedUv(source, meshes, settings), edits);
+  const atlas = applyUvEdits(source, edits);
+  const host = atlas.uv.get('s1');
+  const guest = uvSelectionBounds(atlas, [['s2']]);
+  const padding = settings.padding / settings.resolution;
+  const epsilon = 1e-12;
+  for (const axis of [0, 1]) {
+    assert.ok(guest.low[axis] >= host[4][axis] + padding - epsilon);
+    assert.ok(guest.high[axis] <= host[6][axis] - padding + epsilon);
+    assert.ok(host[0][axis] >= padding - epsilon && host[2][axis] <= 1 - padding + epsilon);
+  }
+  const density = (host[1][0] - host[0][0]) / 10;
+  const bounding = packUvBounds([[10, 10], [2, 4]], { ...settings, method: 'bounds' });
+  assert.ok(density > bounding.scale * 1.15);
+  assert.ok(Math.abs((guest.high[0] - guest.low[0]) / 4 - density) <= epsilon);
+  assert.ok(Math.abs((guest.high[1] - guest.low[1]) / 2 - density) <= epsilon);
+  assert.ok(atlas.coverage <= 1);
+  assert.equal(inspectUv(meshes, atlas).overlapPairs, 0);
 });
 
 test('repacking keeps chart membership and stretch, persists settings, and rejects impossible layouts', () => {
@@ -274,6 +305,10 @@ test('CLI builds atomically, returns machine-readable failures, and exports stit
     assert.equal(packed.code, 0);
     assert.ok(packed.result.uv.coverage > 0 && packed.result.uv.coverage < 1);
     assert.deepEqual(call('inspect', join(root, 'packed.s3d')).result.uv.packing, { resolution: 512, padding: 6, rotate: false });
+    const polygon = join(root, 'polygon.s3d');
+    assert.equal(call('uv', mapped, '--out', polygon, '--packing-method', 'polygons').code, 0);
+    assert.equal(call('inspect', polygon).result.uv.packing.method, 'polygons');
+    assert.equal(call('check', polygon, '--require-solid', 'Rotor', '--uv').code, 0);
     const rejected = call('uv', mapped, '--out', join(root, 'bad-pack.s3d'), '--resolution', '64', '--padding', '31');
     assert.equal(rejected.result.code, 'UV_PACKING_FAILED');
     assert.equal(existsSync(join(root, 'bad-pack.s3d')), false);

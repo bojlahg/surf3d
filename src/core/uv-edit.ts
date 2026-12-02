@@ -1,7 +1,8 @@
 import type { Id, UvIslandEdit, UvPackingSettings, Vec2 } from './model.ts';
+import type { SurfaceMesh } from './surfaces.ts';
 import type { UvAtlas } from './uv.ts';
 import { uvBounds } from './uv-overlap.ts';
-import { packUvBounds } from './uv-packing.ts';
+import { packUvIslands } from './uv-packing.ts';
 
 export interface UvBounds { low: Vec2; high: Vec2 }
 
@@ -80,14 +81,14 @@ export function applyUvEdits(atlas: UvAtlas, edits: readonly UvIslandEdit[]): Uv
     for (const [id, points] of saved) uv.set(id, points);
   }
   if (!applied) return { ...atlas, staleEdits: edits.length };
-  return { ...atlas, uv, coverage: atlasCoverage({ ...atlas, uv }), staleEdits: edits.length - applied,
+  const updated = { ...atlas, uv };
+  return { ...updated, coverage: uvBoundsCoverage(atlas.charts.map(chart => uvSelectionBounds(updated, [chart]))), staleEdits: edits.length - applied,
     ...(applied === atlas.charts.length ? { packingError: undefined } : {}) };
 }
 
-function atlasCoverage(atlas: UvAtlas) {
+export function uvBoundsCoverage(boxes: readonly UvBounds[]) {
   const clamp = (value: number) => Math.max(0, Math.min(1, value));
-  const edges = atlas.charts.flatMap(chart => {
-    const { low, high } = uvSelectionBounds(atlas, [chart]);
+  const edges = boxes.flatMap(({ low, high }) => {
     const interval = { low: clamp(low[1]), high: clamp(high[1]) };
     return [{ u: clamp(low[0]), interval, start: true }, { u: clamp(high[0]), interval, start: false }];
   }).sort((a, b) => a.u - b.u);
@@ -108,14 +109,13 @@ function atlasCoverage(atlas: UvAtlas) {
   return area;
 }
 
-export function packEditedUv(atlas: UvAtlas, settings: UvPackingSettings): UvIslandEdit[] | undefined {
-  const boxes = atlas.charts.map(chart => uvSelectionBounds(atlas, [chart]));
-  const sizes = boxes.map(({ low, high }): Vec2 => [high[0] - low[0], high[1] - low[1]]);
-  const packed = packUvBounds(sizes, settings);
+export function packEditedUv(atlas: UvAtlas, meshes: ReadonlyMap<Id, SurfaceMesh>, settings: UvPackingSettings): UvIslandEdit[] | undefined {
+  const boxes = atlas.charts.map(patches => ({ patches, ...uvSelectionBounds(atlas, [patches]) }));
+  const packed = packUvIslands(boxes, atlas.uv, meshes, settings);
   if (!packed) return;
   return atlas.charts.map((chart, i) => {
-    const { low } = boxes[i], { x, y, rotated } = packed.placements[i];
-    const height = sizes[i][1];
+    const { low, high } = boxes[i], { x, y, rotated } = packed.placements[i];
+    const height = high[1] - low[1];
     return editUvCharts(atlas, [chart], ([u, v]) => rotated
       ? [x + (height - v + low[1]) * packed.scale, y + (u - low[0]) * packed.scale]
       : [x + (u - low[0]) * packed.scale, y + (v - low[1]) * packed.scale])[0];

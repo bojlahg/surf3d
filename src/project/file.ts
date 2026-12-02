@@ -230,7 +230,8 @@ export function parseProject(source: string): ProjectFile {
     for (const id of seams) if (!edges.has(id)) throw new Error(`UV seam ${id} references a missing edge.`);
     const packingInput = settings.packing === undefined ? undefined : record(settings.packing, 'UV packing');
     const packing = packingInput && { resolution: finite(packingInput.resolution, 'Atlas resolution'), padding: finite(packingInput.padding, 'Atlas padding'),
-      rotate: choice(packingInput.rotate, [true, false], 'Atlas rotation') };
+      rotate: choice(packingInput.rotate, [true, false], 'Atlas rotation'),
+      ...(packingInput.method === undefined ? {} : { method: choice(packingInput.method, ['bounds', 'polygons'], 'UV packing method') }) };
     if (packing) validateUvPacking(packing);
     const sharpAngle = settings.sharpAngle === undefined ? undefined : finite(settings.sharpAngle, 'Sharp seam angle');
     if (sharpAngle !== undefined) validateSharpAngle(sharpAngle);

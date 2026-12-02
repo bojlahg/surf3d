@@ -18,7 +18,8 @@ const usage = `Surfer3D CLI
   inspect model.s3d [--json]
   check model.s3d [--require-solid ID] [--uv] [--json]
   uv model.s3d --out mapped.s3d [--layout relaxed|patches|joined] [--projection planar|cylindrical|spherical] [--sharp-angle DEG]
-      [--axis x|y|z] [--seam EDGE_ID] [--clear-seams] [--resolution PX] [--padding PX] [--rotate|--no-rotate] [--json]
+      [--axis x|y|z] [--seam EDGE_ID] [--clear-seams] [--resolution PX] [--padding PX]
+      [--packing-method bounds|polygons] [--rotate|--no-rotate] [--json]
   export model.s3d --out model.glb [--require-solid ID] [--patches] [--json]
 
 --require-solid and --seam may be repeated. Use all to require every surface object to be solid.
@@ -29,7 +30,7 @@ const allowed = {
   inspect: {},
   check: { 'require-solid': 'repeat', uv: 'flag' },
   uv: { out: 'value', layout: 'value', projection: 'value', axis: 'value', seam: 'repeat', 'clear-seams': 'flag',
-    'sharp-angle': 'value', resolution: 'value', padding: 'value', rotate: 'flag', 'no-rotate': 'flag' },
+    'sharp-angle': 'value', resolution: 'value', padding: 'value', 'packing-method': 'value', rotate: 'flag', 'no-rotate': 'flag' },
   export: { out: 'value', 'require-solid': 'repeat', patches: 'flag' },
 };
 
@@ -150,9 +151,12 @@ async function execute(command, input, flags) {
     const previous = graph.uv ?? defaultUv;
     if (flags.has('rotate') && flags.has('no-rotate')) throw new Error('Choose either --rotate or --no-rotate.');
     const pack = previous.packing ?? defaultUvPacking;
-    const packing = previous.packing || ['resolution', 'padding', 'rotate', 'no-rotate'].some(flag => flags.has(flag)) ? {
+    const repack = ['resolution', 'padding', 'packing-method', 'rotate', 'no-rotate'].some(flag => flags.has(flag));
+    const method = flags.has('packing-method') ? choice(flags.get('packing-method'), ['bounds', 'polygons'], '--packing-method') : pack.method;
+    const packing = previous.packing || repack ? {
       resolution: Number(flags.get('resolution') ?? pack.resolution), padding: Number(flags.get('padding') ?? pack.padding),
       rotate: flags.has('no-rotate') ? false : flags.has('rotate') || pack.rotate,
+      ...(method === undefined ? {} : { method }),
     } : undefined;
     if (packing) validateUvPacking(packing);
     const seams = new Set([...(flags.has('clear-seams') ? [] : previous.seams), ...(flags.get('seam') ?? [])]);
@@ -169,8 +173,7 @@ async function execute(command, input, flags) {
     };
     const meshes = generateSurfaceMeshes(graph);
     if (previous.edits?.length && sameUvGeneration(previous, { ...uv, packing: previous.packing })) {
-      const repack = packing && ['resolution', 'padding', 'rotate', 'no-rotate'].some(flag => flags.has(flag));
-      uv.edits = repack ? packEditedUv(unwrapUv(graph, meshes), packing) : previous.edits;
+      uv.edits = repack ? packEditedUv(unwrapUv(graph, meshes), meshes, packing) : previous.edits;
       if (!uv.edits) return { ok: false, code: 'UV_PACKING_FAILED', message: 'The edited UV islands cannot fit with these packing settings.' };
     }
     const report = inspectUv(meshes, unwrapUv(graph, meshes, uv));

@@ -3,10 +3,10 @@ import { constructionObjects } from './objects.ts';
 import { generateSurfaceMeshes, surfaceAdjacency } from './surfaces.ts';
 import type { SurfaceMesh } from './surfaces.ts';
 import { cross, dot, magnitude, sub } from './vector.ts';
-import { packUvBounds } from './uv-packing.ts';
+import { packUvIslands } from './uv-packing.ts';
 import { defaultSharpAngle, relaxedUvCharts } from './uv-charts.ts';
 import { orientUv, uvBounds, visitUvOverlaps } from './uv-overlap.ts';
-import { applyUvEdits } from './uv-edit.ts';
+import { applyUvEdits, uvBoundsCoverage } from './uv-edit.ts';
 
 export const defaultUv: UvSettings = { layout: 'relaxed', sharpAngle: defaultSharpAngle, projection: 'planar', axis: 'y', seams: new Set() };
 const axisIndex = { x: 0, y: 1, z: 2 } as const;
@@ -149,7 +149,7 @@ function generateUvAtlas(graph: ConstructionGraph, meshes: ReadonlyMap<Id, Surfa
   const heightRank = (chart: Chart) => Math.round(height(chart) / extent * 1e9);
   charts.sort((a, b) => heightRank(b) - heightRank(a) || Number(a.patches[0].slice(1)) - Number(b.patches[0].slice(1)));
   const sizes: Vec2[] = charts.map(chart => [width(chart), height(chart)]);
-  const packed = settings.packing && packUvBounds(sizes, settings.packing);
+  const packed = settings.packing && packUvIslands(charts, projected, meshes, settings.packing);
   const packingError = settings.packing && !packed
     ? `${charts.length} islands cannot fit with ${settings.packing.padding} px padding at ${settings.packing.resolution} px. Increase the resolution or reduce the padding.` : undefined;
   const { scale: step, placements, side } = packed ? { ...packed, side: 1 } : shelfLayout(sizes, extent);
@@ -161,7 +161,12 @@ function generateUvAtlas(graph: ConstructionGraph, meshes: ReadonlyMap<Id, Surfa
     }));
   }
   const density = step / side;
-  const coverage = sizes.reduce((sum, [w, h]) => sum + w * density * h * density, 0);
+  const coverage = settings.packing?.method === 'polygons' && packed
+    ? uvBoundsCoverage(sizes.map(([width, height], i) => {
+      const { x, y, rotated } = placements[i];
+      return { low: [x, y], high: [x + (rotated ? height : width) * density, y + (rotated ? width : height) * density] };
+    }))
+    : sizes.reduce((sum, [w, h]) => sum + w * density * h * density, 0);
   return { uv, islands: charts.length, charts: charts.map(chart => chart.patches), coverage, packingError, fallbackPatches };
 }
 
@@ -189,7 +194,8 @@ export function sameUvGeneration(a: UvSettings, b: UvSettings) {
   return (a.layout ?? 'patches') === (b.layout ?? 'patches') && a.projection === b.projection && a.axis === b.axis &&
     (a.layout !== 'relaxed' || (a.sharpAngle ?? defaultSharpAngle) === (b.sharpAngle ?? defaultSharpAngle)) &&
     a.seams.size === b.seams.size && [...a.seams].every(id => b.seams.has(id)) &&
-    a.packing?.resolution === b.packing?.resolution && a.packing?.padding === b.packing?.padding && a.packing?.rotate === b.packing?.rotate;
+    a.packing?.resolution === b.packing?.resolution && a.packing?.padding === b.packing?.padding && a.packing?.rotate === b.packing?.rotate &&
+    (a.packing?.method ?? 'bounds') === (b.packing?.method ?? 'bounds');
 }
 
 export function unwrapUv(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh> = generateSurfaceMeshes(graph), settings = graph.uv ?? defaultUv) {

@@ -1,22 +1,31 @@
-import type { Vec2, UvPackingSettings } from './model.ts';
+import type { Id, Vec2, UvPackingSettings } from './model.ts';
+import type { SurfaceMesh } from './surfaces.ts';
+import { packUvPolygons } from './uv-polygon-packing.ts';
+import type { UvTriangle } from './uv-polygon-packing.ts';
 
 export const defaultUvPacking: UvPackingSettings = { resolution: 1024, padding: 4, rotate: true };
 
-export function validateUvPacking({ resolution, padding, rotate }: UvPackingSettings) {
+export function validateUvPacking({ resolution, padding, rotate, method }: UvPackingSettings) {
   if (!Number.isInteger(resolution) || resolution < 64 || resolution > 8192) throw new Error('Atlas resolution must be a whole number from 64 to 8192.');
   if (!Number.isInteger(padding) || padding < 0 || padding * 2 >= resolution) throw new Error('Padding must be a whole number below half the atlas resolution.');
   if (typeof rotate !== 'boolean') throw new Error('Island rotation must be enabled or disabled.');
+  if (method !== undefined && method !== 'bounds' && method !== 'polygons') throw new Error('Unknown UV packing method.');
 }
 
 interface Rectangle { x: number; y: number; width: number; height: number }
 
-interface Placement {
+export interface UvPlacement {
   readonly x: number;
   readonly y: number;
   readonly rotated: boolean;
 }
 
-export function packUvBounds(sizes: readonly Vec2[], settings: UvPackingSettings) {
+export interface UvPacking {
+  readonly placements: readonly UvPlacement[];
+  readonly scale: number;
+}
+
+export function packUvBounds(sizes: readonly Vec2[], settings: UvPackingSettings): UvPacking | undefined {
   validateUvPacking(settings);
   const { resolution, padding, rotate } = settings;
   const extent = sizes.reduce((max, [width, height]) => Math.max(max, width, height), 1e-12);
@@ -25,9 +34,9 @@ export function packUvBounds(sizes: readonly Vec2[], settings: UvPackingSettings
   normalized.sort((a, b) => rank(Math.max(b.width, b.height)) - rank(Math.max(a.width, a.height)) ||
     rank(b.width * b.height) - rank(a.width * a.height) || a.index - b.index);
 
-  function place(scale: number, allowTurn: boolean): Placement[] | undefined {
+  function place(scale: number, allowTurn: boolean): UvPlacement[] | undefined {
     const free = [{ x: padding, y: padding, width: resolution - padding, height: resolution - padding }];
-    const placed: Placement[] = [];
+    const placed: UvPlacement[] = [];
     for (const { index, width, height } of normalized) {
       const w = Math.max(1, Math.ceil(width * scale)) + padding, h = Math.max(1, Math.ceil(height * scale)) + padding;
       let best = -1, bestShort = Infinity, bestLong = Infinity, turned = false;
@@ -79,4 +88,27 @@ export function packUvBounds(sizes: readonly Vec2[], settings: UvPackingSettings
   }
   if (low === 0) return;
   return { placements: best, scale: low / (extent * resolution) };
+}
+
+export function packUvIslands(
+  charts: readonly { patches: readonly Id[]; low: Vec2; high: Vec2 }[],
+  coordinates: ReadonlyMap<Id, readonly Vec2[]>,
+  meshes: ReadonlyMap<Id, SurfaceMesh>,
+  settings: UvPackingSettings,
+): UvPacking | undefined {
+  const sizes = charts.map(({ low, high }): Vec2 => [high[0] - low[0], high[1] - low[1]]);
+  const baseline = packUvBounds(sizes, settings);
+  if (settings.method !== 'polygons' || !charts.length) return baseline;
+  const extent = sizes.reduce((max, [w, h]) => Math.max(max, w, h), 1e-12);
+  const shapes = charts.map(({ patches, low }, i) => {
+    const triangles: UvTriangle[] = [];
+    for (const id of patches) {
+      const points = coordinates.get(id)!.map(([u, v]): Vec2 => [(u - low[0]) / extent, (v - low[1]) / extent]);
+      for (const [a, b, c, d] of meshes.get(id)!.quads) {
+        triangles.push([points[a], points[b], points[c]], [points[a], points[c], points[d]]);
+      }
+    }
+    return { width: sizes[i][0] / extent, height: sizes[i][1] / extent, triangles };
+  });
+  return packUvPolygons(shapes, extent, settings, baseline);
 }

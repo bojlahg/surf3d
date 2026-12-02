@@ -38,6 +38,7 @@ export interface UvPackingSettings {
   readonly resolution: number;
   readonly padding: number;
   readonly rotate: boolean;
+  readonly method?: 'bounds' | 'polygons';
 }
 export type UvIslandEdit = ReadonlyMap<Id, readonly Vec2[]>;
 export interface UvSettings {

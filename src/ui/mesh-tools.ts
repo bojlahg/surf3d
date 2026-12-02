@@ -1,5 +1,5 @@
 import { inspectSolids } from '../core/check-mesh.ts';
-import type { ConstructionGraph, EntityRef, Id, UvSettings } from '../core/model.ts';
+import type { ConstructionGraph, EntityRef, Id, UvPackingSettings, UvSettings } from '../core/model.ts';
 import { constructionObjects } from '../core/objects.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { defaultUv, documentUvAtlas, inspectUv, sameUvGeneration, unwrapUv } from '../core/uv.ts';
@@ -26,6 +26,7 @@ export function createMeshTools(
   const toggle = get<HTMLButtonElement>('toggle-uv-editor'), generate = get<HTMLButtonElement>('generate-uv');
   const pack = get<HTMLButtonElement>('pack-uv'), packForm = get<HTMLFormElement>('uv-pack-form'), packError = get('uv-pack-error');
   const resolution = get<HTMLInputElement>('uv-pack-resolution'), padding = get<HTMLInputElement>('uv-pack-padding'), rotate = get<HTMLInputElement>('uv-pack-rotate');
+  const method = get<HTMLSelectElement>('uv-pack-method');
   const checker = get<HTMLButtonElement>('uv-checker'), display = get<HTMLSelectElement>('display-mode');
   const viewport = createUvViewport(selectIsland, updates => {
     if (!graph.uv) return false;
@@ -124,11 +125,13 @@ export function createMeshTools(
   packForm.addEventListener('submit', event => {
     event.preventDefault();
     if (!graph.uv || !graph.surfaces.size) return;
-    const packing = { resolution: resolution.valueAsNumber, padding: padding.valueAsNumber, rotate: rotate.checked };
+    const packing: UvPackingSettings = { resolution: resolution.valueAsNumber, padding: padding.valueAsNumber, rotate: rotate.checked,
+      method: method.value as UvPackingSettings['method'] };
     const settings = { ...graph.uv, packing };
     clearPreview();
     if (settings.edits?.length) {
-      const packed = packEditedUv(documentUvAtlas(graph, meshes()), packing);
+      const source = meshes();
+      const packed = packEditedUv(documentUvAtlas(graph, source), source, packing);
       if (!packed) {
         packError.textContent = 'The edited islands cannot fit. Increase the atlas size or reduce the padding.';
         packError.hidden = false;
@@ -196,6 +199,7 @@ export function createMeshTools(
         resolution.value = String(packing.resolution);
         padding.value = String(packing.padding);
         rotate.checked = packing.rotate;
+        method.value = settings.packing ? packing.method ?? 'bounds' : 'polygons';
         updatePaddingLimit();
       }
       if (uvChanged || selected?.id !== entity?.id) seam.checked = entity?.kind === 'edge' && !!next.uv?.seams.has(entity.id);

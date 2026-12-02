@@ -317,9 +317,10 @@ export function buildRecipe(value: unknown): { project: ProjectFile; meshes: Rea
     const input = fields(recipe.uv);
     only(input, 'layout projection axis seams packing sharpAngle');
     const options = input.packing === undefined ? undefined : fields(input.packing);
-    if (options) only(options, 'resolution padding rotate');
+    if (options) only(options, 'resolution padding rotate method');
     const packing = options && { resolution: number(options.resolution ?? defaultUvPacking.resolution, 'resolution'),
-      padding: number(options.padding ?? defaultUvPacking.padding, 'padding'), rotate: bool(options.rotate ?? defaultUvPacking.rotate, 'rotate') };
+      padding: number(options.padding ?? defaultUvPacking.padding, 'padding'), rotate: bool(options.rotate ?? defaultUvPacking.rotate, 'rotate'),
+      ...(options.method === undefined ? {} : { method: literal(options.method, ['bounds', 'polygons'], 'packing.method') }) };
     if (packing) validateUvPacking(packing);
     const sharpAngle = input.sharpAngle === undefined ? undefined : number(input.sharpAngle, 'sharpAngle');
     if (sharpAngle !== undefined) validateSharpAngle(sharpAngle);
