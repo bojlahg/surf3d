@@ -115,10 +115,16 @@ button:disabled { opacity: 0.48; }
 #show-hidden-geometry, #geometry-lookup { margin-top: 0.8rem; }
 #geometry-lookup-form { margin-top: 0.45rem; }
 #mesh-diagnostics, #uv-tools { margin-top: 0.8rem; }
-#mesh-diagnostics > button, #uv-form { margin-top: 0.45rem; }
+#uv-form, .mesh-check-controls { margin-top: 0.45rem; }
+.mesh-check-controls { display: grid; gap: 0.35rem; }
+.mesh-check-controls button { justify-self: start; }
+.mesh-check-result { border-top: 1px solid var(--border); margin-top: 0.6rem; padding-top: 0.5rem; }
+.mesh-check-result h3 { font-size: 0.86rem; margin: 0; font-weight: 650; }
+.mesh-check-result p { margin: 0.2rem 0; }
+.mesh-check-result .entity-list { max-height: 13rem; overflow: auto; margin: 0; }
 #uv-projection-options:not([hidden]) { display: grid; gap: 0.35rem; }
 #workspace[data-uv-open] #generate-uv-inspector { display: none; }
-#mesh-issues button, #uv-issues button { white-space: normal; }
+#mesh-results button, #uv-issues button { white-space: normal; overflow-wrap: anywhere; }
 #geometry-ids { min-width: 0; border: 1px solid #414e5d; border-radius: 4px; padding: 0.35rem 0.6rem; font: inherit; color: inherit; background: #25303c; }
 #primitive-plane, .primitive-center legend { color: var(--muted); }
 .primitive-center { min-width: 0; padding: 0.4rem; border: 1px solid var(--border); border-radius: 4px; }

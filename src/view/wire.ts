@@ -192,7 +192,12 @@ export function createWire() {
     const nextColors = new Map<Id, Color>();
     for (const id of paint.snapIds) nextColors.set(id, snapColor);
     if (paint.hover) nextColors.set(paint.hover.id, hoverColor);
-    for (const id of paint.selection.keys()) nextColors.set(id, selectedColor);
+    for (const { id, kind } of paint.selection.values()) {
+      nextColors.set(id, selectedColor);
+      if (kind === 'surface') {
+        for (const { edgeId } of graph.surfaces.get(id)?.boundary ?? []) nextColors.set(edgeId, selectedColor);
+      }
+    }
     for (const id of paint.contour) nextColors.set(id, boundaryColor);
     const startColor = lines.geometry.getAttribute('instanceColorStart');
     const endColor = lines.geometry.getAttribute('instanceColorEnd');

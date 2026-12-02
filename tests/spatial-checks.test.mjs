@@ -94,8 +94,12 @@ test('CLI combines shell diagnostics with ordinary checks and scopes a monolithi
   assert.equal(audit.status, 0);
   assert.equal(audit.report.internalSurfaces[0].surface, references['Hidden plate']);
   assert.equal(check('--require-monolithic', 'Host', '--require-monolithic', 'i1').status, 0);
-  const failed = check('--require-monolithic', 'Assembly');
+  const failed = check('--require-solid', 'Host', '--require-monolithic', 'Assembly', '--internal-surfaces', '--uv');
   assert.equal(failed.status, 1);
+  assert.ok(failed.report.parts.some(part => part.id === references.Host && part.requiredSolid && part.solid));
   assert.equal(failed.report.monolithic[0].componentCount, 3);
   assert.equal(failed.report.monolithic[0].components.find(shell => shell.object === 'i1').source, references.Host);
+  assert.deepEqual(failed.report.internalSurfaces, audit.report.internalSurfaces);
+  assert.ok(failed.report.uv.islands > 0);
+  assert.equal(failed.report.uv.overlapPairs, 0);
 });

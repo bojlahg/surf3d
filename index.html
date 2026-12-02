@@ -406,9 +406,24 @@
           <p id="mesh-status" hidden></p>
           <details id="mesh-diagnostics" hidden>
             <summary>Mesh diagnostics</summary>
-            <button id="check-mesh" type="button">Check solid</button>
+            <div class="mesh-check-controls">
+              <label for="mesh-check-type">Check</label>
+              <select id="mesh-check-type">
+                <option value="all">All checks</option>
+                <option value="solid">Solid</option>
+                <option value="monolithic">Monolithic</option>
+                <option value="internal">Internal surfaces</option>
+                <option value="uv">Project UV</option>
+              </select>
+              <label for="mesh-check-scope">Geometry scope</label>
+              <select id="mesh-check-scope">
+                <option value="selection">Selection or scene</option>
+                <option value="scene">Whole scene</option>
+              </select>
+              <button id="check-mesh" type="button">Run all checks</button>
+            </div>
             <p id="mesh-report" role="status" hidden></p>
-            <ul id="mesh-issues" class="entity-list"></ul>
+            <div id="mesh-results"></div>
           </details>
           <details id="uv-tools" hidden>
             <summary>UV layout</summary>

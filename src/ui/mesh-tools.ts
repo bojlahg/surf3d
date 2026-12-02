@@ -1,6 +1,4 @@
-import { inspectSolids } from '../core/check-mesh.ts';
 import type { ConstructionGraph, EntityRef, Id, UvPackingSettings, UvSettings } from '../core/model.ts';
-import { constructionObjects } from '../core/objects.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { defaultUv, documentUvAtlas, inspectUv, sameUvGeneration, unwrapUv } from '../core/uv.ts';
 import type { UvAtlas } from '../core/uv.ts';
@@ -8,6 +6,7 @@ import { createUvViewport } from './uv-viewport.ts';
 import { defaultUvPacking } from '../core/uv-packing.ts';
 import { defaultSharpAngle } from '../core/uv-charts.ts';
 import { mergeUvEdits, packEditedUv } from '../core/uv-edit.ts';
+import { appendUvFindings } from './diagnostic-list.ts';
 
 function get<T extends HTMLElement>(id: string): T { return document.getElementById(id) as T; }
 
@@ -18,7 +17,6 @@ export function createMeshTools(
   selectIsland: (ids: readonly Id[], event: PointerEvent) => void,
   setChecker: (enabled: boolean) => void,
 ) {
-  const diagnostics = get('mesh-diagnostics'), meshReport = get('mesh-report'), meshIssues = get('mesh-issues');
   const uvTools = get('uv-tools'), uvReport = get('uv-report'), uvIssues = get('uv-issues');
   const layout = get<HTMLSelectElement>('uv-layout'), projection = get<HTMLSelectElement>('uv-projection'), axis = get<HTMLSelectElement>('uv-axis');
   const seam = get<HTMLInputElement>('uv-seam'), seamRow = get('uv-seam-row');
@@ -36,22 +34,6 @@ export function createMeshTools(
   let preview: UvAtlas | undefined;
   let graph: ConstructionGraph;
   let selected: EntityRef | null;
-  let scope: ReadonlySet<Id> | undefined;
-  let instanceScope: ReadonlySet<Id> | undefined;
-
-  function appendIssue(list: HTMLElement, label: string, ids: readonly Id[]) {
-    const item = document.createElement('li');
-    if (!ids.length) item.textContent = label;
-    else {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = label;
-      button.title = ids.join(', ');
-      button.addEventListener('click', () => selectIssue(ids));
-      item.append(button);
-    }
-    list.append(item);
-  }
   function fields(): UvSettings {
     const seams = new Set(graph.uv?.seams);
     if (selected?.kind === 'edge' && layout.value !== 'patches') {
@@ -153,34 +135,18 @@ export function createMeshTools(
     uvReport.hidden = false;
     uvReport.textContent = `${report.islands} islands · ${report.maxStretch.toFixed(2)}× maximum stretch`;
     uvIssues.replaceChildren();
-    if (report.overlapPairs) appendIssue(uvIssues, `${report.overlapPairs} overlapping triangle pairs`, report.overlapped);
-    if (report.degenerate.length) appendIssue(uvIssues, 'Degenerate UV triangles', report.degenerate);
-    if (report.outside.length) appendIssue(uvIssues, 'UVs outside the atlas', report.outside);
-    if (report.fallbackPatches?.length) appendIssue(uvIssues, `${report.fallbackPatches.length} patches use fallback UVs`, report.fallbackPatches);
-  });
-  get('check-mesh').addEventListener('click', () => {
-    const { owners } = constructionObjects(graph);
-    const checked = scope ? new Set([...Array.from(scope, id => owners.get(id)), ...instanceScope ?? []]) :
-      selected ? new Set([owners.get(selected.id)]) : undefined;
-    const parts = inspectSolids(graph, meshes()).filter(part => part.quads && (!checked || checked.has(part.id)));
-    const solids = parts.filter(part => part.solid).length;
-    meshReport.hidden = false;
-    meshReport.textContent = parts.length ? `${solids} of ${parts.length} checked objects are solid.` : 'No surfaces to check in the selection.';
-    meshIssues.replaceChildren();
-    for (const part of parts) for (const issue of part.issues) appendIssue(meshIssues, `${part.name} · ${issue.message}`, issue.entities);
+    appendUvFindings(uvIssues, report, selectIssue);
   });
 
   return {
     resetViewport: viewport.resetView,
     showChecker(enabled: boolean) { checker.setAttribute('aria-pressed', String(enabled)); },
-    refresh(next: ConstructionGraph, entity: EntityRef | null, selectedSurfaces: ReadonlySet<Id> | undefined, highlighted: ReadonlySet<Id>,
-      selectedInstances?: ReadonlySet<Id>) {
+    refresh(next: ConstructionGraph, entity: EntityRef | null, highlighted: ReadonlySet<Id>) {
       const changed = graph !== next;
       const uvChanged = changed && (!graph || graph.uv !== next.uv);
       if (changed) {
         preview = undefined;
-        meshReport.hidden = uvReport.hidden = true;
-        meshIssues.replaceChildren();
+        uvReport.hidden = true;
         uvIssues.replaceChildren();
       }
       if (uvChanged) {
@@ -199,9 +165,7 @@ export function createMeshTools(
       if (uvChanged || selected?.id !== entity?.id) seam.checked = entity?.kind === 'edge' && !!next.uv?.seams.has(entity.id);
       graph = next;
       selected = entity;
-      scope = selectedSurfaces;
-      instanceScope = selectedInstances;
-      diagnostics.hidden = uvTools.hidden = !next.surfaces.size;
+      uvTools.hidden = !next.surfaces.size;
       pack.disabled = packForm.hidden = !next.uv || !next.surfaces.size;
       checker.disabled = generate.disabled = !next.surfaces.size;
       showFields();

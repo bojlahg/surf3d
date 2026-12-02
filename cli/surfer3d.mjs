@@ -4,9 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { buildRecipe, RecipeError } from '../src/project/recipe.ts';
 import { parseProject, serializeProject, serializeUvSettings } from '../src/project/file.ts';
 import { inspectSolids } from '../src/core/check-mesh.ts';
-import { inspectSpatialMesh } from '../src/core/spatial-checks.ts';
+import { runMeshChecks, uvCheckPassed } from '../src/core/mesh-diagnostics.ts';
 import { generateSurfaceMeshes } from '../src/core/surfaces.ts';
-import { constructionObjects } from '../src/core/objects.ts';
+import { constructionObjects, sceneParts } from '../src/core/objects.ts';
 import { defaultUv, inspectUv, sameUvGeneration, unwrapUv } from '../src/core/uv.ts';
 import { packEditedUv } from '../src/core/uv-edit.ts';
 import { defaultUvPacking, validateUvPacking } from '../src/core/uv-packing.ts';
@@ -92,19 +92,13 @@ async function writeAtomic(path, content) {
 }
 
 function selectParts(graph, key) {
-  const { objects, children } = constructionObjects(graph);
+  const { objects } = constructionObjects(graph);
   const matches = objects.has(key) ? [objects.get(key)] : [...objects.values()].filter(part => part.name === key);
   if (matches.length !== 1) throw new Error(matches.length ? `Object name ${key} is ambiguous. Use its ID.` : `Object ${key} was not found.`);
-  const target = new Set([matches[0].id]), selected = new Set();
-  for (const id of target) {
-    if (objects.get(id).group) for (const child of children.get(id) ?? []) target.add(child);
-    else selected.add(id);
-  }
-  return selected;
+  return sceneParts(graph, [matches[0].id]);
 }
 
-function check(graph, selectors, meshes) {
-  const reports = inspectSolids(graph, meshes);
+function check(graph, selectors, reports = inspectSolids(graph)) {
   const required = new Set();
   for (const key of selectors) {
     if (key === 'all') {
@@ -138,7 +132,7 @@ async function execute(command, input, flags) {
     const result = buildRecipe(JSON.parse((await readFile(input, 'utf8')).replace(/^\uFEFF/, '')));
     const references = flags.has('summary') ? { referenceCount: Object.keys(result.references).length } : { references: result.references };
     if (required.length) {
-      const report = check(result.project.graph, required, result.meshes);
+      const report = check(result.project.graph, required, inspectSolids(result.project.graph, result.meshes));
       if (!report.ok) return { ...report, code: 'MESH_CHECK_FAILED', ...references };
     }
     if (!dryRun) await writeAtomic(out, serializeProject(result.project));
@@ -180,14 +174,13 @@ async function execute(command, input, flags) {
     })), uv: graph.uv && serializeUvSettings(graph.uv) };
   }
   if (command === 'check') {
-    const meshes = generateSurfaceMeshes(graph);
-    const report = check(graph, required, meshes);
-    const uv = flags.has('uv') ? inspectUv(meshes, unwrapUv(graph, meshes)) : undefined;
     const targets = (flags.get('require-monolithic') ?? []).map(selector =>
       ({ selector, objects: selector === 'all' ? undefined : selectParts(graph, selector) }));
-    const internal = flags.has('internal-surfaces');
-    const spatial = targets.length || internal ? inspectSpatialMesh(graph, meshes, targets, internal) : {};
-    const ok = report.ok && (!uv || (!uv.packingError && !uv.degenerate.length && !uv.outside.length && !uv.overlapPairs))
+    const { parts, uv, ...spatial } = runMeshChecks(graph, generateSurfaceMeshes(graph), {
+      solid: true, monolithic: targets, internal: flags.has('internal-surfaces'), uv: flags.has('uv'),
+    });
+    const report = check(graph, required, parts);
+    const ok = report.ok && (!uv || uvCheckPassed(uv))
       && (spatial.monolithic?.every(target => target.ok) ?? true);
     return { ...report, ...spatial, ok, ...(uv ? { uv } : {}) };
   }

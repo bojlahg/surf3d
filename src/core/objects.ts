@@ -191,6 +191,19 @@ export function invalidObjectParent(graph: ConstructionGraph, id: Id, parent: Id
   }
 }
 
+export function sceneParts(graph: ConstructionGraph, roots: Iterable<Id>) {
+  const { objects, children } = constructionObjects(graph);
+  const included = new Set(roots);
+  const parts = new Set<Id>();
+  for (const id of included) {
+    const object = objects.get(id);
+    if (!object) throw new Error(`Object ${id} was not found.`);
+    if (object.group) for (const child of children.get(id) ?? []) included.add(child);
+    else parts.add(id);
+  }
+  return parts;
+}
+
 export function objectTarget(graph: ConstructionGraph, ids: ReadonlySet<Id>): ObjectTarget | undefined {
   const vertices = new Set<Id>(), edges = new Set<Id>(), surfaces = new Set<Id>();
   const instances = new Set<Id>();

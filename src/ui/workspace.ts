@@ -31,6 +31,8 @@ import { createObjectEditor } from './objects.ts';
 import { createRadialArrayEditor } from './radial-array.ts';
 import { createObjectTree } from './object-tree.ts';
 import { createMeshTools } from './mesh-tools.ts';
+import { createMeshDiagnostics } from './mesh-diagnostics.ts';
+import type { FindingTarget } from './mesh-diagnostics.ts';
 import { createEditorDialogs } from './dialogs.ts';
 import { createStudioDialog } from './studio-dialog.ts';
 
@@ -174,6 +176,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const surfaceEditor = createSurfaceEditor(model, apply, requestDraw, refreshGizmo, () => ({ name: unit, scale: unitScale[unit] }), hiddenSurfaces);
   const meshTools = createMeshTools(model.surfaceMeshes, settings => apply({ type: 'set-uv', settings }, 'UV layout applied.'),
     selectIssue, selectUvIsland, enabled => setPaneDisplay(pane, enabled ? 'uv' : previousDisplay.get(pane) ?? 'overlay'));
+  const meshDiagnostics = createMeshDiagnostics(model.surfaceMeshes, focusMeshIssue);
   const objectTree = createObjectTree({
     select: (id, event) => selectObject(id, selectionMode(event)),
     rename: renameObject,
@@ -333,11 +336,13 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     const object = currentObjectState()?.target;
     const objectSurfaces = objectIds.size ? object?.surfaces ?? new Set<Id>() : undefined;
     const highlightedSurfaces = new Set(objectSurfaces ?? [...selection.values()].filter(entity => entity.kind === 'surface').map(entity => entity.id));
+    const { objects, owners } = constructionObjects(graph);
     if (object?.instances.size) {
-      const { objects } = constructionObjects(graph);
       for (const id of object.instances) for (const surface of objects.get(graph.instances!.get(id)!.source)!.surfaces) highlightedSurfaces.add(surface);
     }
-    meshTools.refresh(graph, selected, objectSurfaces, highlightedSurfaces, object?.instances);
+    const roots = objectIds.size ? objectIds : new Set([...selection.keys()].map(id => owners.get(id)!));
+    meshDiagnostics.refresh(graph, roots);
+    meshTools.refresh(graph, selected, highlightedSurfaces);
     refreshGizmo();
     requestDraw();
   }
@@ -443,6 +448,22 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     visibilityRevision++;
     switchTool('select');
     updateSelection(matches, 'replace');
+  }
+
+  function focusMeshIssue({ ids, instance, internal }: FindingTarget) {
+    const { surfaces } = model.graph;
+    if (internal) {
+      for (const id of ids) for (const { edgeId } of surfaces.get(id)?.boundary ?? []) hiddenEdges.delete(edgeId);
+      setPaneDisplay(pane, 'wire');
+    } else if (displayMode() === 'wire' && ids.some(id => surfaces.has(id))) {
+      setPaneDisplay(pane, 'overlay');
+    }
+    if (instance) {
+      for (const id of ids) hiddenSurfaces.delete(id);
+      visibilityChanged();
+      selectObject(instance, 'replace');
+    } else selectIssue(ids);
+    frameSelection();
   }
 
   function selectUvIsland(ids: readonly Id[], event: PointerEvent) {

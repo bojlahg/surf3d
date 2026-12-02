@@ -56,6 +56,8 @@ npm run --silent surfer3d -- check examples/game-props/flanged-gate-valve.s3d --
 
 Both checks use the tessellated geometry and include linked placements in world coordinates. Instance findings give the instance ID and its source object ID. Surface IDs in instance findings refer to the source project surfaces.
 
+In the editor, open **Inspector → Mesh diagnostics** to run **All checks** or choose **Solid**, **Monolithic**, **Internal surfaces**, or **Project UV** individually. **Selection or scene** checks the selected objects and groups, or the objects owning the selected geometry. With no selection it checks the whole scene. Choose **Whole scene** to ignore the selection. Internal-surface checks search all closed shells for potential hosts. Project UV always checks the entire atlas with the saved layout. Click a finding to select and center its geometry or linked placement. Internal-surface findings switch the active viewport to Wireframe to show the enclosed patch. Running checks leaves the project data intact.
+
 ## UV layout and checks
 
 Relaxed mode is the default for the `uv` command on a project without UV settings. It grows islands along smooth connections, cuts sharp and manually selected construction edges, and uses conformal relaxation. It makes additional cuts where a chart wraps or folds and reports individual patches that need fallback coordinates. One-per-patch mode preserves the parameter grid of each four-sided Grid patch and projects other patch layouts onto a plane. Joined mode groups adjacent patches where projected UVs agree. Cylindrical mapping projects end caps onto planes.
