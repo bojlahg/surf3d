@@ -66,7 +66,7 @@ const foundations: Record<string, SimpleFoundation> = {
   water: [simpleBase.liquid, 0.87, 1.333], gel: [simpleBase.liquid, 0.42, 1.38],
   fx: [simpleBase.effect],
 };
-const emitting = new Set<CatalogEffect>(['glow-cracks', 'neon', 'hologram', 'shield', 'runes', 'magma', 'luminous', 'panel-lights']);
+const emitting = new Set<CatalogEffect>(['glow-cracks', 'magic-crystal', 'neon', 'hologram', 'shield', 'runes', 'magma', 'luminous', 'panel-lights']);
 const cutouts = new Set<CatalogEffect>(['perforated', 'grate', 'chain', 'links', 'lace']);
 
 export function buildFullCatalog(existing: readonly Preset[]): readonly Preset[] {

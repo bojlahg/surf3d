@@ -10,6 +10,7 @@ const groups = {
   organic: ['grass', 'juiced', 'leaf', 'leaves', 'litter', 'luminous', 'melon', 'mycelium', 'stripes', 'swirls'],
   graphic: ['camo', 'pixels', 'pixel-wood', 'toon', 'voxels', 'watercolor'],
   special: ['caustics', 'glow-cracks', 'hologram', 'lava', 'magma', 'neon', 'panel-lights', 'runes', 'shield', 'stained', 'waves'],
+  crystal: ['magic-crystal'],
 } as const;
 
 export type CatalogEffect = typeof groups[keyof typeof groups][number];

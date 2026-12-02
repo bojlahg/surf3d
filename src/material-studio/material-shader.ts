@@ -9,12 +9,14 @@ import { catalogFoundations } from './catalog-foundations.ts';
 import { layoutPlane, layoutSurface, resolveLayoutDepth } from './catalog.ts';
 import type { LayoutPlane } from './catalog.ts';
 import { catalogLayouts } from './catalog-layouts.ts';
+import { magicCrystal } from './catalog-magic-crystal.ts';
 import { catalogSurfaces } from './catalog-surfaces.ts';
 import type { MaterialAssignment } from './model.ts';
 import { getPreset } from './model.ts';
 import { substances } from './substances.ts';
 
 const brushAnisotropy = 0.56;
+const crystalGroup = effectCode('magic-crystal').group;
 
 // Both passes evaluate the material at the same object-space position and normal.
 const field = /* glsl */`
@@ -127,6 +129,8 @@ ${catalogDetailCommon}
   ${graphicDetails}
 #elif STUDIO_DETAIL_GROUP == 6
   ${specialDetails}
+#elif STUDIO_DETAIL_GROUP == ${crystalGroup}
+  ${magicCrystal}
 #endif
 StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
   vec3 p = (studioInverse * vec4(point, 1.0)).xyz;
@@ -233,17 +237,20 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
   return s;
 }
 float studioSlope(vec3 point, vec3 objectNormal, vec3 direction, float height, float footprint, float stepDistance) {
-  #if STUDIO_FAMILY == 14
-    float minimumStep = max(studioSize * 0.00025, 0.000001);
+  #if STUDIO_DETAIL_GROUP == ${crystalGroup}
+    return 0.0;
   #else
-    float minimumStep = max(studioSize * 0.0015, 0.000001);
+    #if STUDIO_FAMILY == 14
+      float minimumStep = max(studioSize * 0.00025, 0.000001);
+    #else
+      float minimumStep = max(studioSize * 0.0015, 0.000001);
+    #endif
+    float stepSize = max(stepDistance, minimumStep);
+    return (studioSample(point + direction * stepSize, objectNormal, footprint).height - height) / stepSize;
   #endif
-  float stepSize = max(stepDistance, minimumStep);
-  return (studioSample(point + direction * stepSize, objectNormal, footprint).height - height) / stepSize;
 }
 
 #if STUDIO_RUBBLE_PARALLAX
-varying vec3 studioEye;
 vec3 studioRubbleIntersection(vec3 point, vec3 n) {
   vec3 eye = normalize(studioEye);
   float facing = dot(eye, n);
@@ -385,6 +392,12 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
   specialize(material, uniforms);
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
+    const objectEye = /* glsl */`
+      #define STUDIO_CRYSTAL_DEPTH (STUDIO_DETAIL_GROUP == ${crystalGroup} && ${Number(lit)})
+      #if STUDIO_RUBBLE_PARALLAX || STUDIO_CRYSTAL_DEPTH
+        varying vec3 studioEye;
+      #endif
+    `;
     const brushAxes = /* glsl */`
       #ifdef USE_ANISOTROPY
         varying vec3 studioYView;
@@ -395,9 +408,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
       varying vec3 studioPoint;
       varying vec3 studioNormal;
       uniform mat4 studioInverse;
-      #if STUDIO_RUBBLE_PARALLAX
-        varying vec3 studioEye;
-      #endif
+      ${objectEye}
       ${brushAxes}
       ${shader.vertexShader}
     `
@@ -405,7 +416,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #include <begin_vertex>
         studioPoint = position;
         studioNormal = normal;
-        #if STUDIO_RUBBLE_PARALLAX
+        #if STUDIO_RUBBLE_PARALLAX || STUDIO_CRYSTAL_DEPTH
           studioEye = transpose(mat3(modelViewMatrix)) * -(modelViewMatrix * vec4(position, 1.0)).xyz;
         #endif
         #ifdef USE_ANISOTROPY
@@ -414,7 +425,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
           studioZView = normalize(toView[2]);
         #endif
       `);
-    shader.fragmentShader = `${field}\n${brushAxes}\n${shader.fragmentShader}`
+    shader.fragmentShader = `${objectEye}\n${field}\n${brushAxes}\n${shader.fragmentShader}`
       .replace('#include <color_fragment>', /* glsl */`
         #include <color_fragment>
         vec3 sampleNormal = normalize(studioNormal);
@@ -426,6 +437,9 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
           shadingPoint = studioRubbleIntersection(studioPoint, sampleNormal);
         #endif
         StudioSample appearance = studioSample(shadingPoint, sampleNormal, footprint);
+        #if STUDIO_CRYSTAL_DEPTH
+          if (gl_FrontFacing) appearance.emission += studioCrystalInterior(studioPoint, sampleNormal, normalize(studioEye), footprint);
+        #endif
         diffuseColor.rgb = appearance.color;
         diffuseColor.a *= appearance.opacity;
       `)
@@ -460,7 +474,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v11' : 'studio-base-v11';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v12' : 'studio-base-v12';
   return material;
 }
 

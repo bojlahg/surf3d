@@ -380,7 +380,7 @@ export const catalogEntries: readonly CatalogRow[] = [
   ['STY03', 'Cartoon stone', 'stone', 'toon', '#8f8d8a', 0.78, 0.3, 0.85, 0.92],
   ['STY04', 'Low-poly terrain', 'dirt', 'facets', '#76804f', 0.93, 0.37, 0.94, 0.94],
   ['STY05', 'Voxel-like surface', 'stone', 'voxels', '#8a8279', 0.9, 0.29, 0.85, 1.2],
-  ['STY06', 'Cracked magic crystal', 'quartz', 'glow-cracks', '#647d9f', 0.26, 0.25, 0.94, 1.31],
+  ['STY06', 'Cracked magic crystal', 'quartz', 'magic-crystal', '#3c6eb7', 0.18, 0.33, 1, 1],
   ['STY07', 'Glowing stone', 'stone', 'glow-cracks', '#555e70', 0.75, 0.28, 0.84, 1.1],
   ['STY08', 'Alien chitin', 'dark-mineral', 'scutes', '#6f596f', 0.5, 0.24, 0.94, 1.43],
   ['STY09', 'Bioluminescent skin', 'skin', 'luminous', '#627e88', 0.57, 0.27, 0.91, 1.31],
