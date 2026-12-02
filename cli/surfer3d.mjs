@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { buildRecipe, RecipeError } from '../src/project/recipe.ts';
 import { parseProject, serializeProject, serializeUvSettings } from '../src/project/file.ts';
 import { inspectSolids } from '../src/core/check-mesh.ts';
+import { inspectSpatialMesh } from '../src/core/spatial-checks.ts';
 import { generateSurfaceMeshes } from '../src/core/surfaces.ts';
 import { constructionObjects } from '../src/core/objects.ts';
 import { defaultUv, inspectUv, sameUvGeneration, unwrapUv } from '../src/core/uv.ts';
@@ -17,7 +18,7 @@ const usage = `Surfer3D CLI
 
   build recipe.json --out model.s3d [--require-solid ID] [--dry-run] [--summary] [--json]
   inspect model.s3d [--json]
-  check model.s3d [--require-solid ID] [--uv] [--json]
+  check model.s3d [--require-solid ID] [--require-monolithic ID] [--internal-surfaces] [--uv] [--json]
   mirror model.s3d --out mirrored.s3d --object ID [--axis x|y|z] [--plane-offset M] [--weld] [--json]
   instance model.s3d --out linked.s3d --object ID --offset X,Y,Z [--json]
   uv model.s3d --out mapped.s3d [--layout relaxed|patches|joined] [--projection planar|cylindrical|spherical] [--sharp-angle DEG]
@@ -26,12 +27,14 @@ const usage = `Surfer3D CLI
   export model.s3d --out model.glb [--require-solid ID] [--patches] [--json]
 
 --require-solid and --seam may be repeated. Use all to require every surface object to be solid.
+--require-monolithic accepts all, an object or a group and may be repeated. Each target must be one closed shell.
+--internal-surfaces reports patches strictly inside another closed shell.
 Export selects FBX, GLB, OBJ, or PLY from the output extension.`;
 
 const allowed = {
   build: { out: 'value', 'require-solid': 'repeat', 'dry-run': 'flag', summary: 'flag' },
   inspect: {},
-  check: { 'require-solid': 'repeat', uv: 'flag' },
+  check: { 'require-solid': 'repeat', 'require-monolithic': 'repeat', 'internal-surfaces': 'flag', uv: 'flag' },
   mirror: { out: 'value', object: 'value', axis: 'value', 'plane-offset': 'value', weld: 'flag' },
   instance: { out: 'value', object: 'value', offset: 'value' },
   uv: { out: 'value', layout: 'value', projection: 'value', axis: 'value', seam: 'repeat', 'clear-seams': 'flag',
@@ -88,8 +91,19 @@ async function writeAtomic(path, content) {
   }
 }
 
-function check(graph, selectors, meshes) {
+function selectParts(graph, key) {
   const { objects, children } = constructionObjects(graph);
+  const matches = objects.has(key) ? [objects.get(key)] : [...objects.values()].filter(part => part.name === key);
+  if (matches.length !== 1) throw new Error(matches.length ? `Object name ${key} is ambiguous. Use its ID.` : `Object ${key} was not found.`);
+  const target = new Set([matches[0].id]), selected = new Set();
+  for (const id of target) {
+    if (objects.get(id).group) for (const child of children.get(id) ?? []) target.add(child);
+    else selected.add(id);
+  }
+  return selected;
+}
+
+function check(graph, selectors, meshes) {
   const reports = inspectSolids(graph, meshes);
   const required = new Set();
   for (const key of selectors) {
@@ -98,15 +112,9 @@ function check(graph, selectors, meshes) {
       if (!required.size) throw new Error('No surface objects are available for a solid check.');
       continue;
     }
-    const matches = objects.has(key) ? [objects.get(key)] : [...objects.values()].filter(part => part.name === key);
-    if (matches.length !== 1) throw new Error(matches.length ? `Object name ${key} is ambiguous. Use its ID.` : `Object ${key} was not found.`);
-    const target = new Set([matches[0].id]);
-    let found = false;
-    for (const id of target) {
-      if (objects.get(id).group) for (const child of children.get(id) ?? []) target.add(child);
-      else { required.add(id); found = true; }
-    }
-    if (!found) throw new Error(`Group ${key} contains no geometry.`);
+    const parts = selectParts(graph, key);
+    if (!parts.size) throw new Error(`Group ${key} contains no geometry.`);
+    for (const id of parts) required.add(id);
   }
   const parts = reports.filter(part => part.quads || required.has(part.id)).map(part => ({ ...part, requiredSolid: required.has(part.id) }));
   const ok = parts.every(part => part.requiredSolid ? part.solid : part.issues.every(issue => ['OPEN_LOOP', 'OPEN_BOUNDARY'].includes(issue.code)));
@@ -175,7 +183,13 @@ async function execute(command, input, flags) {
     const meshes = generateSurfaceMeshes(graph);
     const report = check(graph, required, meshes);
     const uv = flags.has('uv') ? inspectUv(meshes, unwrapUv(graph, meshes)) : undefined;
-    return { ...report, ok: report.ok && (!uv || (!uv.packingError && !uv.degenerate.length && !uv.outside.length && !uv.overlapPairs)), ...(uv ? { uv } : {}) };
+    const targets = (flags.get('require-monolithic') ?? []).map(selector =>
+      ({ selector, objects: selector === 'all' ? undefined : selectParts(graph, selector) }));
+    const internal = flags.has('internal-surfaces');
+    const spatial = targets.length || internal ? inspectSpatialMesh(graph, meshes, targets, internal) : {};
+    const ok = report.ok && (!uv || (!uv.packingError && !uv.degenerate.length && !uv.outside.length && !uv.overlapPairs))
+      && (spatial.monolithic?.every(target => target.ok) ?? true);
+    return { ...report, ...spatial, ok, ...(uv ? { uv } : {}) };
   }
   if (command === 'uv') {
     const out = destination(input, flags, ['.s3d']);
@@ -238,6 +252,19 @@ function display(report, json) {
   for (const part of report.parts ?? []) {
     console.log(`${part.name} (${part.id}) · ${part.solid ? 'solid' : 'open or invalid'} · ${part.quads} quads`);
     for (const issue of part.issues) console.log(`  ${issue.code}: ${issue.message}${issue.entities.length ? ` ${issue.entities.join(', ')}` : ''}`);
+  }
+  for (const target of report.monolithic ?? []) {
+    console.log(`Monolithic · ${target.selector} · ${target.ok ? 'pass' : target.issue} · ${target.componentCount} surface shells`);
+    if (!target.ok) for (const shell of target.components) {
+      console.log(`  ${shell.name} (${shell.object}) · ${shell.source ? `source ${shell.source}, ` : ''}${shell.surface} · ${shell.solid ? 'closed' : 'open or invalid'}`);
+    }
+  }
+  if (report.internalSurfaces) {
+    console.log(`Internal surfaces · ${report.internalSurfaces.length} candidates`);
+    for (const hit of report.internalSurfaces) {
+      const from = hit.source ? `${hit.object}/${hit.source}` : hit.object;
+      console.log(`  ${from}/${hit.surface} (${hit.name}) inside ${hit.enclosedBy.object}/${hit.enclosedBy.surface} (${hit.enclosedBy.name})`);
+    }
   }
   if (report.uv && typeof report.uv === 'object') {
     if (report.uv.packingError && report.message !== report.uv.packingError) console.error(report.uv.packingError);

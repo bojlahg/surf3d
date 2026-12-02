@@ -1,14 +1,14 @@
 import { interpolate } from './curves.ts';
-import type { ConstructionGraph, Id, Vec3 } from './model.ts';
+import type { ConstructionGraph, Id, Quad, Vec3 } from './model.ts';
 import type { SurfaceMesh } from './surfaces.ts';
 import { cross, dot, magnitude, normalize, sub } from './vector.ts';
 
 const axes = [0, 1, 2] as const;
 type Segment = readonly [Vec3, Vec3];
-type Bounds = { min: Vec3; max: Vec3 };
+export type Bounds = { min: Vec3; max: Vec3 };
 type Corners = readonly [Vec3, Vec3, Vec3];
 
-function bounds(points: readonly Vec3[]): Bounds {
+export function bounds(points: Iterable<Vec3>): Bounds {
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (const point of points) for (const i of axes) {
@@ -18,7 +18,7 @@ function bounds(points: readonly Vec3[]): Bounds {
   return { min, max };
 }
 
-function overlaps(a: Bounds, b: Bounds, epsilon: number) {
+export function overlaps(a: Bounds, b: Bounds, epsilon: number) {
   return axes.every(i => a.min[i] <= b.max[i] + epsilon && b.min[i] <= a.max[i] + epsilon);
 }
 
@@ -31,7 +31,11 @@ function triangle(points: Corners) {
   return { points, normal, sides, box: bounds(points) };
 }
 
-type Triangle = ReturnType<typeof triangle>;
+export type Triangle = ReturnType<typeof triangle>;
+
+export function surfaceTriangles(vertices: readonly Vec3[], quads: readonly Quad[]): Triangle[] {
+  return quads.flatMap(([a, b, c, d]) => [triangle([vertices[a], vertices[b], vertices[c]]), triangle([vertices[a], vertices[c], vertices[d]])]);
+}
 
 function clampRatio(value: number) { return Math.max(0, Math.min(1, value)); }
 
@@ -72,6 +76,10 @@ function crosses(a: Triangle, b: Triangle, permitted: (point: Vec3) => boolean, 
   return contacts.some((point, i) => contacts.slice(0, i).some(other => !permitted(interpolate(other, point, 0.5))));
 }
 
+export function trianglesTouch(a: Triangle, b: Triangle, epsilon: number) {
+  return crosses(a, b, () => false, epsilon);
+}
+
 export function intersectingSurfaces(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>, epsilon: number): string[] {
   if (meshes.size < 2) return [];
   const entries = [...meshes].map(([id, mesh], order) => {
@@ -81,10 +89,7 @@ export function intersectingSurfaces(graph: ConstructionGraph, meshes: ReadonlyM
       vertexIds.add(edge.startVertexId);
       vertexIds.add(edge.endVertexId);
     }
-    const triangles = mesh.quads.flatMap(([a, b, c, d]) => [
-      triangle([mesh.vertices[a], mesh.vertices[b], mesh.vertices[c]]),
-      triangle([mesh.vertices[a], mesh.vertices[c], mesh.vertices[d]]),
-    ]);
+    const triangles = surfaceTriangles(mesh.vertices, mesh.quads);
     return { id, mesh, vertexIds, triangles, box: bounds(mesh.vertices), order };
   }).sort((a, b) => a.box.min[0] - b.box.min[0]);
   const conflicts: { first: typeof entries[number]; second: typeof entries[number] }[] = [];

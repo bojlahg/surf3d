@@ -21,6 +21,7 @@ function checkObject(mesh: AssembledMesh, faces: readonly AssembledMesh['faces']
   const degenerate = new Set<Id>();
   let open = 0;
   let volume = 0;
+  let shells = 0;
   const root = mesh.positions[faces[0].quad[0]];
   const volumes: number[] = [];
 
@@ -89,6 +90,7 @@ function checkObject(mesh: AssembledMesh, faces: readonly AssembledMesh['faces']
   const seen = new Set<number>();
   for (const [i] of faces.entries()) {
     if (seen.has(i)) continue;
+    shells++;
     const shell = new Set([i]);
     let signed = 0;
     for (const index of shell) {
@@ -101,7 +103,15 @@ function checkObject(mesh: AssembledMesh, faces: readonly AssembledMesh['faces']
       meshIssues.push({ code: 'NONPOSITIVE_VOLUME', message: 'A closed shell has zero or negative signed volume. Check its normal orientation.', entities: [faces[i].surface] });
     }
   }
-  return { meshBoundaryEdges: open, volumeM3: open || badEdges.size ? null : volume };
+  return { meshBoundaryEdges: open, volumeM3: open || badEdges.size ? null : volume, shells };
+}
+
+export function isClosedMeshShell(graph: ConstructionGraph, patches: ReadonlyMap<Id, SurfaceMesh>) {
+  const mesh = assembleMesh(graph, patches);
+  if (!mesh.faces.length) return false;
+  const issues: MeshIssue[] = [];
+  const result = checkObject(mesh, mesh.faces, issues, 0);
+  return result.shells === 1 && !issues.length;
 }
 
 export function inspectSolids(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh> = generateSurfaceMeshes(graph)) {
@@ -146,8 +156,9 @@ export function inspectSolids(graph: ConstructionGraph, meshes: ReadonlyMap<Id, 
     }
     const faces = byObject.get(part.id) ?? [];
     if (!faces.length) issues.push({ code: 'NO_SURFACES', message: 'This object contains no surfaces.', entities: [] });
-    const result = faces.length ? checkObject(assembled, faces, issues, expectedMeshBoundary) : { meshBoundaryEdges: 0, volumeM3: null };
-    return { id: part.id, name: part.name, solid: !issues.length, boundaryEdges, quads: faces.length, ...result, issues };
+    const { meshBoundaryEdges, volumeM3 } = faces.length ? checkObject(assembled, faces, issues, expectedMeshBoundary) :
+      { meshBoundaryEdges: 0, volumeM3: null };
+    return { id: part.id, name: part.name, solid: !issues.length, boundaryEdges, quads: faces.length, meshBoundaryEdges, volumeM3, issues };
   });
   if (!graph.instances?.size) return reports;
   const sources = new Map(reports.map(report => [report.id, report]));

@@ -43,6 +43,19 @@ Use `instance model.s3d --out linked.s3d --object o1 --offset 1,0,0` to place a 
 
 `export` selects the format by the destination extension and stitches topology from shared construction seams. Separately modeled geometry retains separate vertices. `--patches` exports the original per-patch layout. FBX, OBJ, and PLY preserve quads. GLB exports triangles. FBX and OBJ store UVs with dedicated indices that preserve shared mesh vertices at UV seams. GLB uses a single index and can split it at UV seams even when positions match. PLY exports geometry and normals.
 
+## Spatial mesh checks
+
+```sh
+npm run --silent surfer3d -- check model.s3d --internal-surfaces --json
+npm run --silent surfer3d -- check model.s3d --require-monolithic all --json
+npm run --silent surfer3d -- check examples/game-props/flanged-gate-valve.s3d --require-monolithic "Valve assembly" --json
+```
+
+- `--internal-surfaces` reports candidate patches entirely inside a **different closed shell**. It tests the generated triangles against the shell boundary and checks volume containment, including concave shells and through-bores. Patches that touch or cross the shell exterior are excluded. Each finding gives the patch ID, its object ID, and the enclosing shell. Findings are advisory and the command leaves the project file untouched. Review candidates before deleting them because a hidden patch can still belong to an intentional assembly or a closed part.
+- `--require-monolithic ID` requires one closed, consistently oriented shell whose faces connect through shared mesh edges. Use an object or group ID or unique name and repeat the flag to check several targets separately. Use `all` to check the entire project as one body. Separate shells fail with exit status `1`, even when they belong to the same group, share a construction wire, or touch at an unwelded interface. The report lists scene IDs, a representative surface ID per shell, and bounds in meters.
+
+Both checks use the tessellated geometry and include linked placements in world coordinates. Instance findings give the instance ID and its source object ID. Surface IDs in instance findings refer to the source project surfaces.
+
 ## UV layout and checks
 
 Relaxed mode is the default for the `uv` command on a project without UV settings. It grows islands along smooth connections, cuts sharp and manually selected construction edges, and uses conformal relaxation. It makes additional cuts where a chart wraps or folds and reports individual patches that need fallback coordinates. One-per-patch mode preserves the parameter grid of each four-sided Grid patch and projects other patch layouts onto a plane. Joined mode groups adjacent patches where projected UVs agree. Cylindrical mapping projects end caps onto planes.
