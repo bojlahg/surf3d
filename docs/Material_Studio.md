@@ -1,6 +1,6 @@
 # Material Studio
 
-Run `npm run material-studio` for the development server, or open `/material-studio.html` on the built Vite preview server. The studio has its own page and session. It starts with the *Field Cargo Crate* example from this repository.
+Double-click `run-material-studio.cmd` on Windows or run `npm run material-studio` to start the development server and open the studio in a browser. The built Vite preview server serves the same page at `/material-studio.html`. The studio starts with the *Field Cargo Crate* example from this repository.
 
 ## Assign and orient
 

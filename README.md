@@ -24,7 +24,7 @@ The Windows scripts install locked dependencies on a fresh checkout. `run.cmd` b
 
 ## Material Studio
 
-Run `npm run material-studio` to open the standalone [Material Studio](docs/Material_Studio.md). It reads local Surfer3D projects and GLB assets, applies procedural materials by object, and bakes PNG maps into the imported UV layout.
+Double-click `run-material-studio.cmd` on Windows or run `npm run material-studio` to open the standalone [Material Studio](docs/Material_Studio.md). It reads local Surfer3D projects and GLB assets, applies procedural materials by object, and bakes PNG maps into the imported UV layout.
 
 ## Framework editing
 
