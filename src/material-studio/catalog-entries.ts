@@ -120,7 +120,7 @@ export const catalogEntries: readonly CatalogRow[] = [
   ['WOD10', 'Cedar', 'pine', 'timber', '#a96647', 0.54, 0.29, 0.46, 0.75],
   ['WOD11', 'Bamboo', 'pine', 'nodes', '#d0ad64', 0.43, 0.23, 0.72, 1.32],
   ['WOD12', 'Cork', 'pumice', 'aggregate', '#bc8760', 0.91, 0.14, 0.57, 2.65],
-  ['WOD13', 'Tree bark', 'cracked-clay', 'bark', '#715747', 0.95, 0.23, 0.85, 1.34],
+  ['WOD13', 'Tree bark', 'oak', 'tree-bark', '#645246', 0.89, 0.23, 0.94, 1.12],
   ['WOD14', 'Wood end grain', 'oak', 'rings', '#a77954', 0.58, 0.2, 0.61, 1.32],
   ['WOD15', 'Dried and cracked wood', 'oak', 'bark', '#957450', 0.75, 0.26, 0.58, 0.85],
   ['WOD16', 'Weathered gray wood', 'oak', 'streak', '#8f887d', 0.8, 0.28, 0.6, 0.93],

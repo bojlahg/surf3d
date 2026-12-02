@@ -1,7 +1,42 @@
 import { effectIndex as e } from './catalog-effects.ts';
 
 export const substanceDetails = /* glsl */`
+void studioTreeBark(StudioDetailContext d, inout StudioSample s) {
+  // Local Y is the trunk axis. All layers use the same warped 3D point on every face.
+  vec3 p = d.p * d.f;
+  vec3 warp = studioWarp(p * vec3(5.4, 1.54, 5.4) + 17.2);
+  vec3 grainPoint = p + warp * vec3(0.154, 0.039, 0.154);
+  float age = studioFbm(p * vec3(4.2, 1.7, 4.2) + 8.3);
+  float ridges = studioFbm(grainPoint * vec3(12.6, 1.54, 12.6) + 37.5);
+  // Contours of a slowly varying field split and merge without a fixed spacing along the trunk.
+  float edge = abs(ridges - mix(0.43, 0.55, age));
+  float attenuation = 1.0 - smoothstep(0.009, 0.056, d.aa);
+  float fibers = studioFbm(grainPoint * vec3(48.0, 6.2, 48.0));
+  float coarse = studioNoise(grainPoint * vec3(21.0, 3.7, 21.0) + 26.0);
+  float relief = mix(0.5, fibers, attenuation);
+  float fissureWidth = mix(0.009, 0.023, coarse);
+  float aa = min(0.036, d.aa * 1.55);
+  float surface = smoothstep(max(0.0, fissureWidth - aa), fissureWidth + 0.043 + aa, edge);
+  float crown = smoothstep(0.012, 0.176, edge);
+  float split = (1.0 - smoothstep(0.015, 0.12, abs(coarse - 0.41)))
+    * smoothstep(0.48, 0.74, age) * surface * attenuation;
+  float scaledColor = mix(0.56, 1.38, age) * mix(0.68, 1.19, relief);
+  vec3 outer = studioTint * scaledColor;
+  outer += vec3(0.091, 0.085, 0.068) * smoothstep(0.57, 0.93, age + 0.26 * relief);
+  vec3 inner = studioTint * vec3(0.34, 0.27, 0.22) * mix(0.74, 1.12, coarse);
+  vec3 color = mix(inner, outer * (1.0 - 0.48 * split), surface);
+  float height = 0.037 * crown * mix(0.62, 1.10, age) + 0.015 * (relief - 0.5)
+    - 0.022 * (1.0 - surface) - 0.010 * split;
+  s.color = mix(s.color, color, d.amount);
+  s.rough = mix(s.rough, min(1.0, studioRoughness + 0.12 * (1.0 - surface) + 0.11 * (relief - 0.5)), d.amount);
+  s.height = mix(s.height, studioSize * height, d.amount);
+}
+
 void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
+  if (studioEffect == ${e('tree-bark')}) {
+    studioTreeBark(d, s);
+    return;
+  }
   vec3 p = d.p * d.f;
   vec2 q = d.q * d.f;
   float height = 0.0, shade = 0.0, rough = 0.0;

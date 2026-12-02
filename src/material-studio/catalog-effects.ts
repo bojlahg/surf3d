@@ -1,7 +1,7 @@
 // Each detail group compiles independently and shares the same sample contract.
 const groups = {
   substance: ['aggregate', 'bark', 'bloom', 'chalk', 'crystal', 'facets', 'fracture', 'grit', 'hammered', 'layers', 'metallic-flake',
-    'nodes', 'ore', 'pebbles', 'pits', 'pores', 'relief', 'rings', 'salt', 'speckle', 'splinters', 'strata', 'timber', 'trowel', 'veins'],
+    'nodes', 'ore', 'pebbles', 'pits', 'pores', 'relief', 'rings', 'salt', 'speckle', 'splinters', 'strata', 'timber', 'tree-bark', 'trowel', 'veins'],
   structure: ['braid', 'chain', 'fasteners', 'feather', 'fibers', 'flutes', 'grate', 'hair', 'knit', 'lace', 'lathe',
     'links', 'ornament', 'perforated', 'pile', 'rebar', 'rope', 'ruts', 'scales', 'scutes', 'shells', 'tread', 'weld'],
   weather: ['bubbles', 'chips', 'cracks', 'drips', 'droplets', 'folds', 'freckles', 'frost', 'glaze', 'grime', 'interference',

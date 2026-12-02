@@ -101,6 +101,7 @@ function start() {
     wear.value = String(assignment.wear);
     get('wear-row').hidden = preset.wear === undefined;
     get('brush-direction').hidden = preset.finish !== 'brushed';
+    get('bark-direction').hidden = preset.profile?.effect !== 'tree-bark';
     get('detail-settings').hidden = !preset.profile?.effect;
     detailStrength.value = String(assignment.detailStrength ?? 1);
     detailFrequency.value = String(assignment.detailFrequency ?? 1);
