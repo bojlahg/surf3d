@@ -4,6 +4,7 @@ import { parseProject, projectExtension, serializeProject } from '../project/fil
 import type { ProjectFile } from '../project/file.ts';
 import type { Unit } from '../core/model.ts';
 import type { MeshFormat } from '../io/mesh-export.ts';
+import type { createEditorDialogs } from './dialogs.ts';
 
 function download(data: Blob, filename: string) {
   const url = URL.createObjectURL(data);
@@ -28,6 +29,7 @@ function newProjectId(): string {
 
 export function createProjectActions(
   model: ReturnType<typeof createDocument>,
+  dialogs: ReturnType<typeof createEditorDialogs>,
   units: () => Unit,
   resetWorkspace: (projectUnits: Unit) => void,
   notify: (message: string, error?: boolean) => void,
@@ -70,7 +72,11 @@ export function createProjectActions(
   }
 
   function confirmReplace() {
-    return !dirty() || window.confirm('Discard unsaved changes to the current project?');
+    return !dirty() || dialogs.confirm({
+      title: 'Discard unsaved changes?',
+      message: `Changes to “${name}” will be lost.`,
+      accept: 'Discard', danger: true,
+    });
   }
 
   function install(project: ProjectFile) {
@@ -83,10 +89,18 @@ export function createProjectActions(
     refresh();
   }
 
-  function save(saveAs = false) {
-    const proposed = saveAs ? window.prompt('Save project as', name) : name;
+  const projectName = (value: string) => value.trim().replace(/\.(s3d|surfer3d)$/i, '').trim();
+
+  async function save(saveAs = false) {
+    const proposed = saveAs ? await dialogs.askText({
+      title: 'Save project as',
+      label: 'Project name',
+      value: name,
+      accept: 'Save',
+      validate: value => projectName(value) ? undefined : 'Enter a project name.',
+    }) : name;
     if (proposed === null) return;
-    const nextName = proposed.trim().replace(/\.(s3d|surfer3d)$/i, '').trim();
+    const nextName = projectName(proposed);
     if (!nextName) {
       notify('Enter a project name.', true);
       return;
@@ -103,8 +117,8 @@ export function createProjectActions(
     } catch (error) { notify(`Save failed. ${errorText(error)}`, true); }
   }
 
-  newButton.addEventListener('click', () => {
-    if (!confirmReplace()) return;
+  newButton.addEventListener('click', async () => {
+    if (opening || !(await confirmReplace())) return;
     install({
       projectId: newProjectId(), name: 'Untitled', units: 'm', graph: emptyGraph(),
       nextIds: { vertex: 1, edge: 1, surface: 1 },
@@ -120,7 +134,7 @@ export function createProjectActions(
     refresh();
     try {
       const project = parseProject(await file.text());
-      if (!confirmReplace()) return;
+      if (!(await confirmReplace())) return;
       install(project);
       notify(`Opened ${file.name}.`);
     } catch (error) { notify(`Open failed. ${errorText(error)}`, true); }

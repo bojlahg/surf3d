@@ -17,6 +17,7 @@ import type { ScreenPoint } from '../tools/plane-snap.ts';
 import { insideRectangle, screenRectangle } from '../view/picking.ts';
 import type { ScreenRectangle } from '../view/picking.ts';
 import type { createViewport, PlaneMode } from '../view/viewport.ts';
+import type { DisplayMode } from '../view/generated-mesh.ts';
 import { views } from '../view/views.ts';
 import type { View } from '../view/views.ts';
 import { createSurfaceEditor } from './surfaces.ts';
@@ -27,12 +28,13 @@ import { createObjectEditor } from './objects.ts';
 import { createRadialArrayEditor } from './radial-array.ts';
 import { createObjectTree } from './object-tree.ts';
 import { createMeshTools } from './mesh-tools.ts';
+import { createEditorDialogs } from './dialogs.ts';
 
 type Tool = 'select' | 'object' | 'vertex' | 'line' | 'bezier' | 'primitive' | 'move' | 'connect';
 type SelectionMode = 'replace' | 'add' | 'subtract';
 type Viewport = NonNullable<ReturnType<typeof createViewport>>;
 interface Proposal { endpoint: Endpoint; position: Vec3; source: string }
-interface Pane { container: HTMLElement; viewport: Viewport; dimension: HTMLOutputElement }
+interface Pane { container: HTMLElement; viewport: Viewport; dimension: HTMLOutputElement; display: HTMLSelectElement }
 interface Press { point: ScreenPoint; id: number; canBox: boolean; dragged: boolean }
 
 const dragThreshold = 4;
@@ -77,6 +79,14 @@ function selectionMode(event: MouseEvent): SelectionMode {
 
 export function createWorkspace(standard: Pane[], sketch: Pane) {
   const model = createDocument();
+  const dialogs = createEditorDialogs(open => {
+    if (open) {
+      cancelPress();
+      view.stopFly();
+      view.cancelMove();
+    }
+    view.setNavigationActive(!open);
+  });
   const panes = [...standard, sketch];
   const standardLayout = get('standard-views');
   const workspaceMode = get<HTMLSelectElement>('workspace-mode');
@@ -85,6 +95,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   let pane = standardPane;
   let view = pane.viewport;
   let maximized: Pane | null = null;
+  const previousDisplay = new Map<Pane, Exclude<DisplayMode, 'uv'>>();
   const cameraSelect = get<HTMLSelectElement>('camera');
   const planeSelect = get<HTMLSelectElement>('plane');
   const unitSelect = get<HTMLSelectElement>('units');
@@ -143,7 +154,9 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   let visibilityRevision = 0;
 
   const drawing = () => tool === 'vertex' || tool === 'line' || tool === 'bezier' || tool === 'primitive';
-  const frameworkVisible = () => surfaceEditor.frameworkVisible || drawing() || tool === 'move' || tool === 'connect' || contour.length > 0 || radialArray.picking;
+  const displayMode = (target = pane) => target.display.value as DisplayMode;
+  const frameworkVisible = (target = pane) => surfaceEditor.frameworkVisible(displayMode(target)) ||
+    (target === pane && (drawing() || tool === 'move' || tool === 'connect' || contour.length > 0 || radialArray.picking));
   const measure = (value: number) => `${format(value * unitScale[unit])} ${unit}`;
   const positionOf = (endpoint: Endpoint) => endpoint.kind === 'vertex' ? vertexPosition(model.graph, endpoint.id) : endpoint.position;
   const lengthOf = (id: Id) => curveLength(edgeCurve(model.graph, model.graph.edges.get(id)!));
@@ -151,7 +164,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   const depth = () => pane === sketch ? view.offset : 0;
   const primitivePlane = () => drawingPlane() ?? view.plane;
   const surfaceEditor = createSurfaceEditor(model, apply, requestDraw, refreshGizmo, () => ({ name: unit, scale: unitScale[unit] }), hiddenSurfaces);
-  const meshTools = createMeshTools(model.surfaceMeshes, settings => apply({ type: 'set-uv', settings }, 'UV layout applied.'), selectIssue, selectUvIsland);
+  const meshTools = createMeshTools(model.surfaceMeshes, settings => apply({ type: 'set-uv', settings }, 'UV layout applied.'),
+    selectIssue, selectUvIsland, enabled => setPaneDisplay(pane, enabled ? 'uv' : previousDisplay.get(pane) ?? 'overlay'));
   const objectTree = createObjectTree({
     select: (id, event) => selectObject(id, selectionMode(event)),
     rename: renameObject,
@@ -181,7 +195,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       requestDraw();
     },
   );
-  const project = createProjectActions(model, () => unit, resetWorkspace, notify);
+  const project = createProjectActions(model, dialogs, () => unit, resetWorkspace, notify);
 
   function requestDraw() {
     for (const candidate of panes) candidate.viewport.requestDraw();
@@ -315,7 +329,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     if (!drawing() && tool !== 'connect' && selected?.kind === 'edge' && activeHandle && !hiddenEdges.has(selected.id)) {
       target = { kind: 'handle', id: selected.id, handle: activeHandle };
     }
-    if (!drawing() && tool !== 'connect' && surfaceEditor.target) target = surfaceEditor.target;
+    if (!drawing() && tool !== 'connect') target = surfaceEditor.target(displayMode()) ?? target;
     const position = target ? targetPosition(target) : undefined;
     const plane = target?.kind === 'guide' ? surfaceEditor.guidePlane(target) : undefined;
     const object = radialArray.picking ? undefined : currentObjectState()?.target;
@@ -391,8 +405,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       else if (vertices.has(id)) matches.push({ kind: 'vertex', id });
     }
     if (!matches.length) return;
-    const display = get<HTMLSelectElement>('display-mode');
-    if (matches.some(entity => entity.kind !== 'surface') && display.value !== 'wire') display.value = 'overlay';
+    if (matches.some(entity => entity.kind !== 'surface') && displayMode() !== 'wire') setPaneDisplay(pane, 'overlay');
     visibilityRevision++;
     switchTool('select');
     updateSelection(matches, 'replace');
@@ -516,7 +529,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
         .map(({ id }) => ({ kind, id }));
     }
     if (kind === 'surface') {
-      const { meshes, mode, previewId } = surfaceEditor.paint(null);
+      const { meshes, mode, previewId } = surfaceEditor.paint(null, displayMode());
       if (mode !== 'wire') return [...graph.surfaces.keys()].filter(id => id !== previewId && !hiddenSurfaces.has(id) && meshes.get(id)?.vertices.every(enclosed))
         .map(id => ({ kind, id }));
     }
@@ -603,8 +616,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       ? sub(moving.position, moving.target.pivot) : null;
     const previewMove = offset ? null : moving;
     camera.setModelOffset(offset);
-    const patches = surfaceEditor.paint(previewMove);
-    const showFramework = frameworkVisible();
+    const patches = surfaceEditor.paint(previewMove, displayMode(target));
+    const showFramework = frameworkVisible(target);
     const visualSelection = currentObjectState()?.paint ?? selection;
     const wireKey = JSON.stringify([hover?.id, snap?.key, draftPoints, draftPath, previewMove, objectMotion?.transform, activeHandle, visibilityRevision, showFramework, surfaceEditor.contourColor]);
     const surfaceKey = JSON.stringify([visibilityRevision, showFramework, patches.mode, patches.previewId, patches.activeGuide, patches.ribbons.length,
@@ -690,7 +703,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       if (tool === 'select') {
         let closest = 10;
         let picked: Extract<MoveTarget, { kind: 'guide' }> | undefined;
-        for (const guide of surfaceEditor.paint(moving).guides) {
+        for (const guide of surfaceEditor.paint(moving, displayMode()).guides) {
           const position = view.project(guide.position);
           if (!position) continue;
           const separation = Math.hypot(point.x - position.x, point.y - position.y);
@@ -762,11 +775,22 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     switchTool('select');
   }
 
-  function deleteSelection() {
-    if (!selected) return;
-    const affected = dependentSurfaces(model.graph, selected);
-    if (affected.length && !window.confirm(`Delete ${title(selected)} and ${affected.map(surface => title({ kind: 'surface', id: surface.id })).join(', ')}?`)) return;
-    apply({ type: 'delete', entity: selected, cascade: Boolean(affected.length) }, 'Selection deleted.');
+  async function deleteSelection() {
+    const entity = selected;
+    if (!entity || dialogs.open) return;
+    const revision = model.graph;
+    const affected = dependentSurfaces(revision, entity);
+    if (affected.length) {
+      const list = affected.slice(0, 6).map(surface => title({ kind: 'surface', id: surface.id })).join(', ');
+      const other = affected.length - 6;
+      const approved = await dialogs.confirm({
+        title: `Delete ${title(entity)}?`,
+        message: `This also deletes ${list}${other > 0 ? ` and ${other} more` : ''}.`,
+        accept: 'Delete', danger: true,
+      });
+      if (!approved || model.graph !== revision) return;
+    }
+    apply({ type: 'delete', entity, cascade: Boolean(affected.length) }, 'Selection deleted.');
   }
 
   function readCoordinates(form: HTMLFormElement): Vec3 {
@@ -805,7 +829,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     const positions = [...selection.values()].map(({ kind, id }) => {
       if (kind === 'vertex') return vertexPosition(graph, id);
       if (kind === 'edge') return evaluateCurve(edgeCurve(graph, graph.edges.get(id)!), 0.5);
-      meshes ??= surfaceEditor.paint(null).meshes;
+      meshes ??= surfaceEditor.paint(null, displayMode()).meshes;
       return centroid(meshes.get(id)!.vertices);
     });
     view.framePoint(centroid(positions));
@@ -825,8 +849,25 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       refreshGizmo();
     }
     view.setNavigationActive(true);
+    meshTools.showChecker(displayMode() === 'uv');
     for (const candidate of panes) candidate.container.dataset.active = String(candidate === pane);
     requestDraw();
+  }
+
+  function updatePaneDisplay(target: Pane) {
+    const mode = displayMode(target);
+    if (mode !== 'uv') previousDisplay.set(target, mode);
+    if (target === pane) {
+      meshTools.showChecker(mode === 'uv');
+      refreshGizmo();
+    }
+    target.viewport.requestDraw();
+  }
+
+  function setPaneDisplay(target: Pane, mode: DisplayMode) {
+    if (mode === displayMode(target)) return;
+    target.display.value = mode;
+    updatePaneDisplay(target);
   }
 
   function setWorkspace(focusPane = false) {
@@ -856,6 +897,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     const button = target.container.querySelector<HTMLButtonElement>('.pane-name')!;
     target.container.dataset.view = kind;
     target.container.setAttribute('aria-label', `${definition.label} viewport`);
+    target.display.setAttribute('aria-label', `${target === sketch ? 'Workplane Sketch' : definition.label} display mode`);
     button.textContent = definition.label;
     const alternate = `Right-click for ${views[definition.opposite].label}`;
     if (target === sketch) {
@@ -907,6 +949,11 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       },
     });
     targetPane.container.addEventListener('focusin', () => activatePane(targetPane));
+    targetPane.display.addEventListener('pointerdown', () => activatePane(targetPane));
+    targetPane.display.addEventListener('change', () => {
+      updatePaneDisplay(targetPane);
+      if (targetPane !== pane) activatePane(targetPane);
+    });
     const title = targetPane.container.querySelector<HTMLButtonElement>('.pane-name')!;
     title.addEventListener('click', () => {
       if (targetPane === sketch) activatePane(targetPane);
@@ -1061,6 +1108,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       camera.setHeld(false);
     });
     target.container.addEventListener('wheel', event => {
+      if (event.target !== camera.canvas) return;
       activatePane(target);
       const shiftPlane = target === sketch && drawing() && !event.ctrlKey && !event.metaKey;
       if (!camera.locked && !camera.flying && !shiftPlane) return;
@@ -1112,6 +1160,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     view.setHeld(false);
   });
   document.addEventListener('keydown', event => {
+    if (dialogs.open || (event.target instanceof HTMLSelectElement && event.target.classList.contains('pane-display'))) return;
     const key = event.key.toLowerCase();
     const viewportFocus = event.target === pane.container || event.target === document.body || (view.flying && event.target === flyButton);
     if (key === 'tab' && viewportFocus && !event.defaultPrevented && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {

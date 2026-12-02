@@ -26,6 +26,8 @@ The Windows scripts install locked dependencies on a fresh checkout. `run.cmd` b
 
 The **Standard** workspace opens with synchronized Top, Left, Front, and Perspective views. Click a pane to activate it. Click its name to maximize it or restore the four-pane layout. Right-click a view name in either workspace to switch between Top and Bottom, Left and Right, Front and Back, or Perspective and Ortho. Perspective and Ortho share the same viewing direction and framing at the orbit target. Draw in the axis-aligned panes, middle-drag to pan, and scroll to zoom. Right-drag in Perspective or Ortho to orbit. **Frame origin** or `Home` resets the active camera. `F` frames the selection.
 
+Use the menu in the upper-right corner of any viewport to switch that pane to **Wireframe**, **Shaded**, **Overlay**, or **UV Checker**. Workplane Sketch has its own display mode.
+
 Press `Tab` in a viewport to switch between **Standard** and **Workplane Sketch**. You can also use the **Workspace** menu. Workplane Sketch has a single viewport and an adjustable drawing plane. In **Auto**, the workplane switches as you rotate the camera. Use the **Workplane** menu to lock `XY`, `XZ`, or `YZ`. Each plane keeps its own offset. In **Vertex**, **Line**, and **Bézier**, scroll to move the plane by the configured step and use `Ctrl+Wheel` to zoom. Change depth between clicks to draw between different levels. Vertex snap reuses existing vertices on the active plane. Grid snap rounds new positions to the grid.
 
 With Perspective active in either workspace, move horizontally with `W/A/S/D`. Use `Q` to descend and `E` to ascend along world Y. Click **Fly** for mouse look. If the browser blocks pointer lock, drag in the viewport to look around. Press `Esc` to exit Fly.
@@ -66,7 +68,7 @@ Set **Refinement** to 0, 1, or 2 for base, double, or quadruple resolution along
 
 Select a surface or one of its boundary edges to show its direction handles. Select a handle in the viewport or choose its boundary edge and position in the Inspector. Use the gizmo or enter an offset, add a midpoint guide, or reset the edge's guides to Auto. In **Flat**, the guide gizmo moves in the patch plane. Apply **Guided** to the surface to use directions that leave its plane. A shared edge keeps the same shape on both patches while each patch uses its own directions.
 
-Select a shared edge to see its two adjacent patches and both guide sets. Use **Display** to switch between the framework, surface fill, and quad overlay. The viewport picks framework elements when the framework is displayed. **Guide preview** shows how a patch leaves its boundary. Undo and Redo restore surface settings and guides with the rest of the model history.
+Select a shared edge to see its two adjacent patches and both guide sets in **Wireframe** or **Overlay**. The viewport picks framework elements when the framework is displayed. **Guide preview** shows how a patch leaves its boundary. Undo and Redo restore surface settings and guides with the rest of the model history.
 
 For a selected edge or surface, toggle **Show in viewport** in the Inspector. Use **Select by ID** to select a hidden edge or surface, or **Show hidden geometry** to reveal all hidden geometry. Drag the dividers to resize the side panels, or focus a divider and use the left and right arrows. The browser remembers panel sizes and collapsed states locally.
 
@@ -76,7 +78,7 @@ For a selected edge or surface, toggle **Show in viewport** in the Inspector. Us
 2. Use **Open** to restore a project from `.s3d` or from a legacy version 3 `.surfer3d` file. Opening restores construction IDs, curves, custom guides, surface settings, display units, and shared refinement. It starts a fresh Undo/Redo history.
 3. Select **FBX**, **GLB**, **OBJ**, or **PLY**, then use **Export Mesh**. Each format exports the generated surfaces with normals in meters and with Y up. FBX, OBJ, and PLY store quads. GLB stores triangles. Use `.s3d` to continue editing the frame and patch parameters.
 
-The **Unsaved** indicator tracks edits and display-unit changes since the last save. **New** and **Open** ask before discarding edits, and supported browsers warn before a dirty page closes or reloads. Open checks the full document before replacing the current model.
+The **Unsaved** indicator tracks edits and display-unit changes since the last save. **New** and **Open** ask before discarding edits. **Save As** and dependent surface deletion also use a centered editor dialog. Press `Esc` to cancel. Supported browsers warn before a dirty page closes or reloads. Open checks the full document before replacing the current model.
 
 The [example projects](examples/README.md) include nineteen editable `.s3d` models, including curved shells, multipart assemblies, and automotive geometry.
 
@@ -88,7 +90,7 @@ Use the [local CLI](docs/CLI.md) to build editable `.s3d` projects from JSON, in
 
 In the Inspector, **Mesh diagnostics → Check solid** reports issues by object. Select an issue to reveal its edges, vertices, or patches.
 
-Open **UV Editor** in the toolbar and choose **Generate UV** to create a packed atlas beside the 3D workspace. Saved layouts appear automatically when the editor is open. Scroll to zoom, middle-drag to pan, and use **Fit** to frame the atlas. In **Select**, click an island or drag a box with the left mouse button to select every fully enclosed island. `Shift` adds to the selection and `Ctrl` removes from it. Selection highlights the corresponding patches in 3D. Use **3D Checker** to toggle the texture on the model.
+Open **UV Editor** in the toolbar and choose **Generate UV** to create a packed atlas beside the 3D workspace. Saved layouts appear automatically when the editor is open. Scroll to zoom, middle-drag to pan, and use **Fit** to frame the atlas. In **Select**, click an island or drag a box with the left mouse button to select every fully enclosed island. `Shift` adds to the selection and `Ctrl` removes from it. Selection highlights the corresponding patches in 3D. Use **3D Checker** to toggle the texture in the active viewport.
 
 Use **Move** (`G`), **Rotate** (`R`), and **Scale** (`S`) to drag the selected islands. Rotation and uniform scaling use the selection center. **FFD** (`F`) uses a 3 × 3 control lattice. Drag several controls, then choose **Apply FFD** or press `Enter` to commit one edit. Use `Esc` or **Cancel** to discard the preview. `Q` returns to **Select**. Each editing tool operates on complete islands, including when you select a single patch of a joined island.
 

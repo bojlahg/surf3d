@@ -86,10 +86,6 @@
           <label><input type="checkbox" id="grid" checked /> Grid</label>
           <label><input type="checkbox" id="vertex-snap" checked /> Vertex snap</label>
           <label><input type="checkbox" id="grid-snap" checked /> Grid snap</label>
-          <label for="display-mode">Display</label>
-          <select id="display-mode">
-            <option value="overlay">Overlay</option><option value="surface">Surface</option><option value="wire">Wire</option><option value="uv">UV Checker</option>
-          </select>
           <label><input type="checkbox" id="show-guides" checked /> Surface handles</label>
           <label><input type="checkbox" id="show-guide-preview" /> Guide preview</label>
         </div>
@@ -116,12 +112,22 @@
       <div id="standard-views" class="standard-views" aria-label="Standard viewports"></div>
       <template id="standard-pane">
         <section class="viewport" tabindex="0">
-          <header class="pane-bar"><button type="button" class="pane-name"></button></header>
+          <header class="pane-bar">
+            <button type="button" class="pane-name"></button>
+            <select class="pane-display" aria-label="Viewport display">
+              <option value="overlay">Overlay</option><option value="surface">Shaded</option><option value="wire">Wireframe</option><option value="uv">UV Checker</option>
+            </select>
+          </header>
           <output class="edge-dimension" hidden></output>
         </section>
       </template>
       <section id="viewport" class="viewport sketch-view" aria-label="Workplane Sketch viewport" tabindex="0" hidden>
-        <header class="pane-bar"><button type="button" class="pane-name"></button></header>
+        <header class="pane-bar">
+          <button type="button" class="pane-name"></button>
+          <select class="pane-display" aria-label="Workplane Sketch display">
+            <option value="overlay">Overlay</option><option value="surface">Shaded</option><option value="wire">Wireframe</option><option value="uv">UV Checker</option>
+          </select>
+        </header>
         <output id="plane-status" class="plane-status" aria-label="Active workplane"></output>
         <output id="origin-label" class="origin-label" hidden></output>
         <output id="shifted-origin-label" class="origin-label shifted-origin-label" hidden></output>
@@ -139,7 +145,7 @@
           <button type="submit" form="uv-form" id="generate-uv" disabled>Generate UV</button>
           <button type="submit" form="uv-pack-form" id="pack-uv" title="Pack the generated islands using the Inspector settings" disabled>Pack</button>
           <button type="button" id="uv-fit" disabled title="Fit atlas (Home)">Fit</button>
-          <button type="button" id="uv-checker" aria-pressed="false" disabled>3D Checker</button>
+          <button type="button" id="uv-checker" aria-pressed="false" title="Toggle the UV checker in the active viewport" disabled>3D Checker</button>
           <output id="uv-island-count" aria-live="polite"></output>
           <div class="uv-edit-tools" role="group" aria-label="UV editing tools">
             <button type="button" data-uv-tool="select" aria-pressed="true" title="Select (Q). Click or drag a box. Shift adds, Ctrl removes.">Select</button>
@@ -409,6 +415,21 @@
       <output id="pointer-status" aria-live="off"></output>
       <span class="camera-help" id="camera-help">Right-drag to orbit · Middle-drag to pan</span>
     </footer>
+    <dialog id="editor-dialog" class="editor-dialog" aria-labelledby="editor-dialog-title" aria-describedby="editor-dialog-message">
+      <form method="dialog">
+        <h2 id="editor-dialog-title"></h2>
+        <p id="editor-dialog-message"></p>
+        <label class="editor-dialog-field" hidden>
+          <span id="editor-dialog-label"></span>
+          <input id="editor-dialog-input" type="text" autocomplete="off" aria-describedby="editor-dialog-error" />
+        </label>
+        <p id="editor-dialog-error" class="error" role="alert" hidden></p>
+        <div class="editor-dialog-actions">
+          <button type="button" id="editor-dialog-cancel">Cancel</button>
+          <button type="submit" id="editor-dialog-accept"></button>
+        </div>
+      </form>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

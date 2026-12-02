@@ -44,7 +44,6 @@ export function createSurfaceEditor(
   const guideForm = get<HTMLFormElement>('surface-guide-form');
   const guideEdge = get<HTMLSelectElement>('surface-guide-edge');
   const guideT = get<HTMLSelectElement>('surface-guide-t');
-  const display = get<HTMLSelectElement>('display-mode');
   const showGuides = get<HTMLInputElement>('show-guides');
   const showRibbon = get<HTMLInputElement>('show-guide-preview');
   const meshMap = model.surfaceMeshes;
@@ -273,9 +272,9 @@ export function createSurfaceEditor(
     });
   }
 
-  const showsFramework = () => display.value === 'wire' || display.value === 'overlay';
+  const showsFramework = (mode: DisplayMode) => mode === 'wire' || mode === 'overlay';
 
-  function paint(moving: Drag | null): SurfacePaint {
+  function paint(moving: Drag | null, mode: DisplayMode): SurfacePaint {
     if (moving !== previousDrag) {
       previousDrag = moving;
       dragPreview = undefined;
@@ -289,8 +288,7 @@ export function createSurfaceEditor(
     const collection = dragPreview?.meshes ?? meshMap(graph);
     const ids = selected?.kind === 'surface' ? [selected.id] : selected?.kind === 'edge' ?
       (surfaceAdjacency(model.graph).get(selected.id) ?? []).map(patch => patch.id) : [];
-    const mode = display.value as DisplayMode;
-    const sides = !draft && showsFramework() && (showGuides.checked || showRibbon.checked) ? ids.filter(id => !hidden.has(id)).map((id, index) => ({
+    const sides = !draft && showsFramework(mode) && (showGuides.checked || showRibbon.checked) ? ids.filter(id => !hidden.has(id)).map((id, index) => ({
       id, color: surfaceColors[index % surfaceColors.length],
       guides: (collection.get(id)?.guides ?? []).filter(guide => selected?.kind !== 'edge' || guide.edgeId === selected.id),
     })) : [];
@@ -356,18 +354,17 @@ export function createSurfaceEditor(
     const patch = surface();
     if (patch) commit({ type: 'reset-guide', id: patch.id, edgeId: guideEdge.value }, 'Boundary guides reset to Auto.');
   });
-  display.addEventListener('change', () => { refreshGizmo(); redraw(); });
   showGuides.addEventListener('change', () => { refreshGizmo(); redraw(); });
   showRibbon.addEventListener('change', redraw);
 
   return {
     refresh, paint, cancelPreview, focusGuide, locateGuide, guidePlane, editCommand,
     get previewId() { return preview?.selection?.id ?? null; },
-    get frameworkVisible() {
-      return showsFramework() || ![...(preview?.graph ?? model.graph).surfaces.keys()].some(id => !hidden.has(id));
+    frameworkVisible(mode: DisplayMode) {
+      return showsFramework(mode) || ![...(preview?.graph ?? model.graph).surfaces.keys()].some(id => !hidden.has(id));
     },
-    get target() {
-      return showGuides.checked && showsFramework() && !draft &&
+    target(mode: DisplayMode) {
+      return showGuides.checked && showsFramework(mode) && !draft &&
         activeGuide && activeGuide.id === selected?.id && !hidden.has(activeGuide.id) ? activeGuide : null;
     },
     get contourColor() { return contourError ? 0xff7878 : suggested ? 0x79e0a5 : 0x89c2ff; },

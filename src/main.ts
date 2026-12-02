@@ -12,7 +12,8 @@ const panes = standardViews.map(kind => {
   const viewport = createViewport(container);
   viewport?.setView(kind);
   viewport?.setPlaneMode(views[kind].plane ?? 'XZ');
-  return { container, viewport, dimension: container.querySelector<HTMLOutputElement>('.edge-dimension')! };
+  return { container, viewport, dimension: container.querySelector<HTMLOutputElement>('.edge-dimension')!,
+    display: container.querySelector<HTMLSelectElement>('.pane-display')! };
 });
 const sketchContainer = document.querySelector<HTMLElement>('#viewport')!;
 const sketch = createViewport(sketchContainer);
@@ -21,6 +22,7 @@ if (sketch && ready) {
   createWorkspace(panes.map(pane => ({ ...pane, viewport: pane.viewport! })), {
     container: sketchContainer, viewport: sketch,
     dimension: sketchContainer.querySelector<HTMLOutputElement>('.edge-dimension')!,
+    display: sketchContainer.querySelector<HTMLSelectElement>('.pane-display')!,
   });
 } else {
   document.querySelector<HTMLElement>('#viewport-error')!.hidden = false;

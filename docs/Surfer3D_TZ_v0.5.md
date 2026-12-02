@@ -162,11 +162,14 @@ Base npm commands: `npm run dev`, `npm run typecheck`, `npm run test`, `npm run 
 
 ### 4.3 Display modes
 
-1. **Wire:** framework, vertices, splines, and measurements; no surface fill.
-2. **Surface:** opaque, uniformly shaded patches, optionally with highlighted outlines.
-3. **Overlay:** surfaces + generated quad wireframe + construction edges.
+Each standard viewport and the Workplane Sketch viewport has an independent display mode in its upper-right corner.
 
-While preparing a surface, its contour is highlighted. The preview must not replace the framework until confirmed. The preview may show the **computed** tangent direction, but editable guides appear only after `Create Surface / Apply`. `Guides` and `Guide preview` are overlays for existing patches available in `Wire` and `Overlay`.
+1. **Wireframe:** framework, vertices, splines, and measurements without surface fill.
+2. **Shaded:** opaque, uniformly shaded patches, optionally with highlighted outlines.
+3. **Overlay:** surfaces + generated quad wireframe + construction edges.
+4. **UV Checker:** shaded surfaces with the UV test texture.
+
+While preparing a surface, its contour is highlighted. The preview must not replace the framework until confirmed. The preview may show the **computed** tangent direction, but editable guides appear only after `Create Surface / Apply`. `Guides` and `Guide preview` are overlays for existing patches available in `Wireframe` and `Overlay`.
 
 ### 4.4 Primary shortcuts
 
@@ -654,6 +657,7 @@ Expensive regeneration can move into a Web Worker later; this is not a separate 
 ### Native project
 
 - `New`, `Open .s3d`, and `Save Project` / `Save As` (the browser downloads a file).
+- Center the editor dialogs for Save As, discarding changes, and deleting dependent surfaces. Keep keyboard focus inside the dialog while it is open and return focus when it closes. Escape cancels the action.
 - Save the framework, Bézier handles, **only user-defined `surfaceGuide` values belonging to existing patches**, shape/topology settings, display units, and global refinement settings. Recompute Auto directions when loading.
 - S3D version 1 identifies files with `"format": "Surfer3D"` and `"version": 1`. The metadata, construction vertices and edges, and patch parameters use the JSON structure in §10. Geometry coordinates and offsets use meters. The `units` field controls display.
 - Component refinement is keyed by the lowest surface ID string in each connected group. Optional entity counters preserve reserved IDs. Optional Minimal partition indices preserve the selected layout. An explicit null partition records the triangular fallback.

@@ -16,6 +16,7 @@ export function createMeshTools(
   saveUv: (settings: UvSettings) => boolean,
   selectIssue: (ids: readonly Id[]) => void,
   selectIsland: (ids: readonly Id[], event: PointerEvent) => void,
+  setChecker: (enabled: boolean) => void,
 ) {
   const diagnostics = get('mesh-diagnostics'), meshReport = get('mesh-report'), meshIssues = get('mesh-issues');
   const uvTools = get('uv-tools'), uvReport = get('uv-report'), uvIssues = get('uv-issues');
@@ -27,12 +28,11 @@ export function createMeshTools(
   const pack = get<HTMLButtonElement>('pack-uv'), packForm = get<HTMLFormElement>('uv-pack-form'), packError = get('uv-pack-error');
   const resolution = get<HTMLInputElement>('uv-pack-resolution'), padding = get<HTMLInputElement>('uv-pack-padding'), rotate = get<HTMLInputElement>('uv-pack-rotate');
   const method = get<HTMLSelectElement>('uv-pack-method');
-  const checker = get<HTMLButtonElement>('uv-checker'), display = get<HTMLSelectElement>('display-mode');
+  const checker = get<HTMLButtonElement>('uv-checker');
   const viewport = createUvViewport(selectIsland, updates => {
     if (!graph.uv) return false;
     return saveUv({ ...graph.uv, edits: mergeUvEdits(graph.uv.edits ?? [], updates) });
   });
-  let previousDisplay = display.value;
   let preview: UvAtlas | undefined;
   let graph: ConstructionGraph;
   let selected: EntityRef | null;
@@ -93,12 +93,6 @@ export function createMeshTools(
     } else viewport.cancel();
   }
 
-  function setDisplay(mode: string) {
-    if (mode === display.value) return;
-    display.value = mode;
-    display.dispatchEvent(new Event('change'));
-  }
-
   function clearPreview() {
     if (!preview) return;
     preview = undefined;
@@ -108,11 +102,7 @@ export function createMeshTools(
   }
 
   toggle.addEventListener('click', () => setEditor(editor.hasAttribute('hidden')));
-  checker.addEventListener('click', () => setDisplay(display.value === 'uv' ? previousDisplay : 'uv'));
-  display.addEventListener('change', () => {
-    if (display.value !== 'uv') previousDisplay = display.value;
-    checker.setAttribute('aria-pressed', String(display.value === 'uv'));
-  });
+  checker.addEventListener('click', () => setChecker(checker.getAttribute('aria-pressed') !== 'true'));
   for (const control of [layout, projection, axis, seam, sharpAngle]) control.addEventListener('change', () => {
     showFields();
     clearPreview();
@@ -149,7 +139,7 @@ export function createMeshTools(
     clearPreview();
     if ((!sameSettings(settings) || graph.uv?.edits?.length) && !saveUv(settings)) return;
     setEditor(true);
-    setDisplay('uv');
+    setChecker(true);
   });
   get('check-uv').addEventListener('click', () => {
     if (!get<HTMLFormElement>('uv-form').reportValidity()) return;
@@ -180,6 +170,7 @@ export function createMeshTools(
 
   return {
     resetViewport: viewport.resetView,
+    showChecker(enabled: boolean) { checker.setAttribute('aria-pressed', String(enabled)); },
     refresh(next: ConstructionGraph, entity: EntityRef | null, selectedSurfaces: ReadonlySet<Id> | undefined, highlighted: ReadonlySet<Id>) {
       const changed = graph !== next;
       const uvChanged = changed && (!graph || graph.uv !== next.uv);
@@ -209,7 +200,6 @@ export function createMeshTools(
       diagnostics.hidden = uvTools.hidden = !next.surfaces.size;
       pack.disabled = packForm.hidden = !next.uv || !next.surfaces.size;
       checker.disabled = generate.disabled = !next.surfaces.size;
-      checker.setAttribute('aria-pressed', String(display.value === 'uv'));
       showFields();
       viewport.select(highlighted);
       if (changed) showAtlas();

@@ -189,8 +189,9 @@ button:disabled { opacity: 0.48; }
 .standard-views { display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
 .standard-views[hidden] { display: none; }
 .standard-views.maximized { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-.pane-bar { position: absolute; z-index: 1; inset: 0.55rem 0.6rem auto; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+.pane-bar { position: absolute; z-index: 1; inset: 0.55rem 0.6rem auto; display: flex; justify-content: space-between; align-items: center; gap: 0.35rem; pointer-events: none; }
 .pane-name { padding: 0.2rem 0.4rem; border-radius: 4px; background: #181f27; font-size: 0.78rem; color: var(--muted); pointer-events: auto; cursor: pointer; }
+.pane-display { min-width: 0; max-width: 53%; padding: 0.2rem 0.32rem; background: #181f27; font-size: 0.78rem; color: var(--muted); pointer-events: auto; cursor: pointer; }
 .viewport[data-active='true'] .pane-name { color: var(--accent); }
 #handle-form { margin-top: 0.65rem; }
 
@@ -243,6 +244,30 @@ footer {
 #tool-status.error { color: #ffaaaa; max-width: 100%; max-height: 7rem; overflow: auto; overflow-wrap: anywhere; white-space: pre-line; }
 #pointer-status { color: var(--accent); font-family: ui-monospace, monospace; }
 .camera-help { margin-left: auto; }
+
+.editor-dialog {
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 1.1rem;
+  border: 1px solid #414e5d;
+  border-radius: 8px;
+  background: var(--panel);
+  color: inherit;
+  box-shadow: 0 12px 38px #0b1019b3;
+}
+.editor-dialog::backdrop { background: #0a1018a6; }
+.editor-dialog form { display: grid; gap: 0.75rem; }
+.editor-dialog h2 { margin: 0; font-size: 1.12rem; font-weight: 650; }
+.editor-dialog p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.editor-dialog p.error { color: #ffaaaa; }
+.editor-dialog-field:not([hidden]) { display: grid; gap: 0.25rem; color: var(--muted); }
+.editor-dialog input { min-width: 0; border: 1px solid #414e5d; border-radius: 4px; padding: 0.4rem 0.55rem; font: inherit; color: #e5ebf2; background: #141920; }
+.editor-dialog-actions { display: flex; justify-content: flex-end; gap: 0.45rem; margin-top: 0.25rem; }
+#editor-dialog-accept { color: #d2fbf0; border-color: #528f84; background: #26423f; }
+#editor-dialog-accept:hover { background: #31534f; }
+#editor-dialog-accept[data-danger] { color: #ffe3e1; border-color: #a45e61; background: #5b3439; }
+#editor-dialog-accept[data-danger]:hover { background: #713f44; }
 
 @media (max-width: 900px) {
   .viewport-workspace:has(#uv-editor:not([hidden])) { grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr); }

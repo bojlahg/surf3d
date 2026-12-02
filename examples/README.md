@@ -1,6 +1,6 @@
 # Example projects
 
-Choose **Open** in Surfer3D and select a `.s3d` file. Click a viewport name to maximize it. Use **Surface** to see the silhouette, **Overlay** to see the generated quads, or **Wire** to inspect the construction edges.
+Choose **Open** in Surfer3D and select a `.s3d` file. Click a viewport name to maximize it. In that viewport's display menu, use **Shaded** to see the silhouette, **Overlay** to see the generated quads, or **Wireframe** to inspect the construction edges.
 
 ## Starter models
 
