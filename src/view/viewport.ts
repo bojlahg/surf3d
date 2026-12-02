@@ -1,5 +1,5 @@
 import {
-  Matrix4, Mesh, MeshBasicMaterial, MOUSE, Object3D, OrthographicCamera, PerspectiveCamera,
+  Box3, Matrix4, Mesh, MeshBasicMaterial, MOUSE, Object3D, OrthographicCamera, PerspectiveCamera,
   Raycaster, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -18,6 +18,8 @@ import { createWorldAxes } from './axes.ts';
 import { createSurfaceView } from './generated-mesh.ts';
 import { createRadialPreview } from './radial-preview.ts';
 import type { SurfacePaint } from './generated-mesh.ts';
+import { createStudio, defaultStudioSettings } from './studio.ts';
+import type { StudioSettings } from './studio.ts';
 import { views } from './views.ts';
 import type { View } from './views.ts';
 export type PlaneMode = Workplane | 'auto';
@@ -79,6 +81,14 @@ export function createViewport(container: HTMLElement) {
   let navigationActive = false;
   let projectionKey = '';
   let navigationFrame = false;
+  let studio: ReturnType<typeof createStudio> | undefined;
+  let studioActive = false;
+  let studioSettings = defaultStudioSettings;
+  let studioBoundsDirty = true;
+  let lastObjectMotion: ObjectMotion | null = null;
+  const modelBounds = new Box3();
+  const transformedBounds = new Box3();
+  const modelOffset = new Vector3();
   let edgePicker: { graph: ConstructionGraph; projection: string; pick: ReturnType<typeof indexEdges> } | undefined;
   const modelGesture = () => transform.dragging || (pointerHeld && !orbitGesture);
   const fly = createFly(perspective, canvas, requestDraw, active => {
@@ -96,6 +106,31 @@ export function createViewport(container: HTMLElement) {
   }, () => navigationActive && activeView === 'perspective' && !modelGesture());
 
   const locked = () => orbitGesture || pointerHeld || transform.dragging;
+
+  function configureStudio() {
+    if (studioActive) studio ??= createStudio(renderer, scene, requestDraw);
+    studio?.configure(studioSettings, studioActive);
+    surfaces.setStudio(studioActive, studioSettings.modelColor);
+    const hideGuides = studioActive && !studioSettings.guides;
+    workplane.guides.visible = axes.visible = origin.visible = !hideGuides;
+    container.toggleAttribute('data-studio-clean', hideGuides);
+    requestDraw();
+  }
+
+  function renderStudio() {
+    if (studioBoundsDirty) {
+      modelBounds.makeEmpty();
+      surfaces.content.updateWorldMatrix(true, true);
+      surfaces.content.traverseVisible(object => {
+        if (!object.castShadow || !(object instanceof Mesh)) return;
+        transformedBounds.setFromObject(object);
+        modelBounds.union(transformedBounds);
+      });
+      studio!.fit(modelBounds);
+      studioBoundsDirty = false;
+    }
+    studio!.render(camera);
+  }
 
   function requestDraw() {
     if (frameQueued) return;
@@ -120,14 +155,18 @@ export function createViewport(container: HTMLElement) {
         paintedGrid = gridKey;
       }
       events?.draw();
-      renderer.render(scene, camera);
+      if (studioActive) renderStudio();
+      else renderer.render(scene, camera);
       if (movingCamera) requestDraw();
     });
   }
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = container;
-    if (width === 0 || height === 0) return;
+    if (width === 0 || height === 0) {
+      studio?.releaseOcclusion();
+      return;
+    }
     const aspect = width / height;
     perspective.aspect = aspect;
     perspective.updateProjectionMatrix();
@@ -258,6 +297,17 @@ export function createViewport(container: HTMLElement) {
     setView,
     cancelMove,
     requestDraw,
+    get studioSettings() { return studioSettings; },
+    setStudioSettings(settings: StudioSettings) {
+      studioSettings = settings;
+      if (studioActive) configureStudio();
+    },
+    setStudioActive(active: boolean) {
+      if (studioActive === active) return;
+      studioActive = active;
+      studioBoundsDirty = true;
+      configureStudio();
+    },
     setNavigationActive(active: boolean) { navigationActive = active; },
     get kind() { return activeView; },
     get flying() { return fly.active; },
@@ -341,14 +391,24 @@ export function createViewport(container: HTMLElement) {
     paintSurfaces(state: SurfacePaint, showFramework: boolean, selection: ReadonlyMap<Id, EntityRef>) {
       wire.group.visible = showFramework;
       surfaces.update(state, selection);
+      studioBoundsDirty = true;
     },
     setModelOffset(offset: Vec3 | null) {
       const position = offset ?? modelOrigin;
+      if (modelOffset.x === position[0] && modelOffset.y === position[1] && modelOffset.z === position[2]) return;
+      modelOffset.set(...position);
       wire.group.position.set(...position);
       surfaces.setOffset(position);
+      studioBoundsDirty = true;
     },
-    paintObjectMotion: surfaces.paintObjectMotion,
-    paintInstances: surfaces.instances.update,
+    paintObjectMotion(motion: ObjectMotion | null) {
+      surfaces.paintObjectMotion(motion);
+      if (lastObjectMotion !== motion) studioBoundsDirty = true;
+      lastObjectMotion = motion;
+    },
+    paintInstances(...args: Parameters<typeof surfaces.instances.update>) {
+      if (surfaces.instances.update(...args)) studioBoundsDirty = true;
+    },
     paintRadialArray: radialPreview.update,
     showMoveHandle(target: MoveTarget | null, position?: Vec3, plane?: MovePlane, object?: ObjectHandle) {
       moveTarget = target;

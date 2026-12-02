@@ -168,6 +168,9 @@ Each standard viewport and the Workplane Sketch viewport has an independent disp
 2. **Shaded:** opaque, uniformly shaded patches, optionally with highlighted outlines.
 3. **Overlay:** surfaces + generated quad wireframe + construction edges.
 4. **UV Checker:** shaded surfaces with the UV test texture.
+5. **Studio:** a presentation view with a configurable model tint, three-point lighting, soft shadows, and screen-space ambient occlusion. Smooth seams use blended normals while sharp creases retain their original shading.
+
+Right-click the display-mode selector or focus it and press **Shift+F10** to open that viewport's Studio settings. Set exposure and colors, toggle ambient occlusion and shadows, and choose a cyclorama, a flat floor, or no floor. The cyclorama curves from the XZ floor into a backdrop and turns with the view. The floor can sit at the bottom of the visible model or at world Y = 0. Studio hides the workplane grid and world axes by default. Settings are independent per viewport and live in the workspace session. The studio lights, backdrop, and tint are for presentation in the viewport.
 
 While preparing a surface, its contour is highlighted. The preview must not replace the framework until confirmed. The preview may show the **computed** tangent direction, but editable guides appear only after `Create Surface / Apply`. `Guides` and `Guide preview` are overlays for existing patches available in `Wireframe` and `Overlay`.
 

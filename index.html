@@ -115,7 +115,7 @@
           <header class="pane-bar">
             <button type="button" class="pane-name"></button>
             <select class="pane-display" aria-label="Viewport display">
-              <option value="overlay">Overlay</option><option value="surface">Shaded</option><option value="wire">Wireframe</option><option value="uv">UV Checker</option>
+              <option value="overlay">Overlay</option><option value="surface">Shaded</option><option value="studio">Studio</option><option value="wire">Wireframe</option><option value="uv">UV Checker</option>
             </select>
           </header>
           <output class="edge-dimension" hidden></output>
@@ -125,7 +125,7 @@
         <header class="pane-bar">
           <button type="button" class="pane-name"></button>
           <select class="pane-display" aria-label="Workplane Sketch display">
-            <option value="overlay">Overlay</option><option value="surface">Shaded</option><option value="wire">Wireframe</option><option value="uv">UV Checker</option>
+            <option value="overlay">Overlay</option><option value="surface">Shaded</option><option value="studio">Studio</option><option value="wire">Wireframe</option><option value="uv">UV Checker</option>
           </select>
         </header>
         <output id="plane-status" class="plane-status" aria-label="Active workplane"></output>
@@ -454,6 +454,41 @@
         <div class="editor-dialog-actions">
           <button type="button" id="editor-dialog-cancel">Cancel</button>
           <button type="submit" id="editor-dialog-accept"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="studio-dialog" class="editor-dialog studio-dialog" aria-labelledby="studio-dialog-title">
+      <form method="dialog">
+        <h2 id="studio-dialog-title"></h2>
+        <fieldset>
+          <legend>Lighting</legend>
+          <label><input type="checkbox" name="occlusion" /> Ambient occlusion (SSAO)</label>
+          <label><input type="checkbox" name="shadows" /> Soft shadows</label>
+          <label class="studio-setting-row">Exposure <input type="range" name="exposure" min="0.45" max="1.8" step="0.05" /> <output id="studio-exposure"></output></label>
+        </fieldset>
+        <fieldset>
+          <legend>Appearance</legend>
+          <label class="studio-setting-row">Model color <input type="color" name="modelColor" /></label>
+          <label class="studio-setting-row">Backdrop color <input type="color" name="backdropColor" /></label>
+          <label class="studio-setting-row">Backdrop
+            <select name="backdrop">
+              <option value="sweep">Cyclorama</option>
+              <option value="floor">Flat floor</option>
+              <option value="none">None</option>
+            </select>
+          </label>
+          <label class="studio-setting-row">Floor height
+            <select name="ground">
+              <option value="model">Model base</option>
+              <option value="origin">XZ plane (Y = 0)</option>
+            </select>
+          </label>
+          <label><input type="checkbox" name="guides" /> Show modeling guides</label>
+        </fieldset>
+        <div class="editor-dialog-actions">
+          <button type="button" id="studio-reset">Reset</button>
+          <button type="submit" value="studio" class="studio-primary" id="studio-show">Show Studio</button>
+          <button type="submit" value="done">Done</button>
         </div>
       </form>
     </dialog>

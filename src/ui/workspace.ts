@@ -29,6 +29,7 @@ import { createRadialArrayEditor } from './radial-array.ts';
 import { createObjectTree } from './object-tree.ts';
 import { createMeshTools } from './mesh-tools.ts';
 import { createEditorDialogs } from './dialogs.ts';
+import { createStudioDialog } from './studio-dialog.ts';
 
 type Tool = 'select' | 'object' | 'vertex' | 'line' | 'bezier' | 'primitive' | 'move' | 'connect';
 type SelectionMode = 'replace' | 'add' | 'subtract';
@@ -80,14 +81,16 @@ function selectionMode(event: MouseEvent): SelectionMode {
 
 export function createWorkspace(standard: Pane[], sketch: Pane) {
   const model = createDocument();
-  const dialogs = createEditorDialogs(open => {
+  const suspendNavigation = (open: boolean) => {
     if (open) {
       cancelPress();
       view.stopFly();
       view.cancelMove();
     }
     view.setNavigationActive(!open);
-  });
+  };
+  const dialogs = createEditorDialogs(suspendNavigation);
+  const studioDialog = createStudioDialog(suspendNavigation);
   const panes = [...standard, sketch];
   const standardLayout = get('standard-views');
   const workspaceMode = get<HTMLSelectElement>('workspace-mode');
@@ -876,7 +879,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       if (next !== sketch) standardPane = next;
       refreshGizmo();
     }
-    view.setNavigationActive(true);
+    view.setNavigationActive(!dialogs.open && !studioDialog.open);
     meshTools.showChecker(displayMode() === 'uv');
     for (const candidate of panes) candidate.container.dataset.active = String(candidate === pane);
     requestDraw();
@@ -884,6 +887,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
 
   function updatePaneDisplay(target: Pane) {
     const mode = displayMode(target);
+    target.viewport.setStudioActive(mode === 'studio');
     if (mode !== 'uv') previousDisplay.set(target, mode);
     if (target === pane) {
       meshTools.showChecker(mode === 'uv');
@@ -981,6 +985,20 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     targetPane.display.addEventListener('change', () => {
       updatePaneDisplay(targetPane);
       if (targetPane !== pane) activatePane(targetPane);
+    });
+    const openDisplaySettings = (event: Event) => {
+      event.preventDefault();
+      if (dialogs.open) return;
+      activatePane(targetPane);
+      targetPane.display.focus({ preventScroll: true });
+      const name = targetPane === sketch ? 'Workplane Sketch' : views[camera.kind].label;
+      studioDialog.openFor(name, camera.studioSettings, camera.setStudioSettings,
+        displayMode(targetPane) === 'studio' ? undefined : () => setPaneDisplay(targetPane, 'studio'));
+    };
+    targetPane.display.title = 'Right-click for display settings';
+    targetPane.display.addEventListener('contextmenu', openDisplaySettings);
+    targetPane.display.addEventListener('keydown', event => {
+      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) openDisplaySettings(event);
     });
     const title = targetPane.container.querySelector<HTMLButtonElement>('.pane-name')!;
     title.addEventListener('click', () => {
@@ -1188,7 +1206,7 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     view.setHeld(false);
   });
   document.addEventListener('keydown', event => {
-    if (dialogs.open || (event.target instanceof HTMLSelectElement && event.target.classList.contains('pane-display'))) return;
+    if (dialogs.open || studioDialog.open || (event.target instanceof HTMLSelectElement && event.target.classList.contains('pane-display'))) return;
     const key = event.key.toLowerCase();
     const viewportFocus = event.target === pane.container || event.target === document.body || (view.flying && event.target === flyButton);
     if (key === 'tab' && viewportFocus && !event.defaultPrevented && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {

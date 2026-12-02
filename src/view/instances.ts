@@ -1,5 +1,5 @@
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, LineBasicMaterial,
-  LineSegments, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+  LineSegments, Matrix4, MeshLambertMaterial, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import type { Raycaster } from 'three';
 import { sampledEdge } from '../core/graph.ts';
 import type { ConstructionGraph, Id, ObjectTransform, Vec2, Vec3 } from '../core/model.ts';
@@ -8,6 +8,7 @@ import type { ObjectMotion } from '../core/objects.ts';
 import type { DisplayMode } from './generated-mesh.ts';
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import { sub } from '../core/vector.ts';
+import { studioNormals, writeStudioNormals } from './studio-normals.ts';
 
 interface SourceBatch {
   ids: Id[];
@@ -20,11 +21,13 @@ interface SourceBatch {
 export function createInstanceView(checker: MeshLambertMaterial) {
   const group = new Group();
   const surfaceMaterial = new MeshLambertMaterial({ side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const studioMaterial = new MeshStandardMaterial({ side: DoubleSide, roughness: 0.42, metalness: 0.06 });
   const checkerMaterial = checker.clone();
   checkerMaterial.vertexColors = false;
   const wireMaterial = new LineBasicMaterial({ color: 0x91b6cc });
   const selectedWire = new LineBasicMaterial({ color: 0x82e3cf });
   const normal = new Color(0x435869), selected = new Color(0x62b8a9);
+  const studioBase = new Color(0xffffff), studioSelected = new Color(0x8cffff);
   const matrix = new Matrix4(), position = new Vector3(), rotation = new Quaternion(), scale = new Vector3();
   let batches: SourceBatch[] = [];
   let revision: { graph: ConstructionGraph; meshes: ReadonlyMap<Id, SurfaceMesh>; mode: DisplayMode; visibility: number; uv?: ReadonlyMap<Id, readonly Vec2[]> } | undefined;
@@ -44,13 +47,17 @@ export function createInstanceView(checker: MeshLambertMaterial) {
         wires[i]?.quaternion.copy(rotation);
         wires[i]?.scale.copy(scale);
       });
-      if (mesh) { mesh.instanceMatrix.needsUpdate = true; mesh.boundingSphere = null; }
+      if (mesh) {
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.boundingSphere = mesh.boundingBox = null;
+      }
     }
   }
 
   function update(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>, hidden: ReadonlySet<Id>,
     mode: DisplayMode, visibility: number, selection: ReadonlySet<Id>, motion: ObjectMotion | null, uv?: ReadonlyMap<Id, readonly Vec2[]>) {
-    if (!graph.instances?.size && !batches.length) return;
+    if (!graph.instances?.size && !batches.length) return false;
+    const studio = mode === 'studio';
     const rebuild = !revision || revision.graph.vertices !== graph.vertices || revision.graph.edges !== graph.edges ||
       revision.graph.instances !== graph.instances || revision.meshes !== meshes || revision.mode !== mode ||
       revision.visibility !== visibility || revision.uv !== uv;
@@ -64,6 +71,7 @@ export function createInstanceView(checker: MeshLambertMaterial) {
       batches = [];
       revision = { graph, meshes, mode, visibility, uv };
       const { objects } = constructionObjects(graph);
+      const smoothed = studio ? studioNormals(meshes) : undefined;
       const sources = new Map<Id, Id[]>();
       for (const [id, { source }] of graph.instances ?? []) {
         if (!sources.has(source)) sources.set(source, []);
@@ -73,10 +81,12 @@ export function createInstanceView(checker: MeshLambertMaterial) {
         const part = objects.get(source)!;
         const origin = graph.vertices.get(part.vertices.values().next().value!)!.position;
         const points: number[] = [], faces: number[] = [], texcoords: number[] = [], lines: number[] = [];
+        const offsets = new Map<Id, number>();
         for (const id of part.surfaces) {
           const patch = meshes.get(id);
           if (!patch || hidden.has(id)) continue;
           const offset = points.length / 3;
+          if (smoothed) offsets.set(id, offset);
           for (const vertex of patch.vertices) points.push(...sub(vertex, origin));
           if (uv) for (const point of uv.get(id) ?? []) texcoords.push(...point);
           for (const [a, b, c, d] of patch.quads) {
@@ -99,26 +109,30 @@ export function createInstanceView(checker: MeshLambertMaterial) {
         if (faces.length) {
           const geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(points, 3)).setIndex(faces);
           geometry.computeVertexNormals();
+          if (smoothed) for (const [id, offset] of offsets) writeStudioNormals(geometry.getAttribute('normal'), smoothed.get(id), offset);
           const textured = texcoords.length === points.length / 3 * 2;
           if (textured) geometry.setAttribute('uv', new Float32BufferAttribute(texcoords, 2));
-          mesh = new InstancedMesh(geometry, textured ? checkerMaterial : surfaceMaterial, ids.length);
+          mesh = new InstancedMesh(geometry, studio ? studioMaterial : textured ? checkerMaterial : surfaceMaterial, ids.length);
+          mesh.castShadow = mesh.receiveShadow = studio;
           mesh.visible = mode !== 'wire';
           group.add(mesh);
         }
         batches.push({ ids, origin, mesh, wires, wireGeometry });
       }
     }
-    if (rebuild || paintedMotion !== motion) { place(graph, motion); paintedMotion = motion; }
+    const moved = rebuild || paintedMotion !== motion;
+    if (moved) { place(graph, motion); paintedMotion = motion; }
     if (rebuild || paintedSelection !== selection) {
       for (const { ids, mesh, wires } of batches) {
         ids.forEach((id, i) => {
-          mesh?.setColorAt(i, selection.has(id) ? selected : normal);
+          mesh?.setColorAt(i, selection.has(id) ? studio ? studioSelected : selected : studio ? studioBase : normal);
           if (wires[i]) wires[i].material = selection.has(id) ? selectedWire : wireMaterial;
         });
         if (mesh?.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
       paintedSelection = selection;
     }
+    return moved;
   }
 
   function pick(ray: Raycaster) {
@@ -131,5 +145,5 @@ export function createInstanceView(checker: MeshLambertMaterial) {
     return closest;
   }
 
-  return { group, update, pick };
+  return { group, update, pick, studioMaterial };
 }

@@ -7,7 +7,7 @@ import type { SurfaceGuideView, SurfaceMesh } from '../core/surfaces.ts';
 import { createSurfaceBatches } from './surface-batches.ts';
 import { createInstanceView } from './instances.ts';
 
-export type DisplayMode = 'wire' | 'surface' | 'overlay' | 'uv';
+export type DisplayMode = 'wire' | 'surface' | 'overlay' | 'uv' | 'studio';
 
 export interface SurfacePaint {
   meshes: ReadonlyMap<Id, SurfaceMesh>;
@@ -34,9 +34,10 @@ export function createSurfaceView() {
   guides.add(ribbons, stems, handles);
   ribbons.renderOrder = 4;
   const keyLight = new DirectionalLight(0xffffff, 1.15);
+  const ambient = new HemisphereLight(0xe1ecff, 0x8399ac, 1.15);
   keyLight.position.set(3, 6, 4);
   content.add(patches.group, instances.group, guides);
-  group.add(content, keyLight, new HemisphereLight(0xe1ecff, 0x8399ac, 1.15));
+  group.add(content, keyLight, ambient);
 
   function update(paint: SurfacePaint, selection: ReadonlyMap<Id, EntityRef>) {
     patches.update(paint.meshes, paint.hidden, paint.previewId, paint.mode, selection, paint.uv);
@@ -80,6 +81,11 @@ export function createSurfaceView() {
     }
   }
 
-  return { group, update, pick: patches.pick, pickHit: patches.pickHit, instances,
+  return { group, content, update, pick: patches.pick, pickHit: patches.pickHit, instances,
+    setStudio(active: boolean, color: string) {
+      keyLight.visible = ambient.visible = !active;
+      patches.studioMaterial.color.set(color);
+      instances.studioMaterial.color.set(color);
+    },
     paintObjectMotion: patches.paintObjectMotion, setOffset(offset: Vec3) { content.position.set(...offset); } };
 }
