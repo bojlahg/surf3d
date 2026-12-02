@@ -15,7 +15,7 @@ import { createDocument } from '../src/project/document.ts';
 
 const usage = `Surfer3D CLI
 
-  build recipe.json --out model.s3d [--require-solid ID] [--dry-run] [--json]
+  build recipe.json --out model.s3d [--require-solid ID] [--dry-run] [--summary] [--json]
   inspect model.s3d [--json]
   check model.s3d [--require-solid ID] [--uv] [--json]
   mirror model.s3d --out mirrored.s3d --object ID [--axis x|y|z] [--plane-offset M] [--weld] [--json]
@@ -29,7 +29,7 @@ const usage = `Surfer3D CLI
 Export selects FBX, GLB, OBJ, or PLY from the output extension.`;
 
 const allowed = {
-  build: { out: 'value', 'require-solid': 'repeat', 'dry-run': 'flag' },
+  build: { out: 'value', 'require-solid': 'repeat', 'dry-run': 'flag', summary: 'flag' },
   inspect: {},
   check: { 'require-solid': 'repeat', uv: 'flag' },
   mirror: { out: 'value', object: 'value', axis: 'value', 'plane-offset': 'value', weld: 'flag' },
@@ -128,12 +128,13 @@ async function execute(command, input, flags) {
     const dryRun = flags.has('dry-run');
     const out = dryRun && !flags.has('out') ? undefined : destination(input, flags, ['.s3d']);
     const result = buildRecipe(JSON.parse((await readFile(input, 'utf8')).replace(/^\uFEFF/, '')));
+    const references = flags.has('summary') ? { referenceCount: Object.keys(result.references).length } : { references: result.references };
     if (required.length) {
       const report = check(result.project.graph, required, result.meshes);
-      if (!report.ok) return { ...report, code: 'MESH_CHECK_FAILED', references: result.references };
+      if (!report.ok) return { ...report, code: 'MESH_CHECK_FAILED', ...references };
     }
     if (!dryRun) await writeAtomic(out, serializeProject(result.project));
-    return { ok: true, ...(dryRun ? { dryRun: true } : { output: out }), references: result.references };
+    return { ok: true, ...(dryRun ? { dryRun: true } : { output: out }), ...references };
   }
 
   const project = await load(input);

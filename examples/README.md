@@ -32,6 +32,7 @@ Choose **Open** in Surfer3D and select a `.s3d` file. Click a viewport name to m
 
 | Project | What to look for |
 | --- | --- |
+| [Kestrel 62](22-kestrel-62.s3d) | A stylized 4.2 m rally coupe with closed coachwork, sculpted wheel openings, round headlights, and a short raised rear lip. The four wheel assemblies use linked tires, hubs, rims, brake rotors, and eight-spoke patterns. Compare the [design reference and model preview](references/README.md). |
 | [Cinder GT](16-cinder-gt.s3d) | An original 4.48 m concept body with four cutout wheel arches, recessed side intakes, and four five-spoke wheels. Select the car, a wheel group, or an individual body, tire, or rim node in the Outline. The body shell is open underneath. |
 | [Vortex Brake Rotor](17-vortex-brake-rotor.s3d) | A single closed 348 mm rotor with a stepped hat, mounting openings, and slotted friction faces. Zoom in and orbit low in Perspective to see the swept channels between the two friction plates. |
 | [Brake Rotor Sector](21-brake-rotor-sector.s3d) | An open sector of a 348 mm rotor. In **Objects → Radial array**, set 12 placements, 360°, Y, and center (0, 0, 0). Enable stitching and enter `e1 e2 e3 e4 e5 e6 e7 e8` as Start and `e9 e10 e11 e12 e13 e14 e15 e16` as End. Preview at `0.001 mm` to see the intentional mismatch, then use `0.01 mm`, apply, and run **Check solid**. |
@@ -42,3 +43,5 @@ All designs were created for this repository from original construction geometry
 ## CLI recipe
 
 [Hollow Cylinder](20-hollow-cylinder.recipe.json) builds a solid with an open bore, a group, and one UV island per construction patch. Set `caps` to `"top"` on the cylinder operation to reproduce two open boundary loops. See the [CLI guide](../docs/CLI.md) for the build, check, and export commands.
+
+[Swirl Transition](23-swirl-transition.s3d) is a closed duct with offset centerline, a round inlet, a twisted rounded-rectangle outlet, and a continuous through-bore. Its [CLI recipe](23-swirl-transition.recipe.json) builds 3,840 quads and passes the solid check. The [build notes](references/README.md#cli-and-performance-notes) describe the recipe workflow and the project-loading optimization.

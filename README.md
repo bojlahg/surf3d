@@ -84,7 +84,7 @@ For a selected edge or surface, toggle **Show in viewport** in the Inspector. Us
 
 The **Unsaved** indicator tracks edits and display-unit changes since the last save. **New** and **Open** ask before discarding edits. **Save As** and dependent surface deletion also use a centered editor dialog. Press `Esc` to cancel. Supported browsers warn before a dirty page closes or reloads. Open checks the full document before replacing the current model.
 
-The [example projects](examples/README.md) include nineteen editable `.s3d` models, including curved shells, multipart assemblies, and automotive geometry.
+The [example projects](examples/README.md) include editable curved shells, multipart assemblies, automotive geometry, and CLI recipes.
 
 For a scale and orientation check, close the `2 × 1 × 0.5 m` box with six Grid patches. Save, reload, open, edit a vertex, and undo the edit. Export the mesh and check its three axis lengths. Unity imports FBX directly and can import GLB with [glTFast](https://docs.unity3d.com/Packages/com.unity.cloud.gltfast@6.12/manual/ImportEditor.html). When importing OBJ or PLY, use one meter per unit and Y up wherever the importer offers those settings.
 

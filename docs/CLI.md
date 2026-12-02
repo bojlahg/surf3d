@@ -10,7 +10,7 @@ npm run --silent surfer3d -- uv rotor.s3d --out rotor-joined.s3d --projection cy
 npm run --silent surfer3d -- export rotor-joined.s3d --out rotor.glb --require-solid Rotor
 ```
 
-`--json` emits one report on stdout. Exit status `0` means success, `1` means a check failed, and `2` means a recipe, project, argument, or I/O error. `build --dry-run` validates without writing a project. A failed build or export leaves the destination untouched. `build` reports the stable IDs assigned to named recipe references. `inspect` lists those ID types as well as object names, hierarchy, and saved UV settings.
+`--json` emits one report on stdout. Exit status `0` means success, `1` means a check failed, and `2` means a recipe, project, argument, or I/O error. `build --dry-run` validates without writing a project. A failed build or export leaves the destination untouched. `build` reports the stable IDs assigned to named recipe references. Add `build --summary` to return only the reference count for large recipes. `inspect` lists the saved IDs, object names, hierarchy, and UV settings.
 
 ## Recipe version 1
 

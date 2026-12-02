@@ -1,6 +1,6 @@
 import { validateGraph } from '../core/graph.ts';
 import type { ConstructionGraph, DirectedEdge, Edge, GuideSample, Id, ObjectInstance, Quad, Refinement, Surface, Unit, UvSettings, Vec2, Vec3, Vertex } from '../core/model.ts';
-import { surfaceComponents, validateSurfaces } from '../core/surfaces.ts';
+import { generateSurfaceMeshes, rememberValidatedProjectMeshes, surfaceComponents, surfacePartitions } from '../core/surfaces.ts';
 import { nextEntityCounters } from './document.ts';
 import type { EntityCounters } from './document.ts';
 import { constructionObjects, validateInstances, validateObjectParents } from '../core/objects.ts';
@@ -208,7 +208,8 @@ export function parseProject(source: string): ProjectFile {
   const graph = { vertices, edges, surfaces, ...(objectGroups.size ? { objectGroups } : {}), ...(instances.size ? { instances } : {}) };
   applyRefinement(graph, surfaces, raw.componentRefinement);
   validateGraph(graph);
-  for (const [id, minimalPartition] of validateSurfaces(graph)) {
+  const meshes = generateSurfaceMeshes(graph);
+  for (const [id, minimalPartition] of surfacePartitions(graph, meshes)) {
     const surface = surfaces.get(id)!;
     if (surface.minimalPartition !== undefined) throw new Error(`Surface ${id} has an invalid saved Minimal partition.`);
     surfaces.set(id, { ...surface, minimalPartition });
@@ -267,6 +268,7 @@ export function parseProject(source: string): ProjectFile {
   const scene = { ...graph, ...(objectNames.size ? { objectNames } : {}), ...(objectParents.size ? { objectParents } : {}), ...(uv ? { uv } : {}) };
   validateObjectParents(scene);
   validateInstances(scene);
+  rememberValidatedProjectMeshes(scene, meshes);
   return { projectId, name, units, graph: scene, nextIds };
 }
 

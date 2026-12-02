@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildSurface, orderBoundary } from '../src/core/surfaces.ts';
+import { buildSurface, generateSurfaceMeshes, orderBoundary } from '../src/core/surfaces.ts';
 import { createDocument } from '../src/project/document.ts';
 import { parseProject, serializeProject } from '../src/project/file.ts';
 
@@ -77,6 +77,18 @@ test('a legacy .surfer3d project opens with the same data and saves in S3D', () 
   assert.deepEqual(restored, parseProject(save()));
   assert.equal(serializeProject(restored), save());
   assert.throws(() => parseProject(JSON.stringify({ ...legacy, schemaVersion: 4 })), /Unsupported project version/);
+});
+
+test('opening reuses validated meshes while export can extend its own mesh map', () => {
+  const { save } = sampleProject();
+  const loaded = parseProject(save());
+  const exported = generateSurfaceMeshes(loaded.graph);
+  const first = exported.get('s1');
+  exported.clear();
+  assert.strictEqual(generateSurfaceMeshes(loaded.graph).get('s1'), first);
+  const document = createDocument();
+  document.replace(loaded.graph, loaded.nextIds);
+  assert.strictEqual(document.surfaceMeshes().get('s1'), first);
 });
 
 test('opening rejects damaged references, values, component settings, and a third surface', () => {

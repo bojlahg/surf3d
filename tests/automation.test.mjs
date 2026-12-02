@@ -292,6 +292,9 @@ test('CLI builds atomically, returns machine-readable failures, and exports stit
     writeFileSync(input, JSON.stringify(rotor));
     writeFileSync(openInput, JSON.stringify(open));
     assert.equal(call('build', input, '--out', output, '--dry-run').result.dryRun, true);
+    const compact = call('build', input, '--dry-run', '--summary').result;
+    assert.ok(compact.referenceCount > 0);
+    assert.equal(compact.references, undefined);
     assert.equal(existsSync(output), false);
     writeFileSync(output, 'existing-content');
     const rejection = call('build', openInput, '--out', output, '--require-solid', 'Rotor');

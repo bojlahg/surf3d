@@ -427,7 +427,16 @@ function hasValidPackedTriangles(mesh: SurfaceMesh) {
   }));
 }
 
+const validatedProjectMeshes = new WeakMap<ConstructionGraph, ReadonlyMap<Id, SurfaceMesh>>();
+
+export function rememberValidatedProjectMeshes(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>) {
+  validatedProjectMeshes.set(graph, meshes);
+}
+
 export function generateSurfaceMeshes(graph: ConstructionGraph) {
+  const validated = validatedProjectMeshes.get(graph);
+  // Export can extend its mesh map with instances. Keep the cached project meshes intact.
+  if (validated) return new Map(validated);
   const errors: string[] = [];
   for (const [edgeId, surfaces] of surfaceAdjacency(graph)) {
     const ids = [...new Set(surfaces.map(surface => surface.id))];
@@ -471,8 +480,4 @@ export function surfacePartitions(graph: ConstructionGraph, meshes: ReadonlyMap<
     if (mesh.minimalPartition !== surface.minimalPartition) partitions.set(surface.id, mesh.minimalPartition);
   }
   return partitions;
-}
-
-export function validateSurfaces(graph: ConstructionGraph) {
-  return surfacePartitions(graph, generateSurfaceMeshes(graph));
 }
