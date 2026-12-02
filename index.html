@@ -193,8 +193,9 @@
             </form>
             <details id="object-material" open hidden>
               <summary>Material</summary>
+              <p id="material-linked-note" hidden>Editing a linked instance updates its source and all linked copies.</p>
               <form id="material-color-form">
-                <label>Base color <input id="material-color" type="color" value="#ffffff" /></label>
+                <label><span id="material-color-label">Base color</span> <input id="material-color" type="color" value="#ffffff" /></label>
                 <button type="submit">Set color</button>
               </form>
               <div class="material-texture">

@@ -36,6 +36,38 @@ test('object materials round-trip with embedded textures and reuse generated geo
   assert.equal(parseProject(save()).graph.objectMaterials, undefined);
 });
 
+test('one material edit updates a selection atomically and preserves each untouched field', () => {
+  const { doc, box, group, save } = fixture();
+  const other = `o${doc.nextIds.vertex}`;
+  doc.dispatch({ type: 'add-vertex', position: [3, 0, 0] });
+  const otherTexture = { ...texture, name: 'other.png' };
+  doc.dispatch({ type: 'set-object-material', id: box, material: { color: '#123456', texture } });
+  doc.dispatch({ type: 'set-object-material', id: other, material: { color: '#abcdef', texture: otherTexture } });
+  const before = doc.graph;
+  const meshes = doc.surfaceMeshes();
+  assert.throws(() => doc.dispatch({ type: 'set-object-material', ids: [box, group], material: { color: '#ffaa22' } }), /construction objects/);
+  assert.equal(doc.graph, before);
+
+  const ids = [box, other];
+  doc.dispatch({ type: 'set-object-material', ids, material: { color: '#FFAA22' } });
+  assert.equal(doc.surfaceMeshes(), meshes);
+  const saved = parseProject(save()).graph.objectMaterials;
+  assert.deepEqual(saved.get(box), { color: '#ffaa22', texture });
+  assert.deepEqual(saved.get(other), { color: '#ffaa22', texture: otherTexture });
+  assert.ok(doc.undo());
+  assert.equal(doc.graph, before);
+  assert.ok(doc.redo());
+  assert.deepEqual(doc.graph.objectMaterials, saved);
+  assert.ok(doc.undo());
+
+  doc.dispatch({ type: 'set-object-material', ids, material: { texture: null } });
+  assert.deepEqual([...doc.graph.objectMaterials.values()], [{ color: '#123456' }, { color: '#abcdef' }]);
+  doc.dispatch({ type: 'set-object-material', ids, material: { texture } });
+  assert.deepEqual([...doc.graph.objectMaterials.values()], [{ color: '#123456', texture }, { color: '#abcdef', texture }]);
+  doc.dispatch({ type: 'set-object-material', ids, material: null });
+  assert.equal(doc.graph.objectMaterials, undefined);
+});
+
 test('embedded materials reject remote sources and survive making an instance unique', () => {
   const { doc, box, group, save } = fixture();
   const source = doc.graph;

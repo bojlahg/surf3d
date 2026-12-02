@@ -1,8 +1,10 @@
-import type { ConstructionGraph, Id, ObjectMaterial } from './model.ts';
+import type { BaseColorTexture, ConstructionGraph, Id, ObjectMaterial } from './model.ts';
 import { constructionObjects } from './objects.ts';
 
 export const textureByteLimit = 8 * 1024 * 1024;
 export const textureSideLimit = 4096;
+
+export type ObjectMaterialUpdate = { color?: string; texture?: BaseColorTexture | null } | null;
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid object material.');

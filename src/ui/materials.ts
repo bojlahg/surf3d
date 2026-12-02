@@ -1,5 +1,6 @@
 import { textureByteLimit } from '../core/materials.ts';
-import type { BaseColorTexture, ConstructionGraph, Id, ObjectMaterial } from '../core/model.ts';
+import type { ObjectMaterialUpdate } from '../core/materials.ts';
+import type { BaseColorTexture, ConstructionGraph, Id } from '../core/model.ts';
 import { constructionObjects } from '../core/objects.ts';
 import { loadTextureImage } from '../view/materials.ts';
 
@@ -21,60 +22,86 @@ async function readTextureFile(file: File): Promise<BaseColorTexture> {
 }
 
 export function createMaterialEditor(
-  apply: (id: Id, material: ObjectMaterial | null) => void,
+  apply: (ids: readonly Id[], material: ObjectMaterialUpdate) => void,
   report: (message: string) => void,
 ) {
   const section = document.querySelector<HTMLDetailsElement>('#object-material')!;
   const form = section.querySelector<HTMLFormElement>('#material-color-form')!;
   const color = section.querySelector<HTMLInputElement>('#material-color')!;
+  const colorLabel = section.querySelector<HTMLElement>('#material-color-label')!;
+  const linkedNote = section.querySelector<HTMLElement>('#material-linked-note')!;
   const file = section.querySelector<HTMLInputElement>('#material-texture')!;
   const load = section.querySelector<HTMLButtonElement>('#material-load-texture')!;
   const name = section.querySelector<HTMLOutputElement>('#material-texture-name')!;
   const remove = section.querySelector<HTMLButtonElement>('#material-remove-texture')!;
   const reset = section.querySelector<HTMLButtonElement>('#material-reset')!;
   let graph: ConstructionGraph | undefined;
-  let target: Id | undefined;
-  let material: ObjectMaterial | undefined;
+  let selection: ReadonlySet<Id> | undefined;
+  let targets: readonly Id[] = [];
   let reading = false;
 
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (target && color.value !== material?.color) apply(target, { ...material, color: color.value });
+    if (targets.some(id => color.value !== graph?.objectMaterials?.get(id)?.color)) apply(targets, { color: color.value });
   });
   load.addEventListener('click', () => file.click());
   file.addEventListener('change', async () => {
-    const selected = file.files?.[0], object = target, revision = graph;
+    const selected = file.files?.[0], objects = targets, revision = graph;
     file.value = '';
-    if (!selected || !object || reading) return;
+    if (!selected || !objects.length || reading) return;
     reading = load.disabled = true;
     try {
       const texture = await readTextureFile(selected);
-      if (graph === revision && target === object) apply(object, { ...material, texture });
+      if (graph === revision && targets === objects) apply(objects, { texture });
     } catch (error) {
-      if (graph === revision && target === object) report(error instanceof Error ? error.message : String(error));
+      if (graph === revision && targets === objects) report(error instanceof Error ? error.message : String(error));
     } finally {
       reading = load.disabled = false;
     }
   });
   remove.addEventListener('click', () => {
-    if (target) apply(target, material?.color ? { color: material.color } : null);
+    if (targets.length) apply(targets, { texture: null });
   });
-  reset.addEventListener('click', () => { if (target) apply(target, null); });
+  reset.addEventListener('click', () => { if (targets.length) apply(targets, null); });
 
   return {
     refresh(next: ConstructionGraph, selected: ReadonlySet<Id>) {
-      const id = selected.size === 1 ? selected.values().next().value! : undefined;
-      const part = id && constructionObjects(next).objects.get(id);
-      const object = part && !part.group && !part.instance ? part.id : undefined;
-      const current = object ? next.objectMaterials?.get(object) : undefined;
-      if (target !== object || material !== current) color.value = current?.color ?? '#ffffff';
+      if (graph === next && selection === selected) return;
+      const { objects, children } = constructionObjects(next);
+      const included = new Set(selected);
+      const descendants = new Set([...selected].filter(id => objects.get(id)!.group));
+      for (const id of descendants) for (const child of children.get(id) ?? []) {
+        descendants.add(child);
+        included.add(child);
+      }
+      const ids = new Set<Id>();
+      let linked = false;
+      for (const id of included) {
+        const object = objects.get(id)!;
+        if (object.group) continue;
+        linked ||= !!object.instance;
+        ids.add(object.instance?.source ?? id);
+      }
+      const nextTargets = [...ids];
+      const materials = nextTargets.map(id => next.objectMaterials?.get(id));
+      const firstColor = materials[0]?.color;
+      const mixedColors = materials.some(material => material?.color !== firstColor);
+      const changed = nextTargets.length !== targets.length || nextTargets.some((id, i) =>
+        id !== targets[i] || materials[i] !== graph?.objectMaterials?.get(id));
+      if (changed) color.value = mixedColors ? '#ffffff' : firstColor ?? '#ffffff';
+      colorLabel.textContent = mixedColors ? 'Base color (mixed)' : 'Base color';
+
+      const textures = materials.map(material => material?.texture);
+      const firstTexture = textures[0];
+      const mixedTextures = textures.some(texture => texture?.data !== firstTexture?.data || texture?.name !== firstTexture?.name);
+      remove.hidden = name.hidden = !textures.some(Boolean);
+      name.value = mixedTextures ? 'Mixed textures' : firstTexture?.name ?? '';
+      reset.hidden = !materials.some(Boolean);
+      linkedNote.hidden = !linked;
+      section.hidden = !ids.size;
       graph = next;
-      target = object;
-      material = current;
-      section.hidden = !target;
-      remove.hidden = name.hidden = !material?.texture;
-      reset.hidden = !material;
-      name.value = material?.texture?.name ?? '';
+      selection = selected;
+      targets = nextTargets;
     },
   };
 }

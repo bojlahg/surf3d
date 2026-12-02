@@ -209,7 +209,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     remove(id) { apply({ type: 'delete-instance', id }, 'Instance deleted.'); },
   });
   const materialEditor = createMaterialEditor(
-    (id, material) => apply({ type: 'set-object-material', id, material }, material ? 'Object material updated.' : 'Object material reset.'),
+    (ids, material) => apply({ type: 'set-object-material', ids, material },
+      `${ids.length === 1 ? 'Material' : 'Materials'} ${material ? 'updated' : 'reset'}.`),
     message => notify(message, true),
   );
   const materialTextures = createMaterialTextures(requestDraw, message => notify(message, true));

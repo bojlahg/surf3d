@@ -3,6 +3,7 @@ import { buildSurface, defaultTopology, dependentSurfaces, generateSurfaceMeshes
 import type { SurfaceMesh } from '../core/surfaces.ts';
 import type { ConstructionGraph, DirectedEdge, Edge, Endpoint, EntityRef, GuideT, Handle, Id, ObjectInstance, ObjectMaterial, ObjectTransform, Refinement, Surface, SurfaceShape, SurfaceTopology, UvSettings, Vec3, Vertex } from '../core/model.ts';
 import { readObjectMaterial, readObjectMaterials } from '../core/materials.ts';
+import type { ObjectMaterialUpdate } from '../core/materials.ts';
 import { add } from '../core/vector.ts';
 import { primitiveContour } from '../core/primitives.ts';
 import type { PrimitivePlacement } from '../core/primitives.ts';
@@ -58,6 +59,7 @@ export type Command =
   | { type: 'make-instance-unique' | 'delete-instance'; id: Id }
   | { type: 'rename-object'; id: Id; name: string }
   | { type: 'set-object-material'; id: Id; material: ObjectMaterial | null }
+  | { type: 'set-object-material'; ids: readonly Id[]; material: ObjectMaterialUpdate }
   | { type: 'create-object-group' }
   | { type: 'dissolve-object-group'; id: Id }
   | { type: 'reparent-object'; id: Id; parent: Id | null }
@@ -275,10 +277,26 @@ function edit(draft: DraftGraph, command: Command): EntityRef | null {
       return null;
     }
     case 'set-object-material': {
-      const part = constructionObjects(draft).objects.get(command.id);
-      if (!part || part.group || part.instance) throw new Error('Select one construction object to edit its material.');
-      if (command.material) draft.objectMaterials.set(part.id, readObjectMaterial(command.material));
-      else draft.objectMaterials.delete(part.id);
+      const patch = 'ids' in command;
+      const ids = patch ? command.ids : [command.id];
+      const { material } = command;
+      const { objects } = constructionObjects(draft);
+      if (!ids.length || ids.some(id => {
+        const part = objects.get(id);
+        return !part || part.group || part.instance;
+      })) throw new Error('Select construction objects to edit their materials.');
+      const update = material && (material.texture !== null || material.color !== undefined)
+        ? readObjectMaterial({ ...material, texture: material.texture ?? undefined }) : undefined;
+      for (const id of new Set(ids)) {
+        const before = draft.objectMaterials.get(id);
+        // A selection edit changes only the supplied fields. The single-object setter replaces its material.
+        const current = patch ? before : undefined;
+        const color = material ? update?.color ?? current?.color : undefined;
+        const texture = material && material.texture !== null ? update?.texture ?? current?.texture : undefined;
+        if (color === before?.color && texture === before?.texture) continue;
+        if (color || texture) draft.objectMaterials.set(id, { ...(color ? { color } : {}), ...(texture ? { texture } : {}) });
+        else draft.objectMaterials.delete(id);
+      }
       return null;
     }
     case 'create-object-group':
