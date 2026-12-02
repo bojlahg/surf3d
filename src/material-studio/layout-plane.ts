@@ -1,9 +1,15 @@
+import type { Vec3 } from '../core/model.ts';
 import type { LayoutPlane } from './catalog.ts';
 
-const planes = new WeakMap<Float32Array, LayoutPlane>();
+interface ProjectionGeometry {
+  readonly plane: LayoutPlane;
+  readonly size: Vec3;
+}
 
-export function automaticLayoutPlane(positions: Float32Array): LayoutPlane {
-  const cached = planes.get(positions);
+const projections = new WeakMap<Float32Array, ProjectionGeometry>();
+
+export function projectionGeometry(positions: Float32Array): ProjectionGeometry {
+  const cached = projections.get(positions);
   if (cached !== undefined) return cached;
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < positions.length; i += 3) {
@@ -15,7 +21,11 @@ export function automaticLayoutPlane(positions: Float32Array): LayoutPlane {
   }
   const [x, y, z] = max.map((upper, axis) => upper - min[axis]);
   // Use the broadest plane once per part so facets and UV splits share one coordinate frame.
-  const plane = z <= x && z <= y ? 'xy' : y <= x ? 'xz' : 'zy';
-  planes.set(positions, plane);
-  return plane;
+  const result: ProjectionGeometry = { size: [x, y, z], plane: z <= x && z <= y ? 'xy' : y <= x ? 'xz' : 'zy' };
+  projections.set(positions, result);
+  return result;
+}
+
+export function automaticLayoutPlane(positions: Float32Array): LayoutPlane {
+  return projectionGeometry(positions).plane;
 }

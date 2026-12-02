@@ -320,7 +320,7 @@ export const catalogEntries: readonly CatalogRow[] = [
   ['ORG02', 'Aged skin', 'skin', 'wrinkles', '#b28169', 0.62, 0.29, 0.61, 1.63],
   ['ORG03', 'Freckles/pigmentation', 'skin', 'freckles', '#c48d73', 0.57, 0.23, 0.75, 2],
   ['ORG04', 'Scars', 'skin', 'scar', '#b98879', 0.56, 0.25, 0.84, 1.29],
-  ['ORG05', 'Fish scales', 'skin', 'scales', '#718c8d', 0.43, 0.24, 0.91, 1.2],
+  ['ORG05', 'Fish scales', 'skin', 'fish-scales', '#718c8d', 0.43, 0.24, 0.91, 1.2],
   ['ORG06', 'Reptile scales', 'skin', 'scales', '#62794d', 0.61, 0.25, 0.89, 1.79],
   ['ORG07', 'Tortoise shell', 'dark-mineral', 'scutes', '#75573b', 0.51, 0.29, 0.88, 0.99],
   ['ORG08', 'Insect chitin', 'dark-mineral', 'shells', '#4f555b', 0.3, 0.22, 0.75, 1.61],
@@ -353,7 +353,7 @@ export const catalogEntries: readonly CatalogRow[] = [
   ['FOD14', 'Honey/caramel', 'clear-resin', 'swirls', '#b7773b', 0.26, 0.24, 0.52, 1.1],
   ['FOD15', 'Candle wax', 'skin', 'drips', '#dbccb3', 0.58, 0.25, 0.45, 1.41],
   ['FOD16', 'Eggshell', 'skin', 'speckle', '#d4bea6', 0.62, 0.18, 0.58, 2.17],
-  ['FOD17', 'Fish skin', 'skin', 'scales', '#78999f', 0.41, 0.18, 0.78, 1.79],
+  ['FOD17', 'Fish skin', 'skin', 'fish-scales', '#78999f', 0.41, 0.18, 0.86, 1.79],
   ['FOD18', 'Cooked/seared crust', 'skin', 'scorch', '#956849', 0.84, 0.27, 0.83, 1.35],
 
   ['LIQ01', 'Still water', 'water', 'waves', '#698b95', 0.14, 0.34, 0.24, 0.64],

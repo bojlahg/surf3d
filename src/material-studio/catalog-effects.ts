@@ -11,6 +11,7 @@ const groups = {
   graphic: ['camo', 'pixels', 'pixel-wood', 'toon', 'voxels', 'watercolor'],
   special: ['caustics', 'glow-cracks', 'hologram', 'lava', 'magma', 'neon', 'panel-lights', 'runes', 'shield', 'stained', 'waves'],
   crystal: ['magic-crystal'],
+  fish: ['fish-scales'],
 } as const;
 
 export type CatalogEffect = typeof groups[keyof typeof groups][number];

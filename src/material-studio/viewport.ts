@@ -7,7 +7,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { bakeTextures } from './baker.ts';
 import type { BakeChannel, BakeOptions, BakeResult } from './baker.ts';
-import { automaticLayoutPlane } from './layout-plane.ts';
+import { projectionGeometry } from './layout-plane.ts';
 import { createMaterialUniforms, createPreviewMaterial, updateMaterialUniforms } from './material-shader.ts';
 import { defaultMaterial } from './model.ts';
 import type { MaterialAssignment, PartGeometry, StudioModel, StudioPart } from './model.ts';
@@ -150,7 +150,8 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
       geometry = createGeometry(part.geometry);
       geometryPool.set(part.geometry, geometry);
     }
-    const uniforms = createMaterialUniforms(assignment, automaticLayoutPlane(part.geometry.positions));
+    const projection = projectionGeometry(part.geometry.positions);
+    const uniforms = createMaterialUniforms(assignment, projection.plane, projection.size);
     if (uniforms.studioAnimated.value) animated.add(part.id);
     const studio = createPreviewMaterial(uniforms, true), base = createPreviewMaterial(uniforms, false);
     const mesh = new Mesh<BufferGeometry, MeshStandardMaterial | MeshBasicMaterial>(geometry, studio);

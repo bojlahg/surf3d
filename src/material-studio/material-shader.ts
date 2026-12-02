@@ -1,6 +1,8 @@
 import { Color, DoubleSide, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, Quaternion, ShaderChunk, ShaderMaterial, Vector2, Vector3 } from 'three';
 import type { Material, Texture } from 'three';
+import type { Vec3 } from '../core/model.ts';
 import { catalogDetailCommon } from './catalog-detail-common.ts';
+import { fishScales } from './catalog-fish-scales.ts';
 import { graphicDetails, specialDetails } from './catalog-detail-graphic.ts';
 import { structureDetails, substanceDetails } from './catalog-detail-surface.ts';
 import { organicDetails, weatherDetails } from './catalog-detail-weather.ts';
@@ -17,6 +19,7 @@ import { substances } from './substances.ts';
 
 const brushAnisotropy = 0.56;
 const crystalGroup = effectCode('magic-crystal').group;
+const fishGroup = effectCode('fish-scales').group;
 
 // Both passes evaluate the material at the same object-space position and normal.
 const field = /* glsl */`
@@ -131,6 +134,8 @@ ${catalogDetailCommon}
   ${specialDetails}
 #elif STUDIO_DETAIL_GROUP == ${crystalGroup}
   ${magicCrystal}
+#elif STUDIO_DETAIL_GROUP == ${fishGroup}
+  ${fishScales}
 #endif
 StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
   vec3 p = (studioInverse * vec4(point, 1.0)).xyz;
@@ -224,6 +229,9 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
       float detailScale = max(studioElement.y * 3.2, 0.014);
       vec2 q = studioLayoutFrame(source).xy / detailScale;
       vec3 detailPoint = source / detailScale + studioSeed * vec3(0.137, 0.019, 0.107);
+    #elif STUDIO_DETAIL_GROUP == ${fishGroup}
+      vec2 q = vec2(0);
+      vec3 detailPoint = source;
     #else
       vec2 q = studioFaceFrame(source, n).xy;
       vec3 detailPoint = p;
@@ -293,10 +301,11 @@ vec3 studioRubbleIntersection(vec3 point, vec3 n) {
 #endif
 `;
 
-export function createMaterialUniforms(assignment: MaterialAssignment, automaticPlane: LayoutPlane = 'xy') {
+export function createMaterialUniforms(assignment: MaterialAssignment, automaticPlane: LayoutPlane = 'xy', objectSize: Vec3 = [1, 1, 1]) {
   const uniforms = {
     studioInverse: { value: new Matrix4() }, studioTint: { value: new Color() }, studioFamily: { value: 0 },
     studioVariant: { value: 0 }, studioBrushed: { value: false },
+    studioObjectSize: { value: new Vector3(...objectSize) },
     studioRoughness: { value: 0 }, studioWear: { value: 0 }, studioSeed: { value: 0 }, studioSize: { value: 1 },
     studioElement: { value: new Vector2() }, studioJoint: { value: new Vector3() },
     studioLayout: { value: 0 }, studioLayoutSurface: { value: 0 }, studioCoated: { value: false },
@@ -474,7 +483,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v12' : 'studio-base-v12';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v13' : 'studio-base-v13';
   return material;
 }
 
@@ -482,8 +491,8 @@ export const channels = ['Base color', 'Metallic', 'Roughness', 'Normal'] as con
 const optionalChannels = ['Opacity', 'Transmission', 'Emission', 'Height', 'Element ID'] as const;
 export const shaderChannels = [...channels, ...optionalChannels] as const;
 
-export function createBakeMaterial(assignment: MaterialAssignment, automaticPlane?: LayoutPlane) {
-  const uniforms = createMaterialUniforms(assignment, automaticPlane);
+export function createBakeMaterial(assignment: MaterialAssignment, automaticPlane?: LayoutPlane, objectSize?: Vec3) {
+  const uniforms = createMaterialUniforms(assignment, automaticPlane, objectSize);
   return new ShaderMaterial({
     side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
     defines: { STUDIO_FAMILY: uniforms.studioFamily.value, STUDIO_DETAIL_GROUP: uniforms.studioDetailGroup.value, STUDIO_RUBBLE_PARALLAX: 0 },

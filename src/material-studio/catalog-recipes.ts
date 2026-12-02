@@ -92,7 +92,7 @@ export function buildFullCatalog(existing: readonly Preset[]): readonly Preset[]
         transmission: foundation?.[1] ?? 0,
         emission: !!effect && emitting.has(effect),
         cutout: !!effect && cutouts.has(effect),
-        clearcoat: effect === 'glaze' || effect === 'metallic-flake' || effect === 'soap',
+        clearcoat: effect === 'glaze' || effect === 'metallic-flake' || effect === 'soap' || effect === 'fish-scales',
         animated: effect === 'waves' || effect === 'rain' || effect === 'hologram' || effect === 'shield',
         mosaic: code === 'PAT09' || code === 'PAT10',
       },

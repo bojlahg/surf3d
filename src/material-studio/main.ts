@@ -102,6 +102,7 @@ function start() {
     get('wear-row').hidden = preset.wear === undefined;
     get('brush-direction').hidden = preset.finish !== 'brushed';
     get('bark-direction').hidden = preset.profile?.effect !== 'tree-bark';
+    get('fish-direction').hidden = preset.profile?.effect !== 'fish-scales';
     get('detail-settings').hidden = !preset.profile?.effect;
     const pixelWood = preset.profile?.effect === 'pixel-wood';
     get('detail-frequency-label').textContent = pixelWood ? 'Pixel density' : 'Detail frequency';
