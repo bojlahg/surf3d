@@ -2,33 +2,54 @@ import { effectIndex as e } from './catalog-effects.ts';
 
 export const substanceDetails = /* glsl */`
 void studioTreeBark(StudioDetailContext d, inout StudioSample s) {
-  // Local Y is the trunk axis. All layers use the same warped 3D point on every face.
-  vec3 p = d.p * d.f;
-  vec3 warp = studioWarp(p * vec3(5.4, 1.54, 5.4) + 17.2);
-  vec3 grainPoint = p + warp * vec3(0.154, 0.039, 0.154);
-  float age = studioFbm(p * vec3(4.2, 1.7, 4.2) + 8.3);
-  float ridges = studioFbm(grainPoint * vec3(12.6, 1.54, 12.6) + 37.5);
-  // Contours of a slowly varying field split and merge without a fixed spacing along the trunk.
-  float edge = abs(ridges - mix(0.43, 0.55, age));
-  float attenuation = 1.0 - smoothstep(0.009, 0.056, d.aa);
-  float fibers = studioFbm(grainPoint * vec3(48.0, 6.2, 48.0));
-  float coarse = studioNoise(grainPoint * vec3(21.0, 3.7, 21.0) + 26.0);
-  float relief = mix(0.5, fibers, attenuation);
-  float fissureWidth = mix(0.009, 0.023, coarse);
-  float aa = min(0.036, d.aa * 1.55);
-  float surface = smoothstep(max(0.0, fissureWidth - aa), fissureWidth + 0.043 + aa, edge);
-  float crown = smoothstep(0.012, 0.176, edge);
-  float split = (1.0 - smoothstep(0.015, 0.12, abs(coarse - 0.41)))
-    * smoothstep(0.48, 0.74, age) * surface * attenuation;
-  float scaledColor = mix(0.56, 1.38, age) * mix(0.68, 1.19, relief);
-  vec3 outer = studioTint * scaledColor;
-  outer += vec3(0.091, 0.085, 0.068) * smoothstep(0.57, 0.93, age + 0.26 * relief);
-  vec3 inner = studioTint * vec3(0.34, 0.27, 0.22) * mix(0.74, 1.12, coarse);
-  vec3 color = mix(inner, outer * (1.0 - 0.48 * split), surface);
-  float height = 0.037 * crown * mix(0.62, 1.10, age) + 0.015 * (relief - 0.5)
-    - 0.022 * (1.0 - surface) - 0.010 * split;
+  // The elongated cells follow the trunk's local Y axis on every cut of the material.
+  vec3 point = d.p * d.f;
+  vec2 sideways = studioSpin(point.xz, 0.58);
+  vec3 p = vec3(sideways.x, point.y, sideways.y);
+  vec3 rates = vec3(8.1, 1.73, 5.2);
+  vec3 q = p * rates;
+  q.xz += 0.83 * studioWarp(p * vec3(4.5, 1.55, 4.5) + 17.2).xz;
+  q.y += 1.58 * studioNoise(p * vec3(5.3, 0.84, 5.3) + 31.2) + dot(q.xz, vec2(0.27, -0.21));
+  q += 0.13 * studioWarp(p * vec3(24.0, 13.0, 24.0) + 41.7);
+  StudioVoronoiCell plate = studioVoronoiCell(q, vec3(12.1, 16.8, 53.7));
+  vec3 pick = studioHash3(plate.id + 26.4);
+  float edge = studioVoronoiBorder(plate, rates.x / rates);
+
+  // Separate a dark furrow, broken edge, and nearly flat plate face by their distance from the split.
+  float fine = studioNoise(p * vec3(122.0, 91.0, 122.0) + 72.9);
+  float plateGrain = studioNoise(p * vec3(41.0, 23.0, 37.0) + 19.2);
+  float weather = studioFbm(p * vec3(7.8, 4.2, 7.8) + 8.3);
+  // Taper fissures through intact bark. Crosswise splits are shallower than lengthwise furrows.
+  float ridgeBoundary = smoothstep(0.42, 0.64, max(abs(plate.separation.x), abs(plate.separation.z)));
+  float broken = smoothstep(0.27, 0.69, studioNoise(p * vec3(10.5, 2.9, 9.8) + 56.3));
+  float depth = mix(0.12 + 0.54 * broken, 0.27 + 0.73 * broken, ridgeBoundary);
+  float furrow = mix(0.022, 0.058, weather) * mix(0.55, 1.0, depth);
+  float shoulder = mix(0.074, 0.151, pick.x) + 0.045 * plateGrain;
+  float face = smoothstep(furrow, furrow + 0.52 * shoulder, edge);
+  float crown = smoothstep(furrow * 0.35, furrow + shoulder, edge);
+  float lip = face * (1.0 - crown) * smoothstep(0.32, 0.74, plateGrain);
+
+  float fineWeight = 1.0 - smoothstep(0.005, 0.027, d.aa);
+  float fibers = studioNoise(p * vec3(105.0, 14.0, 105.0) + 49.8);
+  float flake = smoothstep(0.46, 0.68, plateGrain + 0.23 * (fine - 0.5));
+  float split = studioStripe(dot(q.xz, vec2(0.93, 0.36)) * 2.3 + 0.35 * pick.y, 0.027, 0.048)
+    * smoothstep(0.54, 0.78, studioNoise(q * vec3(2.0, 2.7, 2.0) + 11.0)) * face * fineWeight;
+  vec3 ground = studioTint * (0.72 + 0.28 * weather + 0.16 * flake);
+  vec3 outer = ground * (0.74 + 0.48 * pick.y);
+  outer += studioTint * vec3(0.27, 0.31, 0.34) * flake * weather;
+  outer *= 1.0 + fineWeight * (0.32 * (fine - 0.5) + 0.18 * (fibers - 0.5)) - 0.54 * split;
+  outer = mix(outer, studioTint * vec3(1.32, 0.99, 0.72), lip * 0.55);
+  vec3 inner = studioTint * vec3(0.24, 0.21, 0.19) * (0.78 + 0.38 * plateGrain);
+  float moss = smoothstep(0.61, 0.83, weather) * smoothstep(0.36, 0.69, plateGrain);
+  inner = mix(inner, studioTint * vec3(0.36, 0.56, 0.23), moss * 0.58);
+  vec3 color = mix(mix(ground, inner, depth), outer, face);
+
+  float tilt = dot(plate.local.xz, (pick.xz - 0.5)) * 0.008;
+  float height = mix(0.008 - 0.015 * depth, 0.008 + 0.008 * pick.z + tilt, crown)
+    + face * (0.0037 * (flake - 0.5) + fineWeight * (0.0021 * (fine - 0.5) + 0.0013 * (fibers - 0.5)))
+    - 0.004 * split;
   s.color = mix(s.color, color, d.amount);
-  s.rough = mix(s.rough, min(1.0, studioRoughness + 0.12 * (1.0 - surface) + 0.11 * (relief - 0.5)), d.amount);
+  s.rough = mix(s.rough, studioRoughness + 0.07 * (1.0 - face) + 0.055 * (flake - 0.5), d.amount);
   s.height = mix(s.height, studioSize * height, d.amount);
 }
 

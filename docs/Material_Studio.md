@@ -18,7 +18,7 @@ For brushed metals, orient the material's local Y axis along the intended stroke
 | --- | --- |
 | White veined marble, honey onyx, banded agate | Warped veins, sediment bands, and concentric mineral bands evaluated through the volume. |
 | Natural and varnished oak, knotty pine, painted wood, birch plywood | Growth rings and knots continue through cuts. Varnish adds a clearcoat. Peeling paint exposes the underlying grain. Plywood alternates veneers and glue along local Y. |
-| Tree bark (WOD13) | Warped longitudinal ridges, fibers, and fissures share a 3D field across faces. Use the material gizmo to align local Y with the trunk. |
+| Tree bark (WOD13) | Elongated bark plates, deep furrows, chipped edges, and dry fibers share a 3D field across faces. Use the material gizmo to align local Y with the trunk. |
 | Pixel-art wood (STY01) | The grain and annual rings sample at fixed 3D cell centers and use a seven-tone palette by default. **Pixel density** controls the cell size. |
 | Cracked magic crystal (STY06) | Tapered, branching 3D cleavage planes give off cyan light inside a polished blue crystal. The UV bake records their intersections with the surface in **Emission** and **Transmission**. **Studio · live** adds a shallow refracted sample to suggest fractures below the surface. |
 | Clean steel, brushed aluminum, powder coat, rusted painted steel, multilayer paint | Metal finishes include directional abrasion and layered masks for exposed metal, oxide, primer, and paint. Powder coat is a dielectric surface with fine orange-peel relief. |
