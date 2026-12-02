@@ -280,8 +280,40 @@ void studioRubbleSample(vec3 frame, float footprint, inout StudioSample s) {
   if (face >= 0.5) s.elementId = studioVolumeElementColor(rock.id);
 }
 
-void studioLayoutSample(vec3 p, float footprint, inout StudioSample s) {
+void studioDecoratedTileSample(vec3 frame, vec3 frameNormal, float footprint, inout StudioSample s) {
+  StudioElement tile = studioPattern(frame.xy);
+  float front = smoothstep(0.70, 0.94, frameNormal.z);
+  float bevel = min(studioJoint.z, 0.45 * min(tile.halfSize.x, tile.halfSize.y));
+  float chips = smoothstep(0.64, 0.83, studioNoise(vec3(frame.xy * 78.0, studioSeed + 24.0)));
+  float edge = tile.edge - front * studioWear * chips * bevel;
+  float fill = 1.0;
+  if (studioJoint.x > 0.0) {
+    float aa = min(max(footprint / studioSize, 0.00009), 0.5 * studioJoint.x);
+    fill = smoothstep(-aa, aa, edge);
+  }
+  float rim = smoothstep(0.0, bevel, edge);
+  float glazed = front * rim;
+
+  float firing = studioHash(vec3(tile.id, studioSeed + 42.3));
+  float grain = studioNoise(frame * 345.0 + studioSeed);
+  vec3 body = vec3(0.55, 0.425, 0.31) * mix(0.92, 1.08, firing);
+  vec3 glaze = vec3(0.79, 0.735, 0.625) * mix(0.95, 1.05, firing) * mix(0.974, 1.026, grain);
+  vec3 grout = vec3(0.30, 0.28, 0.245) * mix(0.90, 1.10, grain);
+  s.color = mix(grout, mix(body, glaze, glazed), fill);
+  s.rough = mix(0.94, mix(0.79, studioRoughness, glazed), fill);
+  s.coat = fill * glazed;
+  // The tile tops and grout beds are flat. Only the rim interpolates between their heights.
+  s.height = -studioSize * studioJoint.y * front * (1.0 - rim);
+  studioSetLayoutElement(tile, 0.0, fill, s);
+}
+
+void studioLayoutSample(vec3 p, vec3 objectNormal, float footprint, inout StudioSample s) {
   vec3 frame = studioLayoutFrame(p);
+  if (studioLayoutSurface == ${layoutSurface.decorated}) {
+    vec3 frameNormal = studioLayoutFrame(normalize(mat3(studioInverse) * objectNormal));
+    studioDecoratedTileSample(frame, frameNormal, footprint, s);
+    return;
+  }
   if (studioLayoutSurface == ${layoutSurface.rubble}) {
     studioRubbleSample(frame, footprint, s);
     return;

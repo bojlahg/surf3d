@@ -232,7 +232,7 @@ export const catalogEntries: readonly CatalogRow[] = [
   ['CER04', 'Porcelain', 'clay-body', 'glaze', '#dad9d3', 0.19, 0.23, 0.63, 1.89],
   ['CER05', 'Earthenware/faience', 'clay-body', 'speckle', '#c2b7a3', 0.36, 0.27, 0.57, 1.46],
   ['CER06', 'Glaze crazing', 'ceramic'],
-  ['CER07', 'Decorated ceramic tile', 'square-tile', 'ornament', '#547c9e', 0.37, undefined, 0.88, 1],
+  ['CER07', 'Decorated ceramic tile', 'decorated-tile', 'ornament', '#356294', 0.28, undefined, 0.92, 1],
   ['CER08', 'Enameled cookware', 'vitreous'],
   ['CER09', 'Raku-fired ceramic', 'ceramic', 'interference', '#726654', 0.47, 0.25, 0.71, 1.61],
   ['CER10', 'Clay roof tile', 'roof-terracotta'],

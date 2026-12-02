@@ -1,4 +1,5 @@
 import { effectIndex as e } from './catalog-effects.ts';
+import { layoutSurface } from './catalog.ts';
 
 export const substanceDetails = /* glsl */`
 void studioTreeBark(StudioDetailContext d, inout StudioSample s) {
@@ -222,6 +223,29 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
     height = 0.023;
     pigment = studioTint * (0.51 + 0.74 * studioHash(vec3(floor(tile), studioSeed)));
   } else if (studioEffect == ${e('ornament')}) {
+    #if STUDIO_FAMILY == 14
+      if (studioLayoutSurface == ${layoutSurface.decorated}) {
+        // Print directly into the glazed face color so the pigment has no height or roughness.
+        vec2 local = d.local;
+        float square = max(abs(local.x), abs(local.y));
+        float aa = clamp(2.0 * d.aa / (d.f * min(studioElement.x, studioElement.y)), 0.012, 0.08);
+        float rim = studioInside(abs(square - 0.80) - 0.019, aa)
+          + 0.65 * studioInside(abs(square - 0.91) - 0.009, aa);
+        vec2 design = local * d.f;
+        float radius = length(design);
+        float angle = atan(design.y, design.x + 1e-8);
+        float bloom = studioInside(radius - 0.31 - 0.115 * cos(8.0 * angle), aa)
+          * smoothstep(0.085, 0.11 + aa, radius);
+        float center = studioInside(radius - 0.052, aa);
+        vec2 inner = studioSpin(abs(design) - 0.48, -0.785398);
+        float leaf = studioInside(length(inner / vec2(0.19, 0.055)) - 1.0, aa * 5.0);
+        float stems = studioInside(studioSegment(abs(design), vec2(0.22), vec2(0.61)) - 0.014, aa);
+        float ornament = max(max(bloom, center), max(leaf, stems)) * (1.0 - smoothstep(0.71, 0.78, square));
+        vec3 ink = studioTint * vec3(0.38, 0.47, 0.65);
+        s.color = mix(s.color, ink, s.coat * d.amount * clamp(max(ornament, rim), 0.0, 1.0));
+        return;
+      }
+    #endif
     vec2 a = abs(face);
     float border = studioInside(abs(max(a.x, a.y) - 0.81) - 0.026, 0.045);
     float angle = atan(face.y, face.x + 1e-8);

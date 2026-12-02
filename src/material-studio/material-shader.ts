@@ -156,7 +156,7 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
   #elif STUDIO_FAMILY == 13
     studioGlaze(p, footprint, s);
   #elif STUDIO_FAMILY == 14
-    studioLayoutSample(p, footprint, s);
+    studioLayoutSample(p, objectNormal, footprint, s);
   #else
     p += studioSeed * vec3(0.137, 0.019, 0.107);
     #if STUDIO_FAMILY == 3
@@ -382,7 +382,8 @@ export function updateMaterialUniforms(uniforms: ReturnType<typeof createMateria
     uniforms.studioLayoutRelief.value = relief ?? layout.relief ?? 0;
   }
   uniforms.studioCoated.value = !!profile?.clearcoat || (preset.family === 3 && preset.variant === 2)
-    || layout?.surface === layoutSurface.glazed || layout?.surface === layoutSurface.wood || layout?.surface === layoutSurface.checker;
+    || layout?.surface === layoutSurface.glazed || layout?.surface === layoutSurface.wood
+    || layout?.surface === layoutSurface.checker || layout?.surface === layoutSurface.decorated;
   // Limit each shader program to its selected family, including the height samples used for normals.
   for (const material of materials) {
     specialize(material, uniforms);
@@ -483,7 +484,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v13' : 'studio-base-v13';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v14' : 'studio-base-v14';
   return material;
 }
 

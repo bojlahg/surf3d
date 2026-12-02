@@ -8,7 +8,7 @@ export const layoutShape = {
 
 export const layoutSurface = {
   clay: 0, oldClay: 1, clinker: 2, block: 3, glazed: 4, wood: 5, stone: 6,
-  roof: 7, marble: 8, terracotta: 9, checker: 10, mosaic: 11, neutral: 12, metal: 13, rubble: 14,
+  roof: 7, marble: 8, terracotta: 9, checker: 10, mosaic: 11, neutral: 12, metal: 13, rubble: 14, decorated: 15,
 } as const;
 
 export const layoutPlane = { xy: 0, xz: 1, zy: 2 } as const;

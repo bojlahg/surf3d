@@ -39,6 +39,7 @@ grid('cobble', s.irregular, m.stone, 0.15, 0.13, 0.016, 0.012, 0.007);
 grid('stone-paver', s.running, m.stone, 0.24, 0.13, 0.008);
 grid('interlock-paver', s.interlock, m.stone, 0.20, 0.12, 0.006);
 grid('square-tile', s.stack, m.neutral, 0.20, 0.20, 0.005, 0.002, 0.002);
+grid('decorated-tile', s.stack, m.decorated, 0.20, 0.20, 0.005, 0.002, 0.0015);
 grid('slab-tile', s.stack, m.neutral, 0.54, 0.39, 0.003, 0.002, 0.0015);
 grid('scallop-tile', s.scallop, m.glazed, 0.12, 0.095, 0.004);
 grid('lantern-tile', s.lantern, m.glazed, 0.14, 0.14, 0.005);
