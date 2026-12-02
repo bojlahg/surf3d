@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { constructionObjects } from '../src/core/objects.ts';
+import { createDocument } from '../src/project/document.ts';
+import { buildRecipe } from '../src/project/recipe.ts';
 import { createFly } from '../src/view/fly.ts';
-import { insideRectangle, screenRectangle } from '../src/view/picking.ts';
+import { insideRectangle, pickObjectsInRectangle, screenRectangle } from '../src/view/picking.ts';
 import { views } from '../src/view/views.ts';
 import { createSurfaceBatches } from '../src/view/surface-batches.ts';
 
@@ -33,6 +36,33 @@ test('selection rectangles normalize reverse drags and clip at viewport borders'
   assert.equal(insideRectangle({ x: 100, y: 70 }, rect), true);
   assert.equal(insideRectangle({ x: 101, y: 70 }, rect), false);
   assert.equal(insideRectangle(null, rect), false);
+});
+
+test('object rectangles use displayed geometry at each placement and select through depth', () => {
+  const { project, references } = buildRecipe({ version: 1, name: 'Object selection', operations: [
+    { op: 'box', id: 'Front', size: [1, 1, 1], center: [-2, 0, 0], refinement: 0 },
+    { op: 'box', id: 'Rear', size: [1, 1, 1], center: [-2, 0, 2], refinement: 0 },
+    { op: 'group', id: 'Assembly', children: ['Front', 'Rear'] },
+    { op: 'vertex', id: 'Start', position: [0, 0, 0] },
+    { op: 'vertex', id: 'End', position: [1, 0, 0] },
+    { op: 'edge', id: 'Curve', from: 'Start', to: 'End', controls: [[0, 3, 0], [1, 3, 0]] },
+  ] });
+  const doc = createDocument();
+  doc.replace(project.graph, project.nextIds);
+  doc.dispatch({ type: 'create-instance', id: references.Front, offset: [6, 0, 0] });
+  const { objects, owners } = constructionObjects(doc.graph);
+  const shaded = { showFramework: false, showSurfaces: true, hiddenEdges: new Set(), hiddenSurfaces: new Set() };
+  const select = (left, right, visibility = shaded) => pickObjectsInRectangle(doc.graph, doc.surfaceMeshes(),
+    ([x, y]) => ({ x, y }), { left, right, top: -0.55, bottom: 0.55 }, visibility);
+
+  assert.deepEqual(select(-2.55, -1.45), [references.Front, references.Rear]);
+  assert.deepEqual(select(-2.55, -1.7), []);
+  assert.deepEqual(select(-2.55, -1.45, { ...shaded, hiddenSurfaces: objects.get(references.Front).surfaces }), [references.Rear]);
+  assert.deepEqual(select(3.45, 4.55), ['i1']);
+  const wire = { ...shaded, showFramework: true, showSurfaces: false };
+  assert.deepEqual(select(3.45, 4.55, wire), ['i1']);
+  assert.deepEqual(select(-0.05, 1.05, wire), []);
+  assert.deepEqual(select(-0.05, 1.05, { ...wire, hiddenEdges: new Set([references.Curve]) }), [owners.get(references.Curve)]);
 });
 
 test('keyboard movement works before mouse look and keeps the orbit target aligned', () => {

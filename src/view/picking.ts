@@ -1,5 +1,8 @@
 import { sampledEdge } from '../core/graph.ts';
 import type { ConstructionGraph, Id, Vec3 } from '../core/model.ts';
+import { constructionObjects, objectTransformFunctions } from '../core/objects.ts';
+import type { ConstructionObject } from '../core/objects.ts';
+import type { SurfaceMesh } from '../core/surfaces.ts';
 import type { ScreenPoint } from '../tools/plane-snap.ts';
 
 export interface ScreenRectangle { left: number; top: number; right: number; bottom: number }
@@ -14,6 +17,50 @@ export function screenRectangle(start: ScreenPoint, end: ScreenPoint, width: num
 
 export function insideRectangle(point: ScreenPoint | null, box: ScreenRectangle): boolean {
   return point !== null && point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom;
+}
+
+interface ObjectBoxVisibility {
+  showFramework: boolean;
+  showSurfaces: boolean;
+  hiddenEdges: ReadonlySet<Id>;
+  hiddenSurfaces: ReadonlySet<Id>;
+}
+
+export function pickObjectsInRectangle(graph: ConstructionGraph, meshes: ReadonlyMap<Id, SurfaceMesh>,
+  project: (point: Vec3) => ScreenPoint | null, box: ScreenRectangle, visibility: ObjectBoxVisibility): Id[] {
+  const { objects } = constructionObjects(graph);
+  const { showFramework, showSurfaces, hiddenEdges, hiddenSurfaces } = visibility;
+
+  function* points(source: ConstructionObject, instance: boolean) {
+    let hasSurfaces = false;
+    if (showSurfaces) for (const id of source.surfaces) {
+      const mesh = meshes.get(id);
+      if (!mesh || hiddenSurfaces.has(id)) continue;
+      hasSurfaces = true;
+      yield* mesh.vertices;
+    }
+    // Linked placements draw the source edges in Wireframe and as a fallback when they have no visible mesh.
+    if (instance ? hasSurfaces : !showFramework) return;
+    if (!instance) for (const id of source.vertices) yield graph.vertices.get(id)!.position;
+    for (const id of source.edges) {
+      if (instance || !hiddenEdges.has(id)) yield* sampledEdge(graph, graph.edges.get(id)!);
+    }
+  }
+
+  const hits: Id[] = [];
+  for (const part of objects.values()) {
+    if (part.group) continue;
+    const { instance } = part;
+    const source = instance ? objects.get(instance.source)! : part;
+    const transform = instance && objectTransformFunctions([0, 0, 0], instance.transform);
+    let enclosed = false;
+    for (const point of points(source, !!instance)) {
+      enclosed = insideRectangle(project(transform ? transform.point(point) : point), box);
+      if (!enclosed) break;
+    }
+    if (enclosed) hits.push(part.id);
+  }
+  return hits;
 }
 
 const hitRadius = 7;

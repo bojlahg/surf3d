@@ -14,7 +14,7 @@ import {
   intersectWorkplane, onPlaneVertices, pickVertex, snapToGrid, wheelTicks, workplaneAxis,
 } from '../tools/plane-snap.ts';
 import type { ScreenPoint } from '../tools/plane-snap.ts';
-import { insideRectangle, screenRectangle } from '../view/picking.ts';
+import { insideRectangle, pickObjectsInRectangle, screenRectangle } from '../view/picking.ts';
 import type { ScreenRectangle } from '../view/picking.ts';
 import type { createViewport, PlaneMode } from '../view/viewport.ts';
 import type { DisplayMode } from '../view/generated-mesh.ts';
@@ -50,7 +50,7 @@ const numberFormat = new Intl.NumberFormat('en-US', { useGrouping: false, maximu
 const offsetFormat = new Intl.NumberFormat('en-US', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 8 });
 const defaultStatus: Record<Tool, string> = {
   select: 'Click or drag to select. Shift adds, Ctrl subtracts. Press 1, 2, or 3 to filter.',
-  object: 'Select an object in the viewport or Outline. Shift adds, Ctrl subtracts.',
+  object: 'Click or drag to select objects. Shift adds, Ctrl subtracts.',
   vertex: 'Click to place a vertex or enter coordinates.',
   line: 'Pick the start of a line.',
   bezier: 'Pick the start of a Bézier edge.',
@@ -396,9 +396,13 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
   }
 
   function selectObject(id: Id | null, mode: SelectionMode) {
+    updateObjectSelection(id === null ? [] : [id], mode);
+  }
+
+  function updateObjectSelection(ids: Iterable<Id>, mode: SelectionMode) {
     if (tool !== 'object') switchTool('object');
     const next = mode === 'replace' ? new Set<Id>() : new Set(objectIds);
-    if (id) {
+    for (const id of ids) {
       if (mode === 'subtract') next.delete(id);
       else next.add(id);
     }
@@ -1170,7 +1174,8 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
       pointer = camera.pointer(event);
       camera.setHeld(true);
       if (event.button !== 0 || !event.isPrimary || camera.transforming) return;
-      down = { point: pointer, id: event.pointerId, canBox: tool === 'select' && event.pointerType !== 'touch', dragged: false };
+      const boxTool = tool === 'select' || (tool === 'object' && !radialArray.picking);
+      down = { point: pointer, id: event.pointerId, canBox: boxTool && event.pointerType !== 'touch', dragged: false };
     });
     camera.canvas.addEventListener('pointermove', event => {
       if (target !== pane || camera.flying) return;
@@ -1231,7 +1236,13 @@ export function createWorkspace(standard: Pane[], sketch: Pane) {
     cancelPress();
     if (press.canBox && (press.dragged || moved)) {
       const box = selectionRectangle(press.point, point);
-      if (box.left < box.right && box.top < box.bottom) updateSelection(pickInBox(box), mode);
+      if (box.left >= box.right || box.top >= box.bottom) return;
+      if (tool === 'object') {
+        const hits = pickObjectsInRectangle(model.graph, model.surfaceMeshes(), view.project, box, {
+          showFramework: frameworkVisible(), showSurfaces: displayMode() !== 'wire', hiddenEdges, hiddenSurfaces,
+        });
+        updateObjectSelection(hits, mode);
+      } else updateSelection(pickInBox(box), mode);
     } else if (!moved && event.target === view.canvas) activate(point, mode);
   });
   document.addEventListener('pointercancel', event => { if (down?.id === event.pointerId) cancelPress(); });

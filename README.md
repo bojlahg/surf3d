@@ -34,6 +34,8 @@ With Perspective active in either workspace, move horizontally with `W/A/S/D`. U
 
 In **Select**, drag a rectangle with the left mouse button to replace the selection. Hold `Shift` to add or `Ctrl` (`Cmd` on macOS) to remove. The modifiers also work when clicking. The default box selects vertices when the framework is displayed and surfaces otherwise. Press `1`, `2`, or `3` to target vertices, edges, or surfaces. The box includes enabled entities whose screen projections fit entirely inside it, including those behind other geometry. Press `Esc` to cancel an unfinished box.
 
+In **Objects**, the same rectangle and modifiers select fully enclosed parts and linked placements.
+
 Use **Vertex** to place a point or enter exact coordinates in the Inspector. **Line** takes two viewport clicks. **Connect** joins two existing vertices picked in the viewport or entered by ID in the Inspector. Select a single vertex to edit its coordinates. Use **Move** or `G` to translate the selected vertices from one gizmo at their center. Each completed drag is one **Undo** step. Select a straight edge to set its length while keeping its start fixed. **Undo** and **Redo** operate on the framework and preserve the current workplane.
 
 Use **Bézier** to place two endpoints. Select a blue handle in the viewport or in the Inspector. Drag its axis gizmo or enter exact coordinates to change the curve. The Inspector reports an approximate length. The path keeps its shared endpoint IDs when you edit a handle.
