@@ -44,6 +44,7 @@ interface Preset {
   readonly size: number;
   readonly wear?: number;
   readonly finish?: 'brushed';
+  readonly variant?: number;
 }
 
 // Family numbers identify the reusable substances in the GLSL evaluator.
@@ -56,6 +57,22 @@ export const library: readonly Preset[] = [
   { id: 'oak', name: 'Natural oak', color: '#bc9060', family: 3, roughness: 0.59, size: 0.26 },
   { id: 'rubber', name: 'Black rubber', color: '#3a4247', family: 4, roughness: 0.81, size: 0.08 },
   { id: 'stone', name: 'Cast concrete', color: '#a5a194', family: 5, roughness: 0.84, size: 0.24 },
+  { id: 'marble', name: 'Veined marble', color: '#d9d8d0', family: 6, roughness: 0.29, size: 0.42 },
+  { id: 'onyx', name: 'Honey onyx', color: '#d1a463', family: 6, variant: 1, roughness: 0.32, size: 0.31 },
+  { id: 'agate', name: 'Banded agate', color: '#708eab', family: 6, variant: 2, roughness: 0.24, size: 0.34 },
+  { id: 'granite', name: 'Pink granite', color: '#c39686', family: 7, roughness: 0.55, size: 0.105 },
+  { id: 'plywood', name: 'Birch plywood', color: '#d0a373', family: 8, roughness: 0.65, size: 0.17 },
+  { id: 'damascus', name: 'Etched Damascus steel', color: '#adb4bd', family: 9, roughness: 0.31, size: 0.24 },
+  { id: 'pumice', name: 'Pumice', color: '#aaa89d', family: 10, roughness: 0.89, size: 0.13 },
+  { id: 'foam', name: 'Expanded polystyrene', color: '#e6e6df', family: 10, variant: 1, roughness: 0.82, size: 0.098 },
+  { id: 'sponge', name: 'Open-cell sponge', color: '#c99b36', family: 10, variant: 2, roughness: 0.88, size: 0.14 },
+  { id: 'recycled', name: 'Recycled plastic', color: '#587a82', family: 11, roughness: 0.51, size: 0.13 },
+  { id: 'steak', name: 'Marbled meat', color: '#9c322e', family: 12, roughness: 0.53, size: 0.22 },
+  { id: 'salami', name: 'Salami', color: '#a84a38', family: 12, variant: 1, roughness: 0.69, size: 0.15 },
+  { id: 'cheese', name: 'Swiss cheese', color: '#e6b950', family: 12, variant: 2, roughness: 0.62, size: 0.18 },
+  { id: 'bread', name: 'Bread crumb', color: '#d1a575', family: 12, variant: 3, roughness: 0.91, size: 0.16 },
+  { id: 'ceramic', name: 'Crackle-glazed ceramic', color: '#8cb4a3', family: 13, roughness: 0.23, size: 0.20, wear: 0.32 },
+  { id: 'vitreous', name: 'Chipped vitreous enamel', color: '#396675', family: 13, variant: 1, roughness: 0.25, size: 0.25, wear: 0.46 },
 ];
 
 export function assignPreset(id: string, projection = neutralProjection as Pick<MaterialAssignment, 'offset' | 'rotation'>,

@@ -1,12 +1,15 @@
 import { dilateBakePixels, validateBakeUv } from './bake-data.ts';
 import type { BakePartUv } from './bake-data.ts';
-import type { StudioModel } from './model.ts';
+import { bakeGeometryMaps } from './geometry-bake.ts';
+import type { GeometryBakeOptions, GeometryMaps } from './geometry-bake.ts';
+import type { StudioModel, StudioPart } from './model.ts';
 import { loadSurferModel } from './surfer-model.ts';
 
 export interface StudioJobs {
   load: { request: { text: string }; result: StudioModel };
   validate: { request: { parts: readonly BakePartUv[] }; result: undefined };
   pad: { request: { pixels: Uint8Array<ArrayBuffer>; size: number; padding: number }; result: Uint8Array<ArrayBuffer> };
+  geometry: { request: { parts: readonly StudioPart[]; targets: readonly string[]; options: GeometryBakeOptions }; result: GeometryMaps };
 }
 type Request = { [K in keyof StudioJobs]: { kind: K } & StudioJobs[K]['request'] }[keyof StudioJobs];
 
@@ -22,6 +25,9 @@ self.addEventListener('message', ({ data }: MessageEvent<Request>) => {
     } else if (data.kind === 'validate') {
       validateBakeUv(data.parts);
       self.postMessage({ result: undefined });
+    } else if (data.kind === 'geometry') {
+      const result = bakeGeometryMaps(data.parts, data.targets, data.options, progress => self.postMessage({ progress }));
+      self.postMessage({ result }, { transfer: [result.ao.buffer, result.curvature.buffer] });
     } else {
       const { pixels, size, padding } = data;
       dilateBakePixels(pixels, size, padding);

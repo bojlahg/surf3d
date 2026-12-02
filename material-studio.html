@@ -26,6 +26,7 @@
         </section>
         <section aria-labelledby="library-title">
           <h2 id="library-title">Material library</h2>
+          <input id="material-filter" type="search" placeholder="Find a material" aria-label="Find a material" />
           <ul id="library"></ul>
         </section>
       </aside>
@@ -71,10 +72,15 @@
             <label>Target <select id="bake-scope"><option value="object">Selected object</option><option value="scene">Scene atlas</option></select></label>
             <label>Resolution <select id="bake-resolution"><option>256</option><option>512</option><option selected>1024</option><option>2048</option></select></label>
             <label>Padding (px) <input id="bake-padding" type="number" min="0" max="32" value="4" required /></label>
+            <label class="geometry-toggle"><input id="bake-geometry" type="checkbox" checked /> Ambient occlusion and curvature</label>
+            <div id="ao-settings">
+              <label>AO radius (m) <input id="ao-radius" type="number" min="0" step="any" placeholder="Auto" title="Auto uses 15% of the scene diagonal" /></label>
+              <label>AO rays <select id="ao-rays"><option>8</option><option selected>16</option><option>32</option></select></label>
+            </div>
             <button class="primary" id="bake" type="button">Bake current UVs</button>
             <button id="cancel-bake" type="button" hidden>Cancel bake</button>
           </div>
-          <progress id="bake-progress" max="4" value="0" hidden></progress>
+          <progress id="bake-progress" max="6" value="0" hidden></progress>
           <div id="bake-results" hidden>
             <label>Map <select id="baked-channel"></select></label>
             <canvas id="baked-atlas" width="256" height="256" aria-label="Baked texture preview"></canvas>

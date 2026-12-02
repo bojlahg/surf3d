@@ -47,7 +47,7 @@ h2 output { color: var(--muted); font-size: 0.86rem; font-weight: 500; }
 h3 { margin: 0.55rem 0 0.16rem; font-size: 0.9rem; font-weight: 660; }
 p { color: var(--muted); margin: 0; }
 ul { list-style: none; padding: 0; margin: 0; }
-#object-filter { width: 100%; margin-block-end: 0.5rem; }
+#object-filter, #material-filter { width: 100%; margin-block-end: 0.5rem; }
 #objects { max-height: 14.4rem; overflow: auto; scrollbar-width: thin; }
 #objects button { min-height: 29px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #objects button:not([aria-pressed='true']) { background: transparent; border-color: transparent; }
@@ -73,7 +73,10 @@ fieldset { margin: 0; border: 0; padding: 0; min-width: 0; }
 .assignment-heading { margin-block-end: 0.65rem; padding: 0.5rem 0.6rem; background: #1c262d; border-radius: 5px; }
 .assignment-heading span { display: block; color: var(--muted); font-size: 0.86rem; }
 fieldset, .bake-fields, #bake-results { display: grid; gap: 0.48rem; }
+#ao-settings { display: grid; gap: 0.48rem; }
 fieldset label, .bake-fields label, #bake-results label { display: grid; align-items: center; gap: 0.6rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); }
+.bake-fields .geometry-toggle { display: flex; gap: 0.42rem; }
+.bake-fields .geometry-toggle input { width: auto; accent-color: var(--accent); }
 fieldset label input, label select, .bake-fields label input { width: 100%; min-width: 0; }
 #tint { justify-self: start; width: 48px; height: 27px; padding: 2px; background: var(--input); border: 1px solid var(--border); border-radius: 5px; }
 .pose { display: grid; gap: 0.3rem; margin: 0.15rem 0; color: var(--muted); }

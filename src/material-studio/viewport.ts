@@ -6,9 +6,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { bakeTextures } from './baker.ts';
-import type { BakeResult } from './baker.ts';
+import type { BakeChannel, BakeOptions, BakeResult } from './baker.ts';
 import { createMaterialUniforms, createPreviewMaterial, updateMaterialUniforms } from './material-shader.ts';
-import type { BakeChannel } from './material-shader.ts';
 import { defaultMaterial } from './model.ts';
 import type { MaterialAssignment, PartGeometry, StudioModel, StudioPart } from './model.ts';
 
@@ -33,7 +32,8 @@ function bakedMaterial(result: BakeResult) {
     return texture;
   };
   return new MeshStandardMaterial({ side: DoubleSide, map: map('Base color'), normalMap: map('Normal'),
-    metalness: 1, metalnessMap: map('Metallic'), roughness: 1, roughnessMap: map('Roughness') });
+    metalness: 1, metalnessMap: map('Metallic'), roughness: 1, roughnessMap: map('Roughness'),
+    aoMap: result.maps.has('Ambient occlusion') ? map('Ambient occlusion') : null });
 }
 
 export function createStudioViewport(container: HTMLElement, onSelect: (id: string | undefined) => void,
@@ -145,8 +145,8 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
 
   function setBake(result?: BakeResult) {
     if (baked) {
-      const { map, normalMap, metalnessMap, roughnessMap } = baked.material;
-      for (const texture of [map, normalMap, metalnessMap, roughnessMap]) texture?.dispose();
+      const { map, normalMap, metalnessMap, roughnessMap, aoMap } = baked.material;
+      for (const texture of [map, normalMap, metalnessMap, roughnessMap, aoMap]) texture?.dispose();
       baked.material.dispose();
     }
     baked = result && { result, material: bakedMaterial(result) };
@@ -199,17 +199,18 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
     setGizmoSpace(value: 'local' | 'world') { gizmo.setSpace(value); draw(); },
     setBusy(busy: boolean) { gizmo.enabled = !busy; },
     setBake,
-    bake(partIds: readonly string[], size: number, padding: number, signal: AbortSignal, progress: (done: number) => void) {
+    bake(partIds: readonly string[], parts: readonly StudioPart[], options: BakeOptions, signal: AbortSignal,
+      progress: (done: number, stage?: string) => void) {
       const targets = partIds.map(id => {
         const { part, mesh, assignment } = views.get(id)!;
         return { part, geometry: mesh.geometry, assignment };
       });
-      return bakeTextures(renderer, targets, size, padding, signal, progress);
+      return bakeTextures(renderer, targets, parts, options, signal, progress);
     },
     setAssignment(id: string, value: MaterialAssignment) {
       const entry = views.get(id)!;
       entry.assignment = value;
-      updateMaterialUniforms(entry.uniforms, value, entry.studio);
+      updateMaterialUniforms(entry.uniforms, value, entry.studio, entry.base);
       if (id === selection && !gizmo.dragging) attach(value);
       draw();
     },

@@ -1,6 +1,8 @@
 import { Color, DoubleSide, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, Quaternion, ShaderMaterial, Vector3 } from 'three';
+import type { Material } from 'three';
 import type { MaterialAssignment } from './model.ts';
 import { library } from './model.ts';
+import { substances } from './substances.ts';
 
 const brushAnisotropy = 0.56;
 
@@ -12,7 +14,7 @@ uniform float studioRoughness;
 uniform float studioWear;
 uniform float studioSeed;
 uniform float studioSize;
-uniform int studioFamily;
+uniform int studioVariant;
 uniform bool studioBrushed;
 varying vec3 studioPoint;
 varying vec3 studioNormal;
@@ -71,23 +73,43 @@ float studioBrushing(vec3 p, vec3 n) {
   // Blend two surface patterns near the pole of the primary axis.
   return mix(fallback, studioBrushTracks(p, n, studioUnitAxis(primary)), weight);
 }
+${substances}
 StudioSample studioSample(vec3 point, vec3 objectNormal) {
   vec3 p = (studioInverse * vec4(point, 1.0)).xyz;
   StudioSample s = StudioSample(studioTint, 0.0, studioRoughness, 0.0);
-  if (studioFamily == 0) {
+  #if STUDIO_FAMILY == 0
     s.metal = 1.0;
     if (studioBrushed) {
       vec3 n = normalize(mat3(studioInverse) * objectNormal);
       float abrasion = studioBrushing(p, n);
-      s.rough = clamp(studioRoughness + 0.11 * (abrasion - 0.35), 0.04, 1.0);
+      s.rough += 0.11 * (abrasion - 0.35);
       s.height = -studioSize * 0.00032 * abrasion;
     }
-    return s;
-  }
-  p += studioSeed * vec3(0.137, 0.019, 0.107);
-  float grit = studioNoise(p * 34.0 + 7.0);
-  float cloud = studioFbm(p * 2.1);
-  if (studioFamily == 1) {
+  #elif STUDIO_FAMILY == 13
+    studioGlaze(p, normalize(mat3(studioInverse) * objectNormal), s);
+  #else
+    p += studioSeed * vec3(0.137, 0.019, 0.107);
+    #if STUDIO_FAMILY == 3
+    studioWood(p, s);
+    #elif STUDIO_FAMILY == 5
+    studioConcrete(p, s);
+    #elif STUDIO_FAMILY == 6
+    studioDecorativeStone(p, s);
+    #elif STUDIO_FAMILY == 7
+    studioGranite(p, s);
+    #elif STUDIO_FAMILY == 8
+    studioPlywood(p, s);
+    #elif STUDIO_FAMILY == 9
+    studioDamascus(p, s);
+    #elif STUDIO_FAMILY == 10
+    studioPorous(p, s);
+    #elif STUDIO_FAMILY == 11
+    studioRecycledPlastic(p, s);
+    #elif STUDIO_FAMILY == 12
+    studioFood(p, s);
+    #elif STUDIO_FAMILY == 1
+    float grit = studioNoise(p * 34.0 + 7.0);
+    float cloud = studioFbm(p * 2.1);
     float breakUp = 0.74 * cloud + 0.26 * studioNoise(p * 7.0);
     float chip = 1.0 - smoothstep(0.13 + 0.58 * studioWear, 0.16 + 0.58 * studioWear, breakUp);
     float corrosion = smoothstep(0.38, 0.66, cloud + 0.25 * grit);
@@ -97,24 +119,20 @@ StudioSample studioSample(vec3 point, vec3 objectNormal) {
     s.metal = chip * (1.0 - corrosion);
     s.rough = mix(studioRoughness + 0.13 * (grit - 0.5), mix(0.33,0.89,corrosion), chip);
     s.height = studioSize * (0.0018 * grit + (1.0 - chip) * 0.005 + chip * corrosion * 0.004 * grit);
-  } else if (studioFamily == 2) {
+    #elif STUDIO_FAMILY == 2
+    float grit = studioNoise(p * 34.0 + 7.0);
+    float cloud = studioFbm(p * 2.1);
     s.color *= mix(0.32,1.55,0.55 * grit + 0.45 * cloud);
     s.rough += 0.15 * (grit - 0.5);
     s.height = studioSize * 0.007 * (0.7 * grit + 0.3 * cloud);
-  } else if (studioFamily == 3) {
-    float grain = studioNoise(p * vec3(54.0, 1.4, 54.0));
-    vec2 warped = p.xz + vec2(studioNoise(p * 0.7), studioNoise(p * 0.7 + 11.0)) * 0.14;
-    float wave = fract(length(warped) * 12.0 + 1.4 * studioNoise(p * vec3(4.0,0.4,4.0)));
-    float ring = smoothstep(0.56,0.84,wave) * (1.0 - smoothstep(0.88,1.0,wave));
-    s.color *= (1.12 - 0.48 * ring) * mix(0.74,1.13,grain);
-    s.rough += 0.14 * (ring - grain);
-    s.height = studioSize * (0.004 * grain - 0.003 * ring);
-  } else {
-    float amount = studioFamily == 4 ? 0.16 : 0.52;
-    s.color *= 1.0 + amount * (grit + cloud - 1.0);
+    #else
+    float grit = studioNoise(p * 34.0 + 7.0);
+    float cloud = studioFbm(p * 2.1);
+    s.color *= 1.0 + 0.16 * (grit + cloud - 1.0);
     s.rough += 0.12 * (grit - 0.5);
-    s.height = studioSize * amount * 0.014 * (0.66 * grit + 0.34 * cloud);
-  }
+    s.height = studioSize * 0.00224 * (0.66 * grit + 0.34 * cloud);
+    #endif
+  #endif
   s.rough = clamp(s.rough, 0.04, 1.0);
   return s;
 }
@@ -126,25 +144,37 @@ float studioSlope(vec3 point, vec3 objectNormal, vec3 direction, float height) {
 
 export function createMaterialUniforms(assignment: MaterialAssignment) {
   const uniforms = {
-    studioInverse: { value: new Matrix4() }, studioTint: { value: new Color() }, studioFamily: { value: 0 }, studioBrushed: { value: false },
+    studioInverse: { value: new Matrix4() }, studioTint: { value: new Color() }, studioFamily: { value: 0 },
+    studioVariant: { value: 0 }, studioBrushed: { value: false },
     studioRoughness: { value: 0 }, studioWear: { value: 0 }, studioSeed: { value: 0 }, studioSize: { value: 1 },
   };
   updateMaterialUniforms(uniforms, assignment);
   return uniforms;
 }
 
-export function updateMaterialUniforms(uniforms: ReturnType<typeof createMaterialUniforms>, assignment: MaterialAssignment, preview?: MeshPhysicalMaterial) {
+function specialize(material: Material, family: number) {
+  if (material.defines?.STUDIO_FAMILY === family) return;
+  material.defines = { ...material.defines, STUDIO_FAMILY: family };
+  material.needsUpdate = true;
+}
+
+export function updateMaterialUniforms(uniforms: ReturnType<typeof createMaterialUniforms>, assignment: MaterialAssignment, ...materials: Material[]) {
   const { offset, rotation, tint, size } = assignment;
   const preset = library.find(item => item.id === assignment.preset)!;
   uniforms.studioInverse.value.compose(new Vector3(...offset), new Quaternion(...rotation), new Vector3().setScalar(size)).invert();
   uniforms.studioTint.value.set(tint);
   uniforms.studioFamily.value = preset.family;
+  uniforms.studioVariant.value = preset.variant ?? 0;
   uniforms.studioBrushed.value = preset.finish === 'brushed';
   uniforms.studioRoughness.value = assignment.roughness;
   uniforms.studioWear.value = assignment.wear;
   uniforms.studioSeed.value = assignment.seed;
   uniforms.studioSize.value = size;
-  if (preview) preview.anisotropy = uniforms.studioBrushed.value ? brushAnisotropy : 0;
+  // Limit each shader program to its selected family, including the height samples used for normals.
+  for (const material of materials) {
+    specialize(material, preset.family);
+    if (material instanceof MeshPhysicalMaterial) material.anisotropy = uniforms.studioBrushed.value ? brushAnisotropy : 0;
+  }
 }
 
 export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterialUniforms>, lit: true): MeshPhysicalMaterial;
@@ -152,6 +182,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
 export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterialUniforms>, lit: boolean) {
   const material = lit ? new MeshPhysicalMaterial({ side: DoubleSide, anisotropy: uniforms.studioBrushed.value ? brushAnisotropy : 0 })
     : new MeshBasicMaterial({ side: DoubleSide, toneMapped: false });
+  specialize(material, uniforms.studioFamily.value);
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     const brushAxes = /* glsl */`
@@ -203,17 +234,18 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v2' : 'studio-base-v2';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v3' : 'studio-base-v3';
   return material;
 }
 
 export const channels = ['Base color', 'Metallic', 'Roughness', 'Normal'] as const;
-export type BakeChannel = typeof channels[number];
 
 export function createBakeMaterial(assignment: MaterialAssignment) {
+  const uniforms = createMaterialUniforms(assignment);
   return new ShaderMaterial({
     side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
-    uniforms: { ...createMaterialUniforms(assignment), studioChannel: { value: 0 } },
+    defines: { STUDIO_FAMILY: uniforms.studioFamily.value },
+    uniforms: { ...uniforms, studioChannel: { value: 0 } },
     vertexShader: /* glsl */`
       varying vec3 studioPoint;
       varying vec3 studioNormal;

@@ -13,17 +13,23 @@ test('switching between brushed and volumetric presets updates the preview finis
   const oak = assignPreset('oak');
   const uniforms = createMaterialUniforms(oak);
   const preview = createPreviewMaterial(uniforms, true);
+  const base = createPreviewMaterial(uniforms, false);
+  const woodFamily = base.defines.STUDIO_FAMILY;
   assert.equal(preview.anisotropy, 0);
-  updateMaterialUniforms(uniforms, assignPreset('steel'), preview);
+  updateMaterialUniforms(uniforms, assignPreset('steel'), preview, base);
   assert.equal(uniforms.studioBrushed.value, true);
   assert.ok(preview.anisotropy > 0);
-  updateMaterialUniforms(uniforms, assignPreset('copper'), preview);
+  assert.notEqual(base.defines.STUDIO_FAMILY, woodFamily);
+  assert.equal(preview.defines.STUDIO_FAMILY, base.defines.STUDIO_FAMILY);
+  updateMaterialUniforms(uniforms, assignPreset('copper'), preview, base);
   assert.equal(uniforms.studioBrushed.value, true);
   assert.ok(preview.anisotropy > 0);
-  updateMaterialUniforms(uniforms, oak, preview);
+  updateMaterialUniforms(uniforms, oak, preview, base);
   assert.equal(uniforms.studioBrushed.value, false);
   assert.equal(preview.anisotropy, 0);
+  assert.equal(base.defines.STUDIO_FAMILY, woodFamily);
   preview.dispose();
+  base.dispose();
 });
 
 test('studio import retains object-local geometry, current UVs, and separate linked placements', () => {

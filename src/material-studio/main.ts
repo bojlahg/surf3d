@@ -1,9 +1,8 @@
 import { Euler, Quaternion } from 'three';
-import { paintBakeCanvas } from './baker.ts';
-import type { BakeResult } from './baker.ts';
+import { bakeChannels, paintBakeCanvas } from './baker.ts';
+import type { BakeChannel, BakeResult } from './baker.ts';
 import { studioJob } from './jobs.ts';
 import { channels } from './material-shader.ts';
-import type { BakeChannel } from './material-shader.ts';
 import { assignPreset, defaultMaterial, library, neutralProjection } from './model.ts';
 import type { MaterialAssignment, StudioModel } from './model.ts';
 import { createStudioViewport } from './viewport.ts';
@@ -17,12 +16,13 @@ function start() {
   const status = get<HTMLOutputElement>('status'), uvStatus = get('uv-status');
   const open = get<HTMLButtonElement>('open-model'), demo = get<HTMLButtonElement>('load-demo'), file = get<HTMLInputElement>('model-file');
   const outline = get('objects'), filter = get<HTMLInputElement>('object-filter');
-  const presets = get('library');
+  const presets = get('library'), materialFilter = get<HTMLInputElement>('material-filter');
   const inspector = get<HTMLFieldSetElement>('assignment'), empty = get('selection-empty');
   const tint = get<HTMLInputElement>('tint'), roughness = get<HTMLInputElement>('roughness'), wear = get<HTMLInputElement>('wear');
   const seed = get<HTMLInputElement>('seed'), size = get<HTMLInputElement>('material-scale');
   const scope = get<HTMLSelectElement>('bake-scope'), resolution = get<HTMLSelectElement>('bake-resolution');
   const padding = get<HTMLInputElement>('bake-padding'), bake = get<HTMLButtonElement>('bake');
+  const geometryBake = get<HTMLInputElement>('bake-geometry'), aoRadius = get<HTMLInputElement>('ao-radius'), aoRays = get<HTMLSelectElement>('ao-rays');
   const preview = get<HTMLSelectElement>('preview-mode'), cancelBake = get<HTMLButtonElement>('cancel-bake');
   const resultPane = get('bake-results'), channel = get<HTMLSelectElement>('baked-channel'), atlas = get<HTMLCanvasElement>('baked-atlas');
   const progress = get<HTMLProgressElement>('bake-progress');
@@ -63,6 +63,9 @@ function start() {
     move.disabled = rotate.disabled = !selected || busy;
     view.setBusy(busy);
     scope.disabled = resolution.disabled = padding.disabled = busy;
+    geometryBake.disabled = busy;
+    aoRadius.disabled = aoRays.disabled = busy || !geometryBake.checked;
+    get('ao-settings').hidden = !geometryBake.checked;
     const eligible = model && !model.uvIssue && (scope.value === 'scene' || !!selected);
     bake.disabled = !eligible || busy;
     cancelBake.hidden = progress.hidden = !baking;
@@ -80,7 +83,7 @@ function start() {
     tint.value = assignment.tint;
     roughness.value = String(assignment.roughness);
     wear.value = String(assignment.wear);
-    get('wear-row').hidden = preset.family !== 1;
+    get('wear-row').hidden = preset.wear === undefined;
     get('brush-direction').hidden = preset.finish !== 'brushed';
     size.value = String(assignment.size);
     seed.value = String(assignment.seed);
@@ -105,6 +108,7 @@ function start() {
   function setResult(next?: BakeResult) {
     result = next;
     resultPane.hidden = !next;
+    channel.replaceChildren(...bakeChannels.filter(label => next?.maps.has(label)).map(label => new Option(label)));
     preview.options[2].disabled = !next;
     if (!next && preview.value === 'baked') {
       preview.value = 'studio';
@@ -185,24 +189,27 @@ function start() {
   }, true);
 
   async function runBake() {
-    if (!model || loading || baking || model.uvIssue || !padding.reportValidity()) return;
+    if (!model || loading || baking || model.uvIssue || !padding.reportValidity() || !aoRadius.reportValidity()) return;
     const parts = scope.value === 'scene' ? model.parts : model.parts.filter(part => part.id === selected);
     if (!parts.length) return;
     const controller = new AbortController();
     baking = controller;
     progress.value = 0;
+    const count = geometryBake.checked ? bakeChannels.length : channels.length;
+    progress.max = count;
+    const geometry = geometryBake.checked ? { radius: aoRadius.valueAsNumber || 0, rays: Number(aoRays.value) } : undefined;
     refreshControls();
     message('Checking the current UV layout…');
     try {
-      const baked = await view.bake(parts.map(part => part.id), Number(resolution.value), padding.valueAsNumber, controller.signal, done => {
+      const baked = await view.bake(parts.map(part => part.id), model.parts,
+        { size: Number(resolution.value), padding: padding.valueAsNumber, geometry }, controller.signal, (done, stage) => {
         progress.value = done;
-        message(`Baked ${done} of ${channels.length} maps…`);
+        message(stage ?? `Baked ${done} of ${count} maps…`);
       });
       controller.signal.throwIfAborted();
       bakeName = scope.value === 'scene' ? model.name : parts[0].name;
-      channel.value = channels[0];
       setResult(baked);
-      message(`Baked ${channels.length} maps at ${baked.size} × ${baked.size}.`);
+      message(`Baked ${baked.maps.size} maps at ${baked.size} × ${baked.size}.`);
     } catch (error) {
       if (controller.signal.aborted) message('Bake cancelled.');
       else message(error instanceof Error ? error.message : String(error), true);
@@ -231,7 +238,10 @@ function start() {
     presetButtons.set(item.id, button);
   }
 
-  for (const label of channels) channel.add(new Option(label));
+  materialFilter.addEventListener('input', () => {
+    const term = materialFilter.value.trim().toLowerCase();
+    for (const button of presetButtons.values()) button.parentElement!.hidden = !button.textContent!.toLowerCase().includes(term);
+  });
   open.addEventListener('click', () => file.click());
   demo.addEventListener('click', loadDemo);
   file.addEventListener('change', () => {
@@ -268,6 +278,7 @@ function start() {
     else showMaterial();
   });
   scope.addEventListener('change', refreshControls);
+  geometryBake.addEventListener('change', refreshControls);
   bake.addEventListener('click', runBake);
   cancelBake.addEventListener('click', () => baking?.abort());
   channel.addEventListener('change', showAtlas);

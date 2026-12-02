@@ -2,8 +2,17 @@ import { Camera, Color, Mesh, Scene, WebGLRenderTarget } from 'three';
 import type { BufferGeometry, WebGLRenderer } from 'three';
 import { studioJob } from './jobs.ts';
 import { channels, createBakeMaterial } from './material-shader.ts';
-import type { BakeChannel } from './material-shader.ts';
+import type { GeometryBakeOptions, GeometryMaps } from './geometry-bake.ts';
 import type { MaterialAssignment, StudioPart } from './model.ts';
+
+export const bakeChannels = [...channels, 'Ambient occlusion', 'Curvature'] as const;
+export type BakeChannel = typeof bakeChannels[number];
+
+export interface BakeOptions {
+  readonly size: number;
+  readonly padding: number;
+  readonly geometry?: Pick<GeometryBakeOptions, 'radius' | 'rays'>;
+}
 
 export interface BakeResult {
   readonly size: number;
@@ -12,9 +21,11 @@ export interface BakeResult {
 }
 
 interface BakeTarget { part: StudioPart; geometry: BufferGeometry; assignment: MaterialAssignment }
+const geometryCache = new WeakMap<readonly StudioPart[], { key: string; maps: GeometryMaps }>();
 
-export async function bakeTextures(renderer: WebGLRenderer, targets: readonly BakeTarget[], size: number, padding: number,
-  signal: AbortSignal, progress: (done: number) => void): Promise<BakeResult> {
+export async function bakeTextures(renderer: WebGLRenderer, targets: readonly BakeTarget[], parts: readonly StudioPart[], options: BakeOptions,
+  signal: AbortSignal, progress: (done: number, stage?: string) => void): Promise<BakeResult> {
+  const { size, padding, geometry } = options;
   await studioJob('validate', { parts: targets.map(({ part: { name, geometry } }) => ({ name, geometry: { uv: geometry.uv, indices: geometry.indices } })) }, signal);
   const camera = new Camera(), scene = new Scene();
   const materials = targets.map(({ geometry, assignment }) => {
@@ -49,11 +60,25 @@ export async function bakeTextures(renderer: WebGLRenderer, targets: readonly Ba
       maps.set(channel, padded);
       progress(index + 1);
     }
-    return { size, parts: new Set(targets.map(target => target.part.id)), maps };
   } finally {
     target.dispose();
     for (const material of materials) material.dispose();
   }
+  const ids = targets.map(({ part }) => part.id);
+  if (geometry) {
+    const settings = { size, padding, ...geometry };
+    const key = JSON.stringify([ids, settings]);
+    const saved = geometryCache.get(parts);
+    const report = (ratio: number) => progress(channels.length + ratio * 2, 'Baking ambient occlusion and curvature…');
+    report(0);
+    const result = saved?.key === key ? saved.maps : await studioJob('geometry', { parts, targets: ids, options: settings }, signal, [], report);
+    signal.throwIfAborted();
+    geometryCache.set(parts, { key, maps: result });
+    maps.set('Ambient occlusion', result.ao);
+    maps.set('Curvature', result.curvature);
+    report(1);
+  }
+  return { size, parts: new Set(ids), maps };
 }
 
 export function paintBakeCanvas(canvas: HTMLCanvasElement, pixels: Uint8Array, size: number) {

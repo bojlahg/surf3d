@@ -10,12 +10,29 @@ Double-click `run-material-studio.cmd` on Windows or run `npm run material-studi
 
 For brushed metals, orient the material's local Y axis along the intended strokes. The finish projects this direction onto the tangent plane and blends toward local Z where Y approaches the surface normal. It changes roughness and micro-grooves while preserving the metal tint. The Studio view also uses the surface direction for anisotropic highlights.
 
+## Material library
+
+| Presets | Structure |
+| --- | --- |
+| Veined marble, honey onyx, banded agate | Warped veins, sediment bands, and concentric mineral bands evaluated through the volume. |
+| Natural oak, birch plywood | Oak has annual rings, knot distortion, sapwood, and decay. Plywood alternates veneer grain and glue along local Y. |
+| Cast concrete, pink granite | Concrete combines fine sand with seeded stone aggregate. Granite uses warped mineral cells with different crystal colors and roughness. |
+| Etched Damascus steel | Twisted metal layers with different etched tones, roughness, and micro-relief. |
+| Pumice, expanded polystyrene, open-cell sponge | Irregular pores, fused beads, and larger cells with variable density. |
+| Recycled plastic | Colored granules and flowing mixtures in the polymer. |
+| Marbled meat, salami, Swiss cheese, bread crumb | Volumetric fat, inclusions, and voids with separate size and density profiles. |
+| Crackle-glazed ceramic, chipped vitreous enamel | Surface-local Voronoi cracks, darkening and chips over a matte substrate. **Wear** controls chipping. |
+
+Volume presets sample the same field on modeled cut faces. Pores, inclusions, and glaze chips affect surface shading and baked channels. Geometry cuts are authored on the source model.
+
 ## Bake current UVs
 
 Choose **Selected object** to bake one part or **Scene atlas** to bake all parts into the shared unit square. Set resolution and pixel padding, then choose **Bake current UVs**. The studio validates UV0, rejects missing and degenerate UVs, rejects coordinates outside the atlas, and rejects overlapping triangles. For instances or GLB meshes that reuse the same UV space, bake the affected parts separately or separate their charts in the source editor first. Preview works with or without UVs.
 
-The four maps use the same procedural field as the viewport. Base Color is sRGB. Metallic, Roughness, and the OpenGL-style tangent-space Normal map are linear data. Brushed grooves are stored in Roughness and Normal. The directional specular lobe is part of the live Studio preview. Dilation copies nearby map pixels into empty texels for filtering. Choose a channel and use **Download PNG**. Switch the viewport to **Baked maps** to inspect the latest result on the affected parts.
+The four material maps use the same procedural field as the viewport. Base Color is sRGB. Metallic, Roughness, and the OpenGL-style tangent-space Normal map are linear data. Brushed grooves are stored in Roughness and Normal. The directional specular lobe is part of the live Studio preview. Dilation copies nearby map pixels into empty texels for filtering. Choose a channel and use **Download PNG**. Switch the viewport to **Baked maps** to inspect the latest result on the affected parts.
 
-This prototype keeps material settings in the current window session. It reads source files without writing them back. It uses a fixed procedural library and retains one bake result at a time. The first pass covers noise-driven enamel wear and tangent-space detail, with geometry-driven masks, AO, decals, automatic unwrapping, and baked GLB export reserved for later stages.
+**Ambient occlusion and curvature** adds two independent linear grayscale maps. AO uses cosine-weighted hemisphere rays against the placed scene geometry, including neighboring parts and linked instances. The AO radius is in meters. Auto uses 15% of the scene diagonal. Large atlases reuse local AO samples within each triangle on a grid of about 512 samples per axis. AO is available in **Baked maps** and is exported separately from Base Color. Curvature is signed. Mid-gray is flat, brighter values are convex, and darker values are concave. The baker joins coincident positions across UV seams, estimates smooth bends, and applies a local falloff at hard creases. Open boundary and ambiguous nonmanifold edges do not introduce a signed crease. Geometry calculations run in a cancellable worker and the most recent geometry bake can be reused when only materials change.
+
+This prototype keeps material settings in the current window session. It reads source files without writing them back. It uses a fixed procedural library and retains one bake result at a time. Geometry-fed material layers, decals, automatic unwrapping, and baked GLB export are reserved for later stages.
 
 The initial verification covered object assignments, move and rotate gizmos, UV-free preview, PNG downloads, cancelling a bake, and selected-object and scene bakes on the demo crate and its GLB export. Automated tests cover UV retention on import, linked atlas conflicts, and pixel padding.
