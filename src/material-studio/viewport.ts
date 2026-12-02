@@ -1,5 +1,5 @@
 import { ACESFilmicToneMapping, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, DataTexture,
-  DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
+  DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, MOUSE,
   Object3D, PerspectiveCamera, PMREMGenerator, Quaternion, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
 import type { MeshBasicMaterial } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -71,6 +71,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
   const camera = new PerspectiveCamera(39, 1, 0.005, 500);
   camera.position.set(4, 3, 5);
   const controls = new OrbitControls(camera, renderer.domElement);
+  controls.mouseButtons = { LEFT: null, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.ROTATE };
   const gizmo = new TransformControls(camera, renderer.domElement);
   gizmo.setSize(0.74);
   gizmo.setMode('rotate');
