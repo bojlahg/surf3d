@@ -143,7 +143,7 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
       s.height = -studioSize * 0.00032 * abrasion;
     }
   #elif STUDIO_FAMILY == 13
-    studioGlaze(p, normalize(mat3(studioInverse) * objectNormal), s);
+    studioGlaze(p, footprint, s);
   #elif STUDIO_FAMILY == 14
     studioLayoutSample(p, footprint, s);
   #else
@@ -473,7 +473,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v7' : 'studio-base-v7';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v8' : 'studio-base-v8';
   return material;
 }
 

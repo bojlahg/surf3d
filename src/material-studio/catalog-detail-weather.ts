@@ -91,7 +91,12 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
     }
     pigment = s.color * (0.52 + 0.24 * d.cloud);
     if (studioEffect == ${e('interference')}) {
-      float phase = 1.6 * d.cloud + 0.31 * sin(q.x * 9.0 - q.y * 7.0);
+      #if STUDIO_FAMILY == 13
+        float bands = dot(p, vec3(9.0, -7.0, 5.0));
+      #else
+        float bands = q.x * 9.0 - q.y * 7.0;
+      #endif
+      float phase = 1.6 * d.cloud + 0.31 * sin(bands);
       pigment = mix(s.color, studioRainbow(phase), 0.45);
     }
     rough = 0.09 + 0.10 * d.cloud;

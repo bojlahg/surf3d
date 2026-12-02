@@ -1,4 +1,4 @@
-// These fields use material-space coordinates. Only the glazed coating takes a surface frame.
+// These fields use material-space coordinates.
 export const substances = /* glsl */`
 vec3 studioHash3(vec3 cell) {
   vec3 p = fract(cell * vec3(0.1031, 0.11369, 0.13787));
@@ -221,34 +221,47 @@ void studioFood(vec3 p, inout StudioSample s) {
   }
 }
 
-vec2 studioGlazeDamage(vec2 q) {
-  vec2 warp = vec2(studioSurfaceNoise(q * 6.7), studioSurfaceNoise(q * 6.7 + 17.4)) - 0.5;
-  float border = studioCellEdge2(q * 11.0 + warp * 0.37);
-  float crack = 1.0 - smoothstep(0.018, 0.071, border);
-  float chipNoise = studioSurfaceNoise(q * 5.0 + 9.2) * 0.82 + studioSurfaceNoise(q * 20.0) * 0.18;
-  float chip = smoothstep(0.92 - 0.28 * studioWear, 0.96 - 0.28 * studioWear, chipNoise + crack * 0.067);
-  return vec2(crack, chip * smoothstep(0.0, 0.11, studioWear));
-}
-vec3 studioGlazeFrame(vec3 p, vec3 normal, vec3 across) {
-  vec2 q = vec2(dot(p, across), dot(p, cross(normal, across))) + studioSeed * vec2(0.17, 0.095);
-  return vec3(studioGlazeDamage(q), studioSurfaceNoise(q * 4.3));
-}
-void studioGlaze(vec3 p, vec3 normal, inout StudioSample s) {
-  vec3 primary = studioProjectAxis(vec3(1, 0, 0), normal);
-  float weight = studioYWeight(primary);
-  vec3 finish;
-  if (weight >= 1.0) finish = studioGlazeFrame(p, normal, studioUnitAxis(primary));
-  else {
-    vec3 fallback = studioUnitAxis(studioProjectAxis(vec3(0, 0, 1), normal));
-    finish = studioGlazeFrame(p, normal, fallback);
-    if (weight > 0.0) finish = mix(finish, studioGlazeFrame(p, normal, studioUnitAxis(primary)), weight);
+float studioGlazeBorder(vec3 p) {
+  vec3 base = floor(p), local = fract(p);
+  vec3 nearest = vec3(0), runnerUp = vec3(0);
+  float first = 10.0, second = 10.0;
+  // Keeping seeds near cell centers makes a 3x3x3 search sufficient in the narrow crack band.
+  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) for (int k = -1; k <= 1; k++) {
+    vec3 offset = vec3(float(i), float(j), float(k));
+    vec3 delta = offset + mix(vec3(0.31), vec3(0.69), studioHash3(base + offset + 17.9)) - local;
+    float distance2 = dot(delta, delta);
+    if (distance2 < first) {
+      second = first;
+      runnerUp = nearest;
+      first = distance2;
+      nearest = delta;
+    } else if (distance2 < second) {
+      second = distance2;
+      runnerUp = delta;
+    }
   }
-  vec2 damage = finish.xy;
-  float shade = finish.z;
-  vec3 glaze = studioTint * mix(0.69, 1.17, shade) * (1.0 - 0.73 * damage.x);
+  return (second - first) / (2.0 * length(runnerUp - nearest));
+}
+
+void studioGlaze(vec3 point, float footprint, inout StudioSample s) {
+  // The glaze is a surface finish, but its crack and chip masks share one 3D coordinate field.
+  vec3 p = point + studioSeed * vec3(0.17, 0.067, 0.095);
+  float frequency = 11.0;
+  float border = studioGlazeBorder(p * frequency + 0.68 * studioWarp(p * 6.7));
+  float halfWidth = 0.030;
+  float radius = max(0.009, 0.5 * frequency * footprint / studioSize);
+  float covered = max(0.0, min(border + radius, halfWidth) - max(border - radius, -halfWidth));
+  float crack = mix(covered / (2.0 * radius), 0.15, smoothstep(0.22, 0.61, radius));
+  float weakness = 1.0 - smoothstep(0.015, 0.090, border);
+  float chipNoise = 0.82 * studioNoise(p * 5.0 + 9.2) + 0.18 * studioNoise(p * 20.0);
+  float chip = smoothstep(0.92 - 0.28 * studioWear, 0.96 - 0.28 * studioWear, chipNoise + 0.067 * weakness);
+  chip *= smoothstep(0.0, 0.11, studioWear);
+  float shade = studioNoise(p * 4.3);
+  vec3 glaze = studioTint * mix(0.77, 1.15, shade) * (1.0 - 0.55 * crack);
   vec3 substrate = (studioVariant == 1 ? vec3(0.076, 0.062, 0.049) : vec3(0.44, 0.29, 0.17)) * (0.61 + 0.53 * shade);
-  s.color = mix(glaze, substrate, damage.y);
-  s.rough = mix(studioRoughness + 0.33 * damage.x, 0.81, damage.y);
-  s.height = studioSize * (0.0020 * shade - 0.0061 * damage.x - 0.015 * damage.y);
+  s.color = mix(glaze, substrate, chip);
+  s.rough = mix(studioRoughness + 0.29 * crack, 0.81, chip);
+  float crackRelief = crack * (1.0 - smoothstep(0.035, 0.15, radius));
+  s.height = studioSize * (0.0009 * shade - 0.0012 * crackRelief * (1.0 - chip) - 0.011 * chip);
 }
 `;

@@ -29,7 +29,7 @@ For brushed metals, orient the material's local Y axis along the intended stroke
 | Pumice, expanded polystyrene, open-cell sponge | Irregular pores, fused beads, and larger cells with variable density. |
 | Recycled plastic | Colored granules and flowing mixtures in the polymer. |
 | Marbled meat, salami, Swiss cheese, bread crumb | Volumetric fat, inclusions, and voids with separate size and density profiles. |
-| Crackle-glazed ceramic, chipped vitreous enamel | Surface-local Voronoi cracks, darkening and chips over a matte substrate. **Wear** controls chipping. |
+| Crackle-glazed ceramic, chipped vitreous enamel | A continuous 3D Voronoi field guides surface cracks and chips over a matte substrate. Fine cracks are filtered for the preview or bake resolution. **Wear** controls chipping. |
 
 Volume presets sample the same field on modeled cut faces. Pores, inclusions, and glaze chips affect surface shading and baked channels. Geometry cuts are authored on the source model.
 
