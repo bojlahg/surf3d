@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { documentUvAtlas } from '../src/core/uv.ts';
+import { createDocument } from '../src/project/document.ts';
+import { serializeProject } from '../src/project/file.ts';
+import { buildRecipe } from '../src/project/recipe.ts';
+import { dilateBakePixels, validateBakeUv } from '../src/material-studio/bake-data.ts';
+import { loadSurferModel } from '../src/material-studio/surfer-model.ts';
+
+test('studio import retains object-local geometry, current UVs, and separate linked placements', () => {
+  const { project, references } = buildRecipe({ version: 1, name: 'Studio fixture', operations: [
+    { op: 'box', id: 'Case', size: [2, 1, 1], center: [5, 0, 0], refinement: 0 },
+  ], uv: { layout: 'patches', packing: { resolution: 512, padding: 4 } } });
+  const doc = createDocument();
+  doc.replace(project.graph, project.nextIds);
+  doc.dispatch({ type: 'create-instance', id: references.Case, offset: [0, 2, 0] });
+  const model = loadSurferModel(serializeProject({ ...project, graph: doc.graph, nextIds: doc.nextIds }));
+  const [source, copy] = model.parts;
+  assert.equal(source.id, references.Case);
+  assert.equal(source.name, 'Case');
+  assert.deepEqual(source.position, [5, 0, 0]);
+  assert.deepEqual(copy.position, [5, 2, 0]);
+  assert.equal(copy.geometry, source.geometry);
+  assert.equal(model.uvIssue, undefined);
+  const atlas = documentUvAtlas(doc.graph, doc.surfaceMeshes());
+  const expected = Float32Array.from([...doc.graph.surfaces.keys()].flatMap(id => atlas.uv.get(id).flat()));
+  assert.deepEqual(source.geometry.uv, expected);
+  assert.doesNotThrow(() => validateBakeUv([source]));
+  assert.throws(() => validateBakeUv(model.parts), /Overlapping UV triangles/);
+});
+
+test('UV bake validation permits shared borders and mirrored charts and rejects unusable UV0', () => {
+  const part = (uv, indices = [0, 1, 2]) => ({ name: 'Test face', geometry: { uv: uv && Float32Array.from(uv), indices: Uint32Array.from(indices) } });
+  assert.doesNotThrow(() => validateBakeUv([part([0, 0, 1, 0, 1, 1, 0, 1], [0, 1, 2, 0, 3, 2])]));
+  assert.throws(() => validateBakeUv([part([0, 0, 1, 0, 1, 0])]), /degenerate UV/);
+  assert.throws(() => validateBakeUv([part([0, 0, 1.01, 0, 1, 1])]), /outside the 0–1 atlas/);
+  assert.throws(() => validateBakeUv([part(undefined)]), /no UV0/);
+});
+
+test('padding fills only nearby empty texels and preserves the original channel values', () => {
+  const size = 7, pixels = new Uint8Array(size * size * 4);
+  const offset = (x, y) => (y * size + x) * 4;
+  const color = (x, y) => Array.from(pixels.subarray(offset(x, y), offset(x, y) + 4));
+  const red = [240, 80, 35, 255], green = [30, 110, 75, 255];
+  pixels.set(red, offset(1, 3));
+  pixels.set(green, offset(5, 3));
+  dilateBakePixels(pixels, size, 2);
+  assert.deepEqual(color(1, 3), red);
+  assert.deepEqual(color(2, 4), red);
+  assert.deepEqual(color(4, 4), green);
+  assert.deepEqual(color(5, 3), green);
+  assert.deepEqual(color(3, 0), [0, 0, 0, 0]);
+});

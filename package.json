@@ -9,6 +9,7 @@
   "scripts": {
     "surfer3d": "node --experimental-strip-types --disable-warning=ExperimentalWarning cli/surfer3d.mjs",
     "dev": "vite",
+    "material-studio": "vite --open /material-studio.html",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test",
     "build": "npm run typecheck && vite build",

@@ -1,0 +1,66 @@
+import type { ObjectTransform, Vec3 } from '../core/model.ts';
+
+export interface PartGeometry {
+  readonly positions: Float32Array;
+  readonly indices: Uint32Array;
+  readonly normals?: Float32Array;
+  readonly uv?: Float32Array;
+}
+
+export interface StudioPart {
+  readonly id: string;
+  readonly name: string;
+  readonly geometry: PartGeometry;
+  readonly position: Vec3;
+  readonly rotation?: ObjectTransform['quaternion'];
+  readonly scale?: number;
+}
+
+export interface StudioModel {
+  readonly name: string;
+  readonly parts: readonly StudioPart[];
+  readonly uvIssue?: string;
+}
+
+export interface MaterialAssignment {
+  readonly preset: string;
+  readonly tint: string;
+  readonly roughness: number;
+  readonly wear: number;
+  readonly seed: number;
+  readonly size: number;
+  readonly offset: Vec3;
+  readonly rotation: ObjectTransform['quaternion'];
+}
+
+export const neutralProjection = { offset: [0, 0, 0], rotation: [0, 0, 0, 1] } as const;
+
+interface Preset {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string;
+  readonly family: number;
+  readonly roughness: number;
+  readonly size: number;
+  readonly wear?: number;
+}
+
+// Family numbers identify the reusable substances in the GLSL evaluator.
+export const library: readonly Preset[] = [
+  { id: 'enamel', name: 'Green enamel', color: '#4e8e74', family: 1, roughness: 0.36, size: 0.23, wear: 0.06 },
+  { id: 'aged', name: 'Weathered enamel', color: '#57866e', family: 1, roughness: 0.47, size: 0.19, wear: 0.43 },
+  { id: 'steel', name: 'Brushed steel', color: '#afbac3', family: 0, roughness: 0.3, size: 0.22 },
+  { id: 'copper', name: 'Brushed copper', color: '#c58c63', family: 0, roughness: 0.29, size: 0.19 },
+  { id: 'iron', name: 'Oxidized iron', color: '#995135', family: 2, roughness: 0.83, size: 0.22 },
+  { id: 'oak', name: 'Natural oak', color: '#bc9060', family: 3, roughness: 0.59, size: 0.26 },
+  { id: 'rubber', name: 'Black rubber', color: '#3a4247', family: 4, roughness: 0.81, size: 0.08 },
+  { id: 'stone', name: 'Cast concrete', color: '#a5a194', family: 5, roughness: 0.84, size: 0.24 },
+];
+
+export function assignPreset(id: string, projection = neutralProjection as Pick<MaterialAssignment, 'offset' | 'rotation'>,
+  seed = 0): MaterialAssignment {
+  const preset = library.find(item => item.id === id)!;
+  return { ...projection, preset: id, seed, tint: preset.color, roughness: preset.roughness, size: preset.size, wear: preset.wear ?? 0 };
+}
+
+export const defaultMaterial: MaterialAssignment = { ...assignPreset('rubber'), tint: '#9ca1a7', roughness: 0.68 };

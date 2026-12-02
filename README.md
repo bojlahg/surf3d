@@ -22,6 +22,10 @@ npm run dev
 
 The Windows scripts install locked dependencies on a fresh checkout. `run.cmd` builds the requested version when its output is missing. Rebuild it to pick up source changes. Press **Ctrl+C** to stop the server.
 
+## Material Studio
+
+Run `npm run material-studio` to open the standalone [Material Studio](docs/Material_Studio.md). It reads local Surfer3D projects and GLB assets, applies procedural materials by object, and bakes PNG maps into the imported UV layout.
+
 ## Framework editing
 
 The **Standard** workspace opens with synchronized Top, Left, Front, and Perspective views. Click a pane to activate it. Click its name to maximize it or restore the four-pane layout. Right-click a view name in either workspace to switch between Top and Bottom, Left and Right, Front and Back, or Perspective and Ortho. Perspective and Ortho share the same viewing direction and framing at the orbit target. Draw in the axis-aligned panes, middle-drag to pan, and scroll to zoom. Right-drag in Perspective or Ortho to orbit. **Frame origin** or `Home` resets the active camera. `F` frames the selection.

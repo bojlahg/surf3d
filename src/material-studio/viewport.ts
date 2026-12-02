@@ -1,0 +1,238 @@
+import { ACESFilmicToneMapping, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, DataTexture,
+  DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, Mesh, MeshStandardMaterial,
+  Object3D, PerspectiveCamera, PMREMGenerator, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { bakeTextures } from './baker.ts';
+import type { BakeResult } from './baker.ts';
+import { createMaterialUniforms, createPreviewMaterial, updateMaterialUniforms } from './material-shader.ts';
+import type { BakeChannel } from './material-shader.ts';
+import { defaultMaterial } from './model.ts';
+import type { MaterialAssignment, PartGeometry, StudioModel, StudioPart } from './model.ts';
+
+export type PreviewMode = 'studio' | 'base' | 'baked';
+type Projection = Pick<MaterialAssignment, 'offset' | 'rotation'>;
+
+function createGeometry(source: PartGeometry) {
+  const geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(source.positions, 3))
+    .setIndex(new BufferAttribute(source.indices, 1));
+  if (source.normals) geometry.setAttribute('normal', new BufferAttribute(source.normals, 3));
+  else geometry.computeVertexNormals();
+  if (source.uv) geometry.setAttribute('uv', new BufferAttribute(source.uv, 2));
+  return geometry;
+}
+
+function bakedMaterial(result: BakeResult) {
+  const map = (channel: BakeChannel) => {
+    const texture = new DataTexture(result.maps.get(channel)!, result.size, result.size);
+    texture.minFilter = texture.magFilter = LinearFilter;
+    if (channel === 'Base color') texture.colorSpace = SRGBColorSpace;
+    texture.needsUpdate = true;
+    return texture;
+  };
+  return new MeshStandardMaterial({ side: DoubleSide, map: map('Base color'), normalMap: map('Normal'),
+    metalness: 1, metalnessMap: map('Metallic'), roughness: 1, roughnessMap: map('Roughness') });
+}
+
+export function createStudioViewport(container: HTMLElement, onSelect: (id: string | undefined) => void,
+  onProjection: (id: string, projection: Projection) => void) {
+  const renderer = new WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setClearColor(0, 0);
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.06;
+  renderer.domElement.setAttribute('aria-label', 'Model preview');
+  container.prepend(renderer.domElement);
+  const scene = new Scene(), objects = new Group();
+  scene.add(objects);
+  const room = new RoomEnvironment(), pmrem = new PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(room, 0.04).texture;
+  scene.environmentIntensity = 0.78;
+  pmrem.dispose();
+  room.dispose();
+  scene.add(new HemisphereLight(0xcdddf5, 0x77706a, 0.72));
+  const key = new DirectionalLight(0xffead7, 1.85);
+  key.position.set(3, 6, 4);
+  scene.add(key);
+  const rim = new DirectionalLight(0xc4dfff, 0.92);
+  rim.position.set(-4, 3, -4);
+  scene.add(rim);
+
+  const camera = new PerspectiveCamera(39, 1, 0.005, 500);
+  camera.position.set(4, 3, 5);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  const gizmo = new TransformControls(camera, renderer.domElement);
+  gizmo.setSize(0.74);
+  gizmo.setMode('rotate');
+  gizmo.setSpace('local');
+  scene.add(gizmo.getHelper());
+  const anchor = new Object3D();
+  const outline = new BoxHelper(objects, new Color('#80ddce'));
+  outline.material.transparent = true;
+  outline.material.opacity = 0.48;
+  outline.visible = false;
+  scene.add(outline);
+  const geometryPool = new Map<PartGeometry, BufferGeometry>();
+  const views = new Map<string, ReturnType<typeof createEntry>>();
+  const ids = new Map<Object3D, string>();
+  let selection: string | undefined, grid: GridHelper | undefined;
+  let mode: PreviewMode = 'studio';
+  let baked: { result: BakeResult; material: MeshStandardMaterial } | undefined;
+  let pending = 0;
+
+  function draw() {
+    if (pending) return;
+    pending = requestAnimationFrame(() => { pending = 0; renderer.render(scene, camera); });
+  }
+
+  function resize() {
+    const { clientWidth: width, clientHeight: height } = container;
+    if (!width || !height) return;
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    draw();
+  }
+  new ResizeObserver(resize).observe(container);
+  controls.addEventListener('change', draw);
+  gizmo.addEventListener('change', draw);
+  gizmo.addEventListener('dragging-changed', () => { controls.enabled = !gizmo.dragging; });
+  gizmo.addEventListener('objectChange', () => {
+    if (selection) onProjection(selection, { offset: anchor.position.toArray(), rotation: anchor.quaternion.toArray() });
+  });
+
+  const raycaster = new Raycaster();
+  let press: Vector2 | undefined;
+  renderer.domElement.addEventListener('pointerdown', event => {
+    press = event.button === 0 && !gizmo.dragging ? new Vector2(event.clientX, event.clientY) : undefined;
+  });
+  renderer.domElement.addEventListener('pointercancel', () => { press = undefined; });
+  renderer.domElement.addEventListener('pointerup', event => {
+    const start = press;
+    press = undefined;
+    if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    raycaster.setFromCamera(new Vector2(2 * (event.clientX - r.left) / r.width - 1, 1 - 2 * (event.clientY - r.top) / r.height), camera);
+    const [hit] = raycaster.intersectObjects(objects.children, false);
+    onSelect(hit ? ids.get(hit.object) : undefined);
+  });
+
+  function createEntry(part: StudioPart, assignment: MaterialAssignment) {
+    let geometry = geometryPool.get(part.geometry);
+    if (!geometry) {
+      geometry = createGeometry(part.geometry);
+      geometryPool.set(part.geometry, geometry);
+    }
+    const uniforms = createMaterialUniforms(assignment);
+    const studio = createPreviewMaterial(uniforms, true), base = createPreviewMaterial(uniforms, false);
+    const mesh = new Mesh(geometry, studio);
+    mesh.position.fromArray(part.position);
+    if (part.rotation) mesh.quaternion.fromArray(part.rotation);
+    mesh.scale.setScalar(part.scale ?? 1);
+    objects.add(mesh);
+    ids.set(mesh, part.id);
+    return { mesh, studio, base, uniforms, part, assignment };
+  }
+
+  function updateDisplay() {
+    for (const [id, entry] of views) {
+      entry.mesh.material = mode === 'base' ? entry.base : mode === 'baked' && baked?.result.parts.has(id) ? baked.material : entry.studio;
+    }
+    draw();
+  }
+
+  function setBake(result?: BakeResult) {
+    if (baked) {
+      const { map, normalMap, metalnessMap, roughnessMap } = baked.material;
+      for (const texture of [map, normalMap, metalnessMap, roughnessMap]) texture?.dispose();
+      baked.material.dispose();
+    }
+    baked = result && { result, material: bakedMaterial(result) };
+    updateDisplay();
+  }
+
+  function frame() {
+    const bounds = new Box3().setFromObject(objects);
+    if (bounds.isEmpty()) return;
+    const center = bounds.getCenter(new Vector3()), radius = Math.max(bounds.getSize(new Vector3()).length() / 2, 0.001);
+    const angle = camera.fov * Math.PI / 360;
+    const distance = radius / Math.sin(Math.min(angle, Math.atan(Math.tan(angle) * camera.aspect))) * 1.04;
+    const direction = camera.position.clone().sub(controls.target).normalize();
+    controls.target.copy(center);
+    camera.position.copy(center).addScaledVector(direction, distance);
+    camera.near = radius / 500;
+    camera.far = distance + radius * 80;
+    camera.updateProjectionMatrix();
+    controls.minDistance = radius / 60;
+    controls.maxDistance = radius * 30 + distance;
+    controls.update();
+    draw();
+  }
+
+  function attach(assignment: Projection) {
+    anchor.position.fromArray(assignment.offset);
+    anchor.quaternion.fromArray(assignment.rotation);
+    gizmo.attach(anchor);
+  }
+
+  function select(id: string | undefined) {
+    const entry = id && views.get(id);
+    gizmo.detach();
+    anchor.removeFromParent();
+    selection = entry ? id : undefined;
+    outline.visible = !!entry;
+    if (entry) {
+      entry.mesh.add(anchor);
+      attach(entry.assignment);
+      outline.setFromObject(entry.mesh);
+    }
+    draw();
+  }
+
+  resize();
+  return {
+    frame, select,
+    setMode(value: PreviewMode) { mode = value; updateDisplay(); },
+    setGizmoMode(value: 'translate' | 'rotate') { gizmo.setMode(value); draw(); },
+    setGizmoSpace(value: 'local' | 'world') { gizmo.setSpace(value); draw(); },
+    setBusy(busy: boolean) { gizmo.enabled = !busy; },
+    setBake,
+    bake(partIds: readonly string[], size: number, padding: number, signal: AbortSignal, progress: (done: number) => void) {
+      const targets = partIds.map(id => {
+        const { part, mesh, assignment } = views.get(id)!;
+        return { part, geometry: mesh.geometry, assignment };
+      });
+      return bakeTextures(renderer, targets, size, padding, signal, progress);
+    },
+    setAssignment(id: string, value: MaterialAssignment) {
+      const entry = views.get(id)!;
+      entry.assignment = value;
+      updateMaterialUniforms(entry.uniforms, value);
+      if (id === selection && !gizmo.dragging) attach(value);
+      draw();
+    },
+    install(model: StudioModel, assignments: ReadonlyMap<string, MaterialAssignment>) {
+      select(undefined);
+      for (const { studio, base } of views.values()) { studio.dispose(); base.dispose(); }
+      for (const geometry of geometryPool.values()) geometry.dispose();
+      geometryPool.clear();
+      views.clear();
+      ids.clear();
+      objects.clear();
+      setBake();
+      for (const part of model.parts) views.set(part.id, createEntry(part, assignments.get(part.id) ?? defaultMaterial));
+      const bounds = new Box3().setFromObject(objects);
+      if (grid) { grid.removeFromParent(); grid.dispose(); }
+      const extent = Math.max(bounds.getSize(new Vector3()).length(), 0.01);
+      grid = new GridHelper(extent * 3.8, 48, 0x425260, 0x2a3540);
+      grid.position.copy(bounds.getCenter(new Vector3()));
+      grid.position.y = bounds.min.y - extent * 0.002;
+      grid.material.opacity = 0.62;
+      grid.material.transparent = true;
+      scene.add(grid);
+      updateDisplay();
+      frame();
+    },
+  };
+}

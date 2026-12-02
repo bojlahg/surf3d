@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Material Studio · Surfer3D</title>
+    <link rel="stylesheet" href="/src/material-studio/style.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><h1>Material Studio</h1></div>
+      <div class="toolbar-actions">
+        <button id="open-model" type="button">Open model</button>
+        <input id="model-file" type="file" accept=".s3d,.surfer3d,.glb" hidden />
+        <button id="load-demo" type="button">Demo crate</button>
+      </div>
+      <output id="model-name" class="model-name"></output>
+    </header>
+    <main>
+      <aside class="catalog">
+        <section aria-labelledby="objects-title">
+          <h2 id="objects-title">Objects <output id="object-count"></output></h2>
+          <input id="object-filter" type="search" placeholder="Find an object" aria-label="Find an object" />
+          <ul id="objects"></ul>
+        </section>
+        <section aria-labelledby="library-title">
+          <h2 id="library-title">Material library</h2>
+          <ul id="library"></ul>
+        </section>
+      </aside>
+      <section id="viewport" aria-label="3D viewport">
+        <div class="viewport-tools">
+          <div class="segments" aria-label="Material gizmo">
+            <button id="move-gizmo" type="button" aria-pressed="false">Move</button>
+            <button id="rotate-gizmo" type="button" aria-pressed="true">Rotate</button>
+          </div>
+          <select id="preview-mode" aria-label="Preview mode">
+            <option value="studio">Studio</option>
+            <option value="base">Base color</option>
+            <option value="baked" disabled>Baked maps</option>
+          </select>
+          <button id="frame-model" type="button">Frame</button>
+        </div>
+        <output class="viewport-hint">Drag to orbit · Right-drag to pan · Scroll to zoom</output>
+      </section>
+      <aside class="inspector">
+        <section aria-labelledby="assignment-title">
+          <h2 id="assignment-title">Material assignment</h2>
+          <p id="selection-empty">Select an object to edit its material.</p>
+          <fieldset id="assignment" hidden>
+            <div class="assignment-heading"><strong id="selected-name"></strong><span id="assigned-preset"></span></div>
+            <label>Tint <input id="tint" type="color" value="#ffffff" /></label>
+            <label>Roughness <input id="roughness" type="range" min="0.04" max="1" step="0.01" /></label>
+            <label id="wear-row">Wear <input id="wear" type="range" min="0" max="1" step="0.01" /></label>
+            <label>Seed <input id="seed" type="number" min="0" max="9999" step="1" /></label>
+            <h3>Projection</h3>
+            <label>Scale (m) <input id="material-scale" type="number" min="0.001" max="10000" step="any" title="Pattern size in object-local meters" /></label>
+            <label>Gizmo space <select id="gizmo-space"><option value="local">Local</option><option value="world">World</option></select></label>
+            <dl class="pose" title="X, Y, Z in object space">
+              <div><dt>Offset (m)</dt><dd id="projection-offset"></dd></div>
+              <div><dt>Rotation (°)</dt><dd id="projection-rotation"></dd></div>
+            </dl>
+            <button id="reset-projection" type="button">Reset position and rotation</button>
+          </fieldset>
+        </section>
+        <section aria-labelledby="bake-title">
+          <h2 id="bake-title">Bake textures</h2>
+          <div class="bake-fields">
+            <label>Target <select id="bake-scope"><option value="object">Selected object</option><option value="scene">Scene atlas</option></select></label>
+            <label>Resolution <select id="bake-resolution"><option>256</option><option>512</option><option selected>1024</option><option>2048</option></select></label>
+            <label>Padding (px) <input id="bake-padding" type="number" min="0" max="32" value="4" required /></label>
+            <button class="primary" id="bake" type="button">Bake current UVs</button>
+            <button id="cancel-bake" type="button" hidden>Cancel bake</button>
+          </div>
+          <progress id="bake-progress" max="4" value="0" hidden></progress>
+          <div id="bake-results" hidden>
+            <label>Map <select id="baked-channel"></select></label>
+            <canvas id="baked-atlas" width="256" height="256" aria-label="Baked texture preview"></canvas>
+            <button id="download-map" type="button">Download PNG</button>
+          </div>
+        </section>
+      </aside>
+    </main>
+    <footer><output id="status" role="status">Opening demo crate…</output><span id="uv-status"></span></footer>
+    <script type="module" src="/src/material-studio/main.ts"></script>
+  </body>
+</html>

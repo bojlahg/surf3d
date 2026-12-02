@@ -1,0 +1,33 @@
+import { dilateBakePixels, validateBakeUv } from './bake-data.ts';
+import type { BakePartUv } from './bake-data.ts';
+import type { StudioModel } from './model.ts';
+import { loadSurferModel } from './surfer-model.ts';
+
+export interface StudioJobs {
+  load: { request: { text: string }; result: StudioModel };
+  validate: { request: { parts: readonly BakePartUv[] }; result: undefined };
+  pad: { request: { pixels: Uint8Array<ArrayBuffer>; size: number; padding: number }; result: Uint8Array<ArrayBuffer> };
+}
+type Request = { [K in keyof StudioJobs]: { kind: K } & StudioJobs[K]['request'] }[keyof StudioJobs];
+
+self.addEventListener('message', ({ data }: MessageEvent<Request>) => {
+  try {
+    if (data.kind === 'load') {
+      const model = loadSurferModel(data.text);
+      const buffers = new Set<ArrayBuffer>();
+      for (const { geometry } of model.parts) {
+        for (const array of [geometry.positions, geometry.indices, geometry.uv]) if (array) buffers.add(array.buffer as ArrayBuffer);
+      }
+      self.postMessage({ result: model }, { transfer: [...buffers] });
+    } else if (data.kind === 'validate') {
+      validateBakeUv(data.parts);
+      self.postMessage({ result: undefined });
+    } else {
+      const { pixels, size, padding } = data;
+      dilateBakePixels(pixels, size, padding);
+      self.postMessage({ result: pixels }, { transfer: [pixels.buffer] });
+    }
+  } catch (error) {
+    self.postMessage({ error: error instanceof Error ? error.message : String(error) });
+  }
+});

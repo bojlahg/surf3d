@@ -1,0 +1,296 @@
+import { Euler, Quaternion } from 'three';
+import { paintBakeCanvas } from './baker.ts';
+import type { BakeResult } from './baker.ts';
+import { studioJob } from './jobs.ts';
+import { channels } from './material-shader.ts';
+import type { BakeChannel } from './material-shader.ts';
+import { assignPreset, defaultMaterial, library, neutralProjection } from './model.ts';
+import type { MaterialAssignment, StudioModel } from './model.ts';
+import { createStudioViewport } from './viewport.ts';
+import type { PreviewMode } from './viewport.ts';
+
+const demoUrl = new URL('../../examples/game-props/field-cargo-crate.s3d', import.meta.url);
+const fileLimit = 64 * 1024 * 1024;
+const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+function start() {
+  const status = get<HTMLOutputElement>('status'), uvStatus = get('uv-status');
+  const open = get<HTMLButtonElement>('open-model'), demo = get<HTMLButtonElement>('load-demo'), file = get<HTMLInputElement>('model-file');
+  const outline = get('objects'), filter = get<HTMLInputElement>('object-filter');
+  const presets = get('library');
+  const inspector = get<HTMLFieldSetElement>('assignment'), empty = get('selection-empty');
+  const tint = get<HTMLInputElement>('tint'), roughness = get<HTMLInputElement>('roughness'), wear = get<HTMLInputElement>('wear');
+  const seed = get<HTMLInputElement>('seed'), size = get<HTMLInputElement>('material-scale');
+  const scope = get<HTMLSelectElement>('bake-scope'), resolution = get<HTMLSelectElement>('bake-resolution');
+  const padding = get<HTMLInputElement>('bake-padding'), bake = get<HTMLButtonElement>('bake');
+  const preview = get<HTMLSelectElement>('preview-mode'), cancelBake = get<HTMLButtonElement>('cancel-bake');
+  const resultPane = get('bake-results'), channel = get<HTMLSelectElement>('baked-channel'), atlas = get<HTMLCanvasElement>('baked-atlas');
+  const progress = get<HTMLProgressElement>('bake-progress');
+  const move = get<HTMLButtonElement>('move-gizmo'), rotate = get<HTMLButtonElement>('rotate-gizmo');
+  let model: StudioModel | undefined, selected: string | undefined;
+  let loading: AbortController | undefined, baking: AbortController | undefined;
+  let result: BakeResult | undefined, bakeName = '';
+  const assignments = new Map<string, MaterialAssignment>();
+  const objectButtons = new Map<string, HTMLButtonElement>();
+  const presetButtons = new Map<string, HTMLButtonElement>();
+
+  function message(text: string, error = false) {
+    status.value = text;
+    status.classList.toggle('error', error);
+  }
+
+  const view = createStudioViewport(get('viewport'), id => { if (!loading && !baking) select(id); }, (id, projection) => {
+    update(id, projection);
+  });
+
+  function current() { return selected ? assignments.get(selected) ?? defaultMaterial : undefined; }
+
+  function refreshOutline() {
+    const term = filter.value.toLowerCase().trim();
+    for (const [id, button] of objectButtons) {
+      button.parentElement!.hidden = !button.textContent!.toLowerCase().includes(term);
+      button.setAttribute('aria-pressed', String(id === selected));
+    }
+  }
+
+  function refreshControls() {
+    const busy = !!(loading || baking);
+    open.disabled = demo.disabled = busy;
+    file.disabled = busy;
+    inspector.disabled = busy;
+    for (const button of objectButtons.values()) button.disabled = busy;
+    for (const button of presetButtons.values()) button.disabled = busy || !selected;
+    move.disabled = rotate.disabled = !selected || busy;
+    view.setBusy(busy);
+    scope.disabled = resolution.disabled = padding.disabled = busy;
+    const eligible = model && !model.uvIssue && (scope.value === 'scene' || !!selected);
+    bake.disabled = !eligible || busy;
+    cancelBake.hidden = progress.hidden = !baking;
+  }
+
+  function showMaterial() {
+    const assignment = current();
+    inspector.hidden = !assignment;
+    empty.hidden = !!assignment;
+    for (const [id, button] of presetButtons) button.setAttribute('aria-pressed', String(!!selected && assignments.get(selected)?.preset === id));
+    if (!assignment) return;
+    const preset = library.find(item => item.id === assignment.preset)!;
+    get('selected-name').textContent = objectButtons.get(selected!)?.textContent ?? '';
+    get('assigned-preset').textContent = assignments.has(selected!) ? preset.name : 'Neutral preview';
+    tint.value = assignment.tint;
+    roughness.value = String(assignment.roughness);
+    wear.value = String(assignment.wear);
+    get('wear-row').hidden = preset.family !== 1;
+    size.value = String(assignment.size);
+    seed.value = String(assignment.seed);
+    showProjection(assignment);
+  }
+
+  function showProjection({ offset, rotation }: MaterialAssignment) {
+    const angle = new Euler().setFromQuaternion(new Quaternion(...rotation));
+    const list = (values: readonly number[], precision: number) => values.map(value => Number(value.toFixed(precision))).join(' · ');
+    get('projection-offset').textContent = list(offset, 3);
+    get('projection-rotation').textContent = list([angle.x, angle.y, angle.z].map(value => value * 180 / Math.PI), 1);
+  }
+
+  function select(id: string | undefined) {
+    selected = id;
+    view.select(id);
+    refreshOutline();
+    showMaterial();
+    refreshControls();
+  }
+
+  function setResult(next?: BakeResult) {
+    result = next;
+    resultPane.hidden = !next;
+    preview.options[2].disabled = !next;
+    if (!next && preview.value === 'baked') {
+      preview.value = 'studio';
+      view.setMode('studio');
+    }
+    if (!next) atlas.width = atlas.height = 1;
+    view.setBake(next);
+    showAtlas();
+  }
+
+  function showAtlas() {
+    if (result) paintBakeCanvas(atlas, result.maps.get(channel.value as BakeChannel)!, result.size);
+  }
+
+  function update(id: string, fields: Partial<MaterialAssignment>) {
+    const assignment = { ...(assignments.get(id) ?? defaultMaterial), ...fields };
+    assignments.set(id, assignment);
+    view.setAssignment(id, assignment);
+    if (selected === id && (fields.offset || fields.rotation)) showProjection(assignment);
+    if (result?.parts.has(id)) {
+      setResult();
+      message('Material changed. Bake again to update its maps.');
+    }
+  }
+
+  function install(incoming: StudioModel, isDemo: boolean) {
+    model = incoming;
+    assignments.clear();
+    setResult();
+    for (const [i, part] of incoming.parts.entries()) if (isDemo) {
+      const name = part.name.toLowerCase();
+      const preset = /shell|lid/.test(name) ? 'aged' : name.includes('runner') ? 'rubber' : name.includes('lever') ? 'copper' : 'steel';
+      assignments.set(part.id, assignPreset(preset, neutralProjection, i * 9));
+    }
+    view.install(incoming, assignments);
+    objectButtons.clear();
+    outline.replaceChildren();
+    for (const part of incoming.parts) {
+      const row = document.createElement('li'), button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = button.title = part.name;
+      button.dataset.part = part.id;
+      button.addEventListener('click', () => select(part.id));
+      row.append(button);
+      outline.append(row);
+      objectButtons.set(part.id, button);
+    }
+    filter.value = '';
+    get('model-name').textContent = model.name;
+    get('object-count').textContent = String(model.parts.length);
+    const uvCount = model.parts.filter(part => !!part.geometry.uv).length;
+    uvStatus.textContent = model.uvIssue ?? `${uvCount} / ${model.parts.length} objects have UV0`;
+    select(model.parts[0].id);
+    message(`Opened ${model.name}.`);
+  }
+
+  async function load(getModel: (signal: AbortSignal) => Promise<StudioModel>, isDemo = false) {
+    const controller = new AbortController();
+    loading?.abort();
+    loading = controller;
+    refreshControls();
+    message('Loading model…');
+    try {
+      const incoming = await getModel(controller.signal);
+      controller.signal.throwIfAborted();
+      install(incoming, isDemo);
+    } catch (error) {
+      if (!controller.signal.aborted) message(error instanceof Error ? error.message : String(error), true);
+    } finally {
+      if (loading === controller) { loading = undefined; refreshControls(); }
+    }
+  }
+
+  const loadDemo = () => load(async signal => {
+    const response = await fetch(demoUrl, { signal });
+    if (!response.ok) throw new Error('Could not load the demo crate.');
+    return studioJob('load', { text: await response.text() }, signal);
+  }, true);
+
+  async function runBake() {
+    if (!model || loading || baking || model.uvIssue || !padding.reportValidity()) return;
+    const parts = scope.value === 'scene' ? model.parts : model.parts.filter(part => part.id === selected);
+    if (!parts.length) return;
+    const controller = new AbortController();
+    baking = controller;
+    progress.value = 0;
+    refreshControls();
+    message('Checking the current UV layout…');
+    try {
+      const baked = await view.bake(parts.map(part => part.id), Number(resolution.value), padding.valueAsNumber, controller.signal, done => {
+        progress.value = done;
+        message(`Baked ${done} of ${channels.length} maps…`);
+      });
+      controller.signal.throwIfAborted();
+      bakeName = scope.value === 'scene' ? model.name : parts[0].name;
+      channel.value = channels[0];
+      setResult(baked);
+      message(`Baked ${channels.length} maps at ${baked.size} × ${baked.size}.`);
+    } catch (error) {
+      if (controller.signal.aborted) message('Bake cancelled.');
+      else message(error instanceof Error ? error.message : String(error), true);
+    } finally {
+      baking = undefined;
+      refreshControls();
+    }
+  }
+
+  for (const item of library) {
+    const row = document.createElement('li'), button = document.createElement('button'), swatch = document.createElement('span');
+    button.type = 'button';
+    button.dataset.preset = item.id;
+    swatch.className = `swatch swatch-${item.id}`;
+    swatch.style.setProperty('--swatch', item.color);
+    swatch.setAttribute('aria-hidden', 'true');
+    button.append(swatch, item.name);
+    button.addEventListener('click', () => {
+      if (!selected) return;
+      const { offset, rotation, seed } = current()!;
+      update(selected, assignPreset(item.id, { offset, rotation }, seed));
+      showMaterial();
+    });
+    row.append(button);
+    presets.append(row);
+    presetButtons.set(item.id, button);
+  }
+
+  for (const label of channels) channel.add(new Option(label));
+  open.addEventListener('click', () => file.click());
+  demo.addEventListener('click', loadDemo);
+  file.addEventListener('change', () => {
+    const source = file.files?.[0];
+    file.value = '';
+    if (source) void load(async signal => {
+      if (source.size > fileLimit) throw new Error('Choose a model smaller than 64 MiB.');
+      if (/\.glb$/i.test(source.name)) {
+        const { loadGlbModel } = await import('./glb-model.ts');
+        return loadGlbModel(await source.arrayBuffer(), source.name.slice(0, -4));
+      }
+      if (!/\.(s3d|surfer3d)$/i.test(source.name)) throw new Error('Choose an S3D or GLB model.');
+      return studioJob('load', { text: await source.text() }, signal);
+    });
+  });
+  filter.addEventListener('input', refreshOutline);
+  preview.addEventListener('change', () => view.setMode(preview.value as PreviewMode));
+  get('frame-model').addEventListener('click', view.frame);
+  function gizmoMode(mode: 'translate' | 'rotate') {
+    view.setGizmoMode(mode);
+    move.setAttribute('aria-pressed', String(mode === 'translate'));
+    rotate.setAttribute('aria-pressed', String(mode === 'rotate'));
+  }
+  move.addEventListener('click', () => gizmoMode('translate'));
+  rotate.addEventListener('click', () => gizmoMode('rotate'));
+  const space = get<HTMLSelectElement>('gizmo-space');
+  space.addEventListener('change', () => view.setGizmoSpace(space.value as 'local' | 'world'));
+  get('reset-projection').addEventListener('click', () => { if (selected) update(selected, neutralProjection); });
+  tint.addEventListener('input', () => { if (selected) update(selected, { tint: tint.value }); });
+  roughness.addEventListener('input', () => { if (selected) update(selected, { roughness: roughness.valueAsNumber }); });
+  wear.addEventListener('input', () => { if (selected) update(selected, { wear: wear.valueAsNumber }); });
+  for (const [input, field] of [[size, 'size'], [seed, 'seed']] as const) input.addEventListener('change', () => {
+    if (selected && input.value && input.checkValidity()) update(selected, { [field]: input.valueAsNumber });
+    else showMaterial();
+  });
+  scope.addEventListener('change', refreshControls);
+  bake.addEventListener('click', runBake);
+  cancelBake.addEventListener('click', () => baking?.abort());
+  channel.addEventListener('change', showAtlas);
+  get('download-map').addEventListener('click', () => {
+    if (!result) return;
+    const name = bakeName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim();
+    const suffix = channel.value.toLowerCase().replaceAll(' ', '-');
+    atlas.toBlob(blob => {
+      if (!blob) return message('The browser could not encode the PNG.', true);
+      const url = URL.createObjectURL(blob), link = document.createElement('a');
+      link.href = url;
+      link.download = `${name}-${suffix}.png`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    }, 'image/png');
+  });
+  void loadDemo();
+}
+
+try { start(); }
+catch (error) {
+  const status = get<HTMLOutputElement>('status');
+  status.value = error instanceof Error ? error.message : String(error);
+  status.classList.add('error');
+}
