@@ -104,18 +104,27 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
       s.height += studioSize * 0.014 * mask;
     }
   } else {
-    StudioDetailContext field = d;
-    field.f *= 4.5;
-    mask = studioVoronoiCrack(field, studioEffect == ${e('magma')} ? 0.095 : 0.041);
-    if (studioEffect == ${e('magma')} || studioEffect == ${e('lava')}) {
-      glow = mix(vec3(0.91, 0.058, 0.004), vec3(1.0, 0.63, 0.035), d.grain);
-      if (studioEffect == ${e('lava')}) glow = vec3(0.14, 0.085, 0.063);
+    // Use one material-space field for the fissures, glow, and relief across the entire part.
+    vec3 p = d.p * (4.5 * d.f);
+    vec3 warped = p + 0.68 * studioWarp(p * 1.07 + 19.7) + 0.10 * studioWarp(p * 3.4 + 51.6);
+    StudioVoronoiCell cell = studioVoronoiCell(warped, vec3(22.1, 39.8, 75.6));
+    float border = 0.58 * studioVoronoiDistanceGap(cell);
+    bool molten = studioEffect == ${e('magma')};
+    float width = (molten ? 0.071 : 0.039) * mix(0.74, 1.26, d.cloud);
+    float aa = min(0.027, d.aa * 1.72);
+    mask = 1.0 - smoothstep(max(0.0, 0.61 * width - aa), 1.22 * width + aa, border);
+    if (molten) {
+      float center = 1.0 - smoothstep(0.0, width, border);
+      float heat = smoothstep(0.25, 0.75, studioNoise(p * 2.6 + 18.7));
+      glow = mix(vec3(0.89, 0.065, 0.004), vec3(1.0, 0.58, 0.036), center * (0.52 + 0.48 * heat));
+    } else if (studioEffect == ${e('lava')}) {
+      glow = vec3(0.14, 0.085, 0.063);
     } else if (studioTint.r > 1.5 * studioTint.b) {
       glow = vec3(1.0, 0.23, 0.024);
     } else {
       glow = mix(studioTint, vec3(0.13, 0.51, 0.95), 0.63);
     }
-    s.height -= studioSize * 0.022 * mask;
+    s.height -= studioSize * 0.022 * mask * d.amount;
   }
   mask *= d.amount;
   studioLayer(s, glow, studioRoughness, 0.0, 0.0, mask);

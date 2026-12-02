@@ -151,8 +151,7 @@ void studioScuteShell(StudioDetailContext d, bool alien, inout StudioSample s) {
   // A continuous 3D field gives the same plates to every surface and UV island.
   vec3 q = frame + 0.59 * studioWarp(frame * 0.87 + 17.2);
   StudioVoronoiCell cell = studioVoronoiCell(q, vec3(15.3, 48.1, 32.7));
-  // The distance gap stays continuous when a different neighbor becomes second closest.
-  float border = 0.58 * (length(cell.local - cell.separation) - length(cell.local));
+  float border = 0.58 * studioVoronoiDistanceGap(cell);
   vec3 pick = studioHash3(cell.id + 28.7);
   float aa = min(0.080, d.aa * 2.7);
   float face = smoothstep(0.031, 0.084 + aa, border);

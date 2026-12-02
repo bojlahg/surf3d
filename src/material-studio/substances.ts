@@ -288,6 +288,11 @@ float studioVoronoiBorder(StudioVoronoiCell cell, vec3 pitch) {
   return cell.distanceGap / (2.0 * length(cell.separation / pitch));
 }
 
+float studioVoronoiDistanceGap(StudioVoronoiCell cell) {
+  // The distance gap stays continuous when a different neighbor becomes second closest.
+  return length(cell.local - cell.separation) - length(cell.local);
+}
+
 void studioGlaze(vec3 point, float footprint, inout StudioSample s) {
   // The glaze is a surface finish, but its crack and chip masks share one 3D coordinate field.
   vec3 p = point + studioSeed * vec3(0.17, 0.067, 0.095);
