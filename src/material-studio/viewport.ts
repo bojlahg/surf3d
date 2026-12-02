@@ -1,6 +1,6 @@
 import { ACESFilmicToneMapping, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, DataTexture,
   DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, MOUSE,
-  Object3D, PerspectiveCamera, PMREMGenerator, Quaternion, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
+  Object3D, PerspectiveCamera, PMREMGenerator, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
 import type { MeshBasicMaterial } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -225,21 +225,6 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
     setGizmoMode(value: 'translate' | 'rotate') { gizmo.setMode(value); draw(); },
     setGizmoSpace(value: 'local' | 'world') { gizmo.setSpace(value); draw(); },
     setBusy(value: boolean) { busy = value; gizmo.enabled = !busy; draw(); },
-    decalProjection(id: string): Projection {
-      const geometry = views.get(id)!.mesh.geometry;
-      if (!geometry.boundingBox) geometry.computeBoundingBox();
-      const bounds = geometry.boundingBox!;
-      const center = bounds.getCenter(new Vector3()), span = bounds.getSize(new Vector3());
-      const rotation = new Quaternion();
-      if (span.y < 0.20 * Math.min(span.x, span.z)) {
-        center.y = bounds.max.y;
-        rotation.setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI * 0.5);
-      } else if (span.x < 0.20 * Math.min(span.y, span.z)) {
-        center.x = bounds.max.x;
-        rotation.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI * 0.5);
-      } else center.z = bounds.max.z;
-      return { offset: center.toArray(), rotation: rotation.toArray() };
-    },
     setBake,
     bake(partIds: readonly string[], parts: readonly StudioPart[], options: BakeOptions, signal: AbortSignal,
       progress: (done: number, stage?: string) => void) {

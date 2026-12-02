@@ -36,7 +36,6 @@ export function materialBakeChannels(assignments: readonly MaterialAssignment[],
   if (presets.some(({ profile }) => profile && (profile.cutout || profile.opacity < 1))) output.push('Opacity');
   if (presets.some(({ profile }) => profile && profile.transmission > 0)) output.push('Transmission');
   if (presets.some(({ profile }) => profile?.emission)) output.push('Emission');
-  if (presets.some(({ profile }) => profile?.projector)) output.push('Decal mask');
   if (utility) {
     output.push('Height');
     if (presets.some(({ layout }) => !!layout)) output.push('Element ID');

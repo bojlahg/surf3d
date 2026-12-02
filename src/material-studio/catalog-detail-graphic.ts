@@ -1,47 +1,10 @@
 import { effectIndex as e } from './catalog-effects.ts';
 
 export const graphicDetails = /* glsl */`
-float studioMarking(vec2 p, float aa) {
-  float stem = studioSegment(p, vec2(0, -0.44), vec2(0, 0.38));
-  float chevron = min(studioSegment(p, vec2(0.0, 0.39), vec2(-0.27, 0.10)),
-    studioSegment(p, vec2(0.0, 0.39), vec2(0.27, 0.10)));
-  return studioInside(min(stem, chevron) - 0.061, aa);
-}
-
-float studioDigits(vec2 q, float aa) {
-  float column = floor((q.x + 0.51) * 3.0);
-  vec2 p = vec2(fract((q.x + 0.51) * 3.0) - 0.5, q.y * 2.4);
-  // Three segmented numerals make a self-contained default label.
-  float top = studioSegment(p, vec2(-0.25, 0.43), vec2(0.25, 0.43));
-  float bottom = studioSegment(p, vec2(-0.25, -0.43), vec2(0.25, -0.43));
-  float left = studioSegment(p, vec2(-0.29, -0.39), vec2(-0.29, 0.39));
-  float right = studioSegment(p, vec2(0.29, -0.39), vec2(0.29, 0.39));
-  float middle = studioSegment(p, vec2(-0.25, 0), vec2(0.25, 0));
-  float one = min(right, bottom);
-  float zero = min(min(top, bottom), min(left, right));
-  float three = min(min(top, bottom), min(middle, right));
-  float stroke = column < 1.0 ? zero : column < 2.0 ? one : three;
-  return studioInside(stroke - 0.052, max(0.012, aa)) * step(0.0, column) * (1.0 - step(3.0, column));
-}
-
 void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
-  vec2 q = d.q * d.f;
-  float aa = clamp(d.aa * 2.0, 0.006, 0.049);
-  vec3 pigment = studioTint;
-  float mask = 0.0;
-  if (studioEffect == ${e('pixels')} || studioEffect == ${e('toon')} || studioEffect == ${e('voxels')}) {
-    float resolution = studioEffect == ${e('voxels')} ? 7.4 : 24.0;
-    vec3 grid = floor(d.p * d.f * resolution + 0.5);
-    float stepNoise = studioNoise(grid * vec3(0.23, 0.19, 0.27));
-    float bands = studioEffect == ${e('toon')} ? 4.0 : 6.0;
-    vec3 poster = round(clamp(s.color * 1.38, 0.0, 1.0) * bands) / bands;
-    s.color = mix(s.color, poster * (0.69 + 0.43 * stepNoise), d.amount);
-    s.rough = mix(s.rough, round(s.rough * 4.0) * 0.25, d.amount);
-    if (studioEffect == ${e('voxels')}) s.height += studioSize * stepNoise * 0.024;
-    return;
-  }
   if (studioEffect == ${e('camo')} || studioEffect == ${e('watercolor')}) {
     float wash = studioFbm(d.p * d.f * 5.1 + 2.3 * studioWarp(d.p * 3.8));
+    vec3 pigment;
     if (studioEffect == ${e('camo')}) {
       pigment = wash < 0.40 ? vec3(0.066, 0.078, 0.039) : wash < 0.52 ? studioTint * 0.63
         : wash < 0.61 ? vec3(0.26, 0.23, 0.13) : studioTint * 1.51;
@@ -52,52 +15,14 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
     s.color = mix(s.color, pigment, d.amount);
     return;
   }
-  if (studioEffect == ${e('lane')}) {
-    mask = studioInside(abs(q.x) - 0.077, aa) * studioInside(abs(q.y) - 0.37, aa);
-    mask *= 0.79 + 0.21 * smoothstep(0.15, 0.6, d.grain);
-  } else if (studioEffect == ${e('markings')}) {
-    vec2 cell = studioProjector ? q : (fract(q * 2.0) - 0.5);
-    mask = studioMarking(cell, aa);
-  } else if (studioEffect == ${e('text')} || studioEffect == ${e('label')}) {
-    mask = studioDigits(q, aa);
-    if (studioEffect == ${e('label')}) {
-      float card = studioInside(-studioBoxEdge(q, vec2(0.46, 0.29), 0.046), aa);
-      pigment = mix(studioTint, vec3(0.071, 0.067, 0.047), mask);
-      mask = card;
-    }
-  } else if (studioEffect == ${e('stencil')}) {
-    float triangle = max(q.y - 0.37, -q.y - 0.29);
-    triangle = max(triangle, abs(q.x) + 0.60 * q.y - 0.26);
-    float exclamation = max(abs(q.x) - 0.026, abs(q.y - 0.038) - 0.15);
-    mask = studioInside(triangle, aa) * (1.0 - max(studioInside(exclamation, aa),
-      studioInside(length(q + vec2(0, 0.19)) - 0.04, aa)));
-  } else if (studioEffect == ${e('fingerprint')}) {
-    vec2 uv = studioSpin(q, 0.28) * vec2(1.24, 0.83);
-    float r = length(uv + studioWarp(vec3(uv * 4.0, 6.0)).xy * 0.09);
-    mask = studioStripe(r * 39.0, 0.13, 0.096) * studioInside(r - 0.36, 0.12);
-    pigment = mix(s.color, studioTint, 0.44);
-  } else if (studioEffect == ${e('impact')}) {
-    float r = length(q);
-    float edge = 0.09 + 0.033 * cos(9.0 * atan(q.y, q.x + 1e-8)) + 0.09 * d.grain;
-    float core = studioInside(r - 0.09, aa);
-    mask = studioInside(r - edge, 0.040);
-    pigment = mix(studioTint * 1.6, studioTint * 0.23, core);
-    s.height += studioSize * 0.016 * (mask - 2.1 * core) * d.projector;
-  } else if (studioEffect == ${e('graffiti')}) {
-    float a = studioSegment(q, vec2(-0.43, -0.35), vec2(-0.19, 0.26));
-    float b = studioSegment(q, vec2(-0.19, 0.26), vec2(0.06, -0.24));
-    float c = studioSegment(q, vec2(0.06, -0.24), vec2(0.39, 0.36));
-    float stroke = min(min(a, b), c);
-    mask = studioInside(stroke - 0.076, 0.045) * (0.62 + 0.38 * d.grain);
-    pigment = mix(studioTint, studioRainbow(q.x + 0.23), 0.37);
-  } else {
-    float brush = studioSurfaceNoise(q * vec2(21.0, 66.0));
-    mask = studioInside(abs(q.y + 0.23 * q.x) - 0.19 - 0.08 * brush, 0.054);
-    mask *= studioInside(abs(q.x) - 0.45, 0.041) * (0.45 + 0.55 * brush);
-  }
-  float alpha = mask * d.amount * d.projector;
-  studioLayer(s, pigment, studioRoughness, 0.0, 0.0019, alpha);
-  if (studioProjector) s.mark = alpha;
+  float resolution = studioEffect == ${e('voxels')} ? 7.4 : 24.0;
+  vec3 grid = floor(d.p * d.f * resolution + 0.5);
+  float stepNoise = studioNoise(grid * vec3(0.23, 0.19, 0.27));
+  float bands = studioEffect == ${e('toon')} ? 4.0 : 6.0;
+  vec3 poster = round(clamp(s.color * 1.38, 0.0, 1.0) * bands) / bands;
+  s.color = mix(s.color, poster * (0.69 + 0.43 * stepNoise), d.amount);
+  s.rough = mix(s.rough, round(s.rough * 4.0) * 0.25, d.amount);
+  if (studioEffect == ${e('voxels')}) s.height += studioSize * stepNoise * 0.024;
 }
 `;
 

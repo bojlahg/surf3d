@@ -117,9 +117,9 @@ test('raised masonry specializes the lit preview and keeps one relief parameter 
   bake.dispose();
 });
 
-test('every catalog code has an independently assignable recipe', () => {
+test('the library exposes material catalog codes as independently assignable recipes', () => {
   const counts = { MAS: 24, PAT: 42, STO: 36, WOD: 30, MET: 40, POL: 30, GLS: 14, CER: 12,
-    FAB: 35, TER: 40, ORG: 20, FOD: 18, LIQ: 18, DEC: 22, STY: 24, B: 14 };
+    FAB: 35, TER: 40, ORG: 20, FOD: 18, LIQ: 18, STY: 23, B: 14 };
   const expected = Object.entries(counts).flatMap(([group, count]) =>
     Array.from({ length: count }, (_, index) => group + String(index + 1).padStart(2, '0')));
   const actual = library.flatMap(({ code }) => code ? [code] : []);
@@ -131,7 +131,6 @@ test('every catalog code has an independently assignable recipe', () => {
     assert.ok(preset.category && /^#[\da-f]{6}$/i.test(assignment.tint), code);
     assert.ok(assignment.size > 0 && assignment.roughness >= 0 && assignment.roughness <= 1, code);
     const uniforms = createMaterialUniforms(assignment);
-    assert.equal(uniforms.studioProjector.value, code.startsWith('DEC'), code);
     if (preset.profile?.effect) assert.ok(uniforms.studioDetailGroup.value > 0 && uniforms.studioEffect.value > 0, code);
   }
   const bonds = expected.filter(code => /^B\d/.test(code)).map(code => getPreset(code.toLowerCase()).layout);
@@ -140,10 +139,10 @@ test('every catalog code has an independently assignable recipe', () => {
 
 test('catalog optics enable only the channels and preview features required by the selected recipes', () => {
   const opaque = assignPreset('mas01'), glass = assignPreset('gls01'), holes = assignPreset('met33');
-  const hologram = assignPreset('sty12'), decal = assignPreset('dec02');
+  const hologram = assignPreset('sty12');
   assert.deepEqual(materialBakeChannels([opaque], false), ['Base color', 'Metallic', 'Roughness', 'Normal']);
-  assert.deepEqual(materialBakeChannels([opaque, glass, holes, hologram, decal], true),
-    ['Base color', 'Metallic', 'Roughness', 'Normal', 'Opacity', 'Transmission', 'Emission', 'Decal mask', 'Height', 'Element ID']);
+  assert.deepEqual(materialBakeChannels([opaque, glass, holes, hologram], true),
+    ['Base color', 'Metallic', 'Roughness', 'Normal', 'Opacity', 'Transmission', 'Emission', 'Height', 'Element ID']);
   const uniforms = createMaterialUniforms(hologram);
   const preview = createPreviewMaterial(uniforms, true);
   assert.equal(preview.transparent, true);

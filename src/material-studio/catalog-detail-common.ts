@@ -1,7 +1,6 @@
 export const catalogDetailCommon = /* glsl */`
 uniform int studioEffect;
 uniform vec2 studioDetail;
-uniform bool studioProjector;
 uniform float studioTime;
 uniform float studioIor;
 uniform vec3 studioOptics;
@@ -19,7 +18,6 @@ struct StudioDetailContext {
   float f;
   float grain;
   float cloud;
-  float projector;
   float aa;
 };
 

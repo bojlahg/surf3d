@@ -8,7 +8,7 @@ const categories = {
   MAS: 'Masonry', PAT: 'Tile and flooring', STO: 'Stone and concrete', WOD: 'Wood and engineered wood',
   MET: 'Metals and coatings', POL: 'Polymers and rubber', GLS: 'Glass and ice', CER: 'Ceramics and enamel',
   FAB: 'Fabric, leather and paper', TER: 'Terrain and vegetation', ORG: 'Organic surfaces', FOD: 'Food and wax',
-  LIQ: 'Liquids and weather', DEC: 'Decals and wear marks', STY: 'Stylized and effects', B: 'Brick bonds',
+  LIQ: 'Liquids and weather', STY: 'Stylized and effects', B: 'Brick bonds',
 } as const;
 
 export type CatalogRow = readonly [
@@ -64,7 +64,7 @@ const foundations: Record<string, SimpleFoundation> = {
   quartz: [simpleBase.optic, 0.64, 1.54], jade: [simpleBase.optic, 0.24, 1.64],
   'clear-resin': [simpleBase.optic, 0.87, 1.49], 'clear-film': [simpleBase.optic, 0.79, 1.45],
   water: [simpleBase.liquid, 0.87, 1.333], gel: [simpleBase.liquid, 0.42, 1.38],
-  decal: [simpleBase.decal], fx: [simpleBase.effect],
+  fx: [simpleBase.effect],
 };
 const emitting = new Set<CatalogEffect>(['glow-cracks', 'neon', 'hologram', 'shield', 'runes', 'magma', 'luminous', 'panel-lights']);
 const cutouts = new Set<CatalogEffect>(['perforated', 'grate', 'chain', 'links', 'lace']);
@@ -94,7 +94,6 @@ export function buildFullCatalog(existing: readonly Preset[]): readonly Preset[]
         cutout: !!effect && cutouts.has(effect),
         clearcoat: effect === 'glaze' || effect === 'metallic-flake' || effect === 'soap',
         animated: effect === 'waves' || effect === 'rain' || effect === 'hologram' || effect === 'shield',
-        projector: base === 'decal',
         mosaic: code === 'PAT09' || code === 'PAT10',
       },
     };

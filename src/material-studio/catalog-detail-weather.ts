@@ -4,7 +4,7 @@ export const weatherDetails = /* glsl */`
 void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
   vec3 p = d.p * d.f;
   vec2 q = d.q * d.f;
-  float a = d.amount * d.projector;
+  float a = d.amount;
   vec3 pigment = studioTint;
   float rough = studioRoughness, mask = 0.0, height = 0.0, metal = 0.0;
   if (studioEffect == ${e('glaze')}) {
@@ -125,17 +125,16 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
     } else if (studioEffect == ${e('streak')} || studioEffect == ${e('drips')}) {
       mask = smoothstep(0.47, 0.78, 0.76 * vertically + 0.24 * d.cloud);
       if (studioEffect == ${e('drips')}) mask *= studioInside(q.y + 0.11, 0.34);
-      if (!studioProjector) pigment = studioEffect == ${e('streak')} ? s.color * 0.59 + vec3(0.25) : studioTint * 0.76;
+      pigment = studioEffect == ${e('streak')} ? s.color * 0.59 + vec3(0.25) : studioTint * 0.76;
     } else {
       mask = smoothstep(0.38, 0.72, d.cloud + 0.16 * d.grain);
       pigment = studioEffect == ${e('scorch')} ? min(studioTint, vec3(0.059, 0.044, 0.030)) : studioTint * 0.48;
       s.transmission *= 1.0 - 0.62 * a * mask;
     }
-    if (!studioProjector && studioEffect == ${e('splat')}) pigment *= 1.36;
+    if (studioEffect == ${e('splat')}) pigment *= 1.36;
     rough = 0.76 + 0.13 * d.grain;
   }
   studioLayer(s, pigment, rough, metal, height, a * mask);
-  if (studioProjector) s.mark = a * mask;
 }
 `;
 

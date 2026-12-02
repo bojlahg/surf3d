@@ -40,7 +40,6 @@ struct StudioSample {
   vec3 emission;
   vec2 element;
   float elementMask;
-  float mark;
   vec3 elementId;
 };
 
@@ -133,7 +132,7 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
   vec3 p = (studioInverse * vec4(point, 1.0)).xyz;
   vec3 source = p;
   StudioSample s = StudioSample(studioTint, 0.0, studioRoughness, 0.0, 0.0, studioOptics.x, studioOptics.y,
-    vec3(0), vec2(3), 1.0, 0.0, vec3(0));
+    vec3(0), vec2(3), 1.0, vec3(0));
   #if STUDIO_FAMILY == 0
     s.metal = 1.0;
     if (studioBrushed) {
@@ -213,31 +212,19 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
     #endif
   #endif
   #if STUDIO_DETAIL_GROUP > 0
-  vec3 n = normalize(mat3(studioInverse) * objectNormal);
-  #if STUDIO_FAMILY == 14
-    vec2 q = studioLayoutFrame(source).xy / max(studioElement.y * 3.2, 0.014);
-  #else
-    vec2 q = studioProjector ? source.xy : studioFaceFrame(source, n).xy;
-  #endif
-  float projector = studioProjector
-    ? studioInside(abs(source.z) - 0.23, 0.11) * smoothstep(0.17, 0.51, n.z)
-      * studioInside(max(abs(q.x), abs(q.y)) - 0.52, 0.055)
-    : 1.0;
-  if (studioProjector && studioHasReferenceImage) {
-    vec4 decal = texture2D(studioReferenceImage, clamp(q + 0.5, vec2(0.0), vec2(1.0)));
-    float inside = step(max(abs(q.x), abs(q.y)), 0.5);
-    s.mark = decal.a * inside * projector * studioDetail.x;
-    studioLayer(s, decal.rgb * studioTint, studioRoughness, 0.0, 0.0015, s.mark);
-  } else {
-    vec3 detailPoint = studioProjector ? source : p;
+    vec3 n = normalize(mat3(studioInverse) * objectNormal);
     #if STUDIO_FAMILY == 14
-      detailPoint = source / max(studioElement.y * 3.2, 0.014) + studioSeed * vec3(0.137, 0.019, 0.107);
+      float detailScale = max(studioElement.y * 3.2, 0.014);
+      vec2 q = studioLayoutFrame(source).xy / detailScale;
+      vec3 detailPoint = source / detailScale + studioSeed * vec3(0.137, 0.019, 0.107);
+    #else
+      vec2 q = studioFaceFrame(source, n).xy;
+      vec3 detailPoint = p;
     #endif
     StudioDetailContext detail = StudioDetailContext(detailPoint, q, s.element, n, studioDetail.x, studioDetail.y,
       studioNoise(detailPoint * 54.0 + studioSeed * 0.37), studioFbm(detailPoint * 4.8 + studioSeed * 0.17),
-      projector, clamp(footprint * studioDetail.y / studioSize, 0.0005, 0.09));
+      clamp(footprint * studioDetail.y / studioSize, 0.0005, 0.09));
     studioCatalogDetail(detail, s);
-  }
   #endif
   s.rough = clamp(s.rough, 0.04, 1.0);
   return s;
@@ -307,7 +294,7 @@ export function createMaterialUniforms(assignment: MaterialAssignment, automatic
     studioLayoutDepth: { value: 0 }, studioLayoutRelief: { value: 0 },
     studioDetailGroup: { value: 0 }, studioEffect: { value: 0 }, studioDetail: { value: new Vector2(1, 1) },
     studioOptics: { value: new Vector3(1, 0, 0) }, studioIor: { value: 1.5 }, studioTime: { value: 0 },
-    studioCutout: { value: false }, studioAnimated: { value: false }, studioProjector: { value: false },
+    studioCutout: { value: false }, studioAnimated: { value: false },
     studioReferenceImage: { value: null as Texture | null }, studioHasReferenceImage: { value: false },
   };
   updateMaterialUniforms(uniforms, assignment);
@@ -362,8 +349,7 @@ export function updateMaterialUniforms(uniforms: ReturnType<typeof createMateria
   uniforms.studioIor.value = profile?.ior ?? 1.5;
   uniforms.studioCutout.value = !!profile?.cutout;
   uniforms.studioAnimated.value = !!profile?.animated;
-  uniforms.studioProjector.value = !!profile?.projector;
-  uniforms.studioReferenceImage.value = profile?.projector || profile?.mosaic ? assignment.referenceImage ?? null : null;
+  uniforms.studioReferenceImage.value = profile?.mosaic ? assignment.referenceImage ?? null : null;
   uniforms.studioHasReferenceImage.value = uniforms.studioReferenceImage.value !== null;
   const layout = preset.layout;
   if (layout) {
@@ -471,12 +457,12 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v9' : 'studio-base-v9';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v10' : 'studio-base-v10';
   return material;
 }
 
 export const channels = ['Base color', 'Metallic', 'Roughness', 'Normal'] as const;
-export const optionalChannels = ['Opacity', 'Transmission', 'Emission', 'Decal mask', 'Height', 'Element ID'] as const;
+const optionalChannels = ['Opacity', 'Transmission', 'Emission', 'Height', 'Element ID'] as const;
 export const shaderChannels = [...channels, ...optionalChannels] as const;
 
 export function createBakeMaterial(assignment: MaterialAssignment, automaticPlane?: LayoutPlane) {
@@ -509,15 +495,14 @@ export function createBakeMaterial(assignment: MaterialAssignment, automaticPlan
         float footprint = 0.45 * (length(du) + length(dv));
         StudioSample s = studioSample(studioPoint, n, footprint);
         vec3 value;
-        if (studioChannel == 0) value = srgb(s.color);
-        else if (studioChannel == 1) value = vec3(s.metal);
-        else if (studioChannel == 2) value = vec3(s.rough);
-        else if (studioChannel == 4) value = vec3(s.opacity);
-        else if (studioChannel == 5) value = vec3(s.transmission);
-        else if (studioChannel == 6) value = srgb(s.emission);
-        else if (studioChannel == 7) value = vec3(s.mark);
-        else if (studioChannel == 8) value = vec3(clamp(0.5 + s.height / 0.128, 0.0, 1.0));
-        else if (studioChannel == 9) value = s.elementId;
+        if (studioChannel == ${shaderChannels.indexOf('Base color')}) value = srgb(s.color);
+        else if (studioChannel == ${shaderChannels.indexOf('Metallic')}) value = vec3(s.metal);
+        else if (studioChannel == ${shaderChannels.indexOf('Roughness')}) value = vec3(s.rough);
+        else if (studioChannel == ${shaderChannels.indexOf('Opacity')}) value = vec3(s.opacity);
+        else if (studioChannel == ${shaderChannels.indexOf('Transmission')}) value = vec3(s.transmission);
+        else if (studioChannel == ${shaderChannels.indexOf('Emission')}) value = srgb(s.emission);
+        else if (studioChannel == ${shaderChannels.indexOf('Height')}) value = vec3(clamp(0.5 + s.height / 0.128, 0.0, 1.0));
+        else if (studioChannel == ${shaderChannels.indexOf('Element ID')}) value = s.elementId;
         else {
           vec3 t = normalize(du - n * dot(n, du));
           vec3 b = cross(n, t) * (dot(cross(n, t), dv) < 0.0 ? -1.0 : 1.0);

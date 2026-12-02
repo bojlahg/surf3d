@@ -118,7 +118,7 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
     s.height += studioSize * height * d.amount * mask;
     return;
   }
-  if (studioEffect == ${e('tread')} || studioEffect == ${e('ruts')} || studioEffect == ${e('footprint')} || studioEffect == ${e('rebar')}) {
+  if (studioEffect == ${e('tread')} || studioEffect == ${e('ruts')} || studioEffect == ${e('rebar')}) {
     vec2 cell = fract(q * vec2(3.2, 5.4)) - 0.5;
     if (mod(floor(q.y * 5.4), 2.0) > 0.0) cell.y = -cell.y;
     float rib = studioStripe((q.y + q.x * 0.19) * 9.0, 0.14, 0.08);
@@ -132,12 +132,6 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
     else if (studioEffect == ${e('ruts')}) {
       mask = smoothstep(0.17, 0.50, abs(sin(q.x * 9.6 + 0.20 * sin(q.y * 4.0)))) * (0.51 + 0.49 * ridges);
       height = -0.024;
-    } else if (studioEffect == ${e('footprint')}) {
-      vec2 a = q + vec2(0.0, 0.13);
-      float sole = studioInside(length(a * vec2(2.5, 1.2)) - 0.32, 0.032);
-      float heel = studioInside(length((a - vec2(0.0, 0.42)) * vec2(2.8, 1.5)) - 0.18, 0.03);
-      mask = max(sole, heel) * studioStripe(q.y * 22.0, 0.24, 0.06);
-      height = -0.008;
     } else if (s.metal > 0.5) {
       vec2 diamond = studioSpin(cell, mod(floor(q.y * 5.4), 2.0) > 0.0 ? 0.78 : -0.78);
       float edges = abs(diamond.x) / 0.40 + abs(diamond.y) / 0.11;
@@ -195,14 +189,13 @@ void studioCatalogDetail(StudioDetailContext d, inout StudioSample s) {
     }
     mask *= 1.0 - smoothstep(0.012, 0.064, d.aa);
   }
-  float a = d.amount * mask * d.projector * s.elementMask;
-  if (layered || studioProjector) {
-    studioLayer(s, studioProjector ? studioTint : pigment, studioRoughness, layered && !studioProjector && s.metal > 0.3 ? 0.91 : s.metal, height, a);
+  float a = d.amount * mask * s.elementMask;
+  if (layered) {
+    studioLayer(s, pigment, studioRoughness, s.metal > 0.3 ? 0.91 : s.metal, height, a);
   } else {
     s.color = mix(s.color, pigment * (1.16 + 0.18 * d.grain), a * 0.69);
     s.height += studioSize * height * a;
     s.rough += 0.14 * (mask - 0.5) * d.amount;
   }
-  s.mark = studioProjector ? a : s.mark;
 }
 `;

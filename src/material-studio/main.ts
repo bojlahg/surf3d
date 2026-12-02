@@ -29,7 +29,7 @@ function start() {
   const elementDepth = get<HTMLInputElement>('element-depth'), elementPlane = get<HTMLSelectElement>('layout-plane');
   const elementRelief = get<HTMLInputElement>('element-relief');
   const detailStrength = get<HTMLInputElement>('detail-strength'), detailFrequency = get<HTMLInputElement>('detail-frequency');
-  const decalFile = get<HTMLInputElement>('decal-file'), decalText = get<HTMLInputElement>('decal-text');
+  const mosaicFile = get<HTMLInputElement>('mosaic-file');
   const scope = get<HTMLSelectElement>('bake-scope'), resolution = get<HTMLSelectElement>('bake-resolution');
   const samples = get<HTMLSelectElement>('bake-samples'), aoSampling = get<HTMLSelectElement>('ao-sampling');
   const padding = get<HTMLInputElement>('bake-padding'), bake = get<HTMLButtonElement>('bake');
@@ -104,14 +104,8 @@ function start() {
     get('detail-settings').hidden = !preset.profile?.effect;
     detailStrength.value = String(assignment.detailStrength ?? 1);
     detailFrequency.value = String(assignment.detailFrequency ?? 1);
-    const mosaic = preset.profile?.mosaic;
-    get('decal-settings').hidden = !preset.profile?.projector && !mosaic;
-    get('decal-text-row').hidden = !!mosaic;
-    get('reference-title').textContent = mosaic ? 'Mosaic reference' : 'Projected mark';
-    get('decal-open').textContent = mosaic ? 'Open target image' : 'Open decal image';
-    get('decal-reset').hidden = !assignment.referenceImage;
-    get('decal-reset').textContent = mosaic ? 'Reset to procedural colors' : 'Reset to procedural mark';
-    decalText.value = assignment.decalText ?? '';
+    get('mosaic-settings').hidden = !preset.profile?.mosaic;
+    get('mosaic-reset').hidden = !assignment.referenceImage;
     size.value = String(assignment.size);
     seed.value = String(assignment.seed);
     get('layout-settings').hidden = !preset.layout;
@@ -298,12 +292,9 @@ function start() {
     button.addEventListener('click', () => {
       if (!selected) return;
       const previous = current()!;
-      const samePreset = previous.preset === item.id;
       const { offset, rotation, seed } = previous;
-      const projection = item.profile?.projector && !getPreset(previous.preset).profile?.projector
-        ? view.decalProjection(selected) : { offset, rotation };
-      update(selected, { layout: undefined, layoutPlane: item.layout ? previous.layoutPlane : undefined, decalText: samePreset ? previous.decalText : undefined,
-        referenceImage: samePreset ? previous.referenceImage : undefined, ...assignPreset(item.id, projection, seed) });
+      update(selected, { layout: undefined, layoutPlane: item.layout ? previous.layoutPlane : undefined,
+        referenceImage: previous.preset === item.id ? previous.referenceImage : undefined, ...assignPreset(item.id, { offset, rotation }, seed) });
       showMaterial();
     });
     row.append(button);
@@ -375,32 +366,15 @@ function start() {
   }
   function clearReference() {
     if (!selected) return;
-    update(selected, { referenceImage: undefined, decalText: undefined });
+    update(selected, { referenceImage: undefined });
     showMaterial();
   }
-  get('decal-reset').addEventListener('click', clearReference);
-  get('decal-open').addEventListener('click', () => decalFile.click());
-  decalText.addEventListener('change', () => {
-    if (!selected || !getPreset(current()!.preset).profile?.projector) return;
-    const label = decalText.value.trim();
-    if (!label) { clearReference(); return; }
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 1024;
-    const context = canvas.getContext('2d')!;
-    context.font = '700 220px system-ui';
-    context.fillStyle = '#ffffff';
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.fillText(label, 512, 512, 910);
-    update(selected, { referenceImage: referenceTexture(canvas), decalText: label });
-    showMaterial();
-  });
-  decalFile.addEventListener('change', async () => {
-    const source = decalFile.files?.[0], id = selected, preset = current()?.preset, sourceModel = model;
-    decalFile.value = '';
-    if (!id || !preset || !source) return;
-    const profile = getPreset(preset).profile;
-    if (!profile?.projector && !profile?.mosaic) return;
+  get('mosaic-reset').addEventListener('click', clearReference);
+  get('mosaic-open').addEventListener('click', () => mosaicFile.click());
+  mosaicFile.addEventListener('change', async () => {
+    const source = mosaicFile.files?.[0], id = selected, preset = current()?.preset, sourceModel = model;
+    mosaicFile.value = '';
+    if (!id || !preset || !source || !getPreset(preset).profile?.mosaic) return;
     try {
       if (source.size > 16 * 1024 * 1024) throw new Error('Choose an image smaller than 16 MiB.');
       const bitmap = await createImageBitmap(source);
@@ -412,7 +386,7 @@ function start() {
         canvas.width = canvas.height = extent;
         const scale = extent / sourceExtent, width = bitmap.width * scale, height = bitmap.height * scale;
         canvas.getContext('2d')!.drawImage(bitmap, (extent - width) * 0.5, (extent - height) * 0.5, width, height);
-        update(id, { referenceImage: referenceTexture(canvas), decalText: undefined });
+        update(id, { referenceImage: referenceTexture(canvas) });
         if (id === selected) showMaterial();
       } finally { bitmap.close(); }
     } catch (error) { message(error instanceof Error ? error.message : String(error), true); }

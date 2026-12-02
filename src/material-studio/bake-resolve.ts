@@ -1,5 +1,6 @@
 import { Camera, GLSL3, Mesh, PlaneGeometry, Scene, ShaderMaterial } from 'three';
 import type { Texture, WebGLRenderTarget, WebGLRenderer } from 'three';
+import { shaderChannels } from './material-shader.ts';
 
 export function createBakeResolve(source: Texture) {
   const scene = new Scene(), camera = new Camera(), geometry = new PlaneGeometry(2, 2);
@@ -24,19 +25,21 @@ export function createBakeResolve(source: Texture) {
         ivec2 first = 2 * ivec2(gl_FragCoord.xy);
         vec3 sum = vec3(0.0);
         float weight = 0.0;
+        bool srgb = bakeChannel == ${shaderChannels.indexOf('Base color')} || bakeChannel == ${shaderChannels.indexOf('Emission')};
+        bool normal = bakeChannel == ${shaderChannels.indexOf('Normal')};
         for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) {
           vec4 value = texelFetch(supersampled, first + ivec2(x, y), 0);
           // Element IDs are categorical. Select a covered subsample instead of inventing a blended ID.
-          if (bakeChannel == 9 && value.a > 0.0) { pixel = vec4(value.rgb, 1.0); return; }
-          vec3 rgb = bakeChannel == 0 || bakeChannel == 6 ? decodeSrgb(value.rgb) : value.rgb;
-          if (bakeChannel == 3) rgb = rgb * 2.0 - 1.0;
+          if (bakeChannel == ${shaderChannels.indexOf('Element ID')} && value.a > 0.0) { pixel = vec4(value.rgb, 1.0); return; }
+          vec3 rgb = srgb ? decodeSrgb(value.rgb) : value.rgb;
+          if (normal) rgb = rgb * 2.0 - 1.0;
           sum += rgb * value.a;
           weight += value.a;
         }
         if (weight == 0.0) { pixel = vec4(0.0); return; }
         vec3 rgb = sum / weight;
-        if (bakeChannel == 0 || bakeChannel == 6) rgb = encodeSrgb(rgb);
-        if (bakeChannel == 3) rgb = normalize(rgb) * 0.5 + 0.5;
+        if (srgb) rgb = encodeSrgb(rgb);
+        if (normal) rgb = normalize(rgb) * 0.5 + 0.5;
         pixel = vec4(rgb, 1.0);
       }
     `,

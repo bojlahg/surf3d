@@ -40,7 +40,6 @@ export interface MaterialAssignment {
   readonly detailStrength?: number;
   readonly detailFrequency?: number;
   readonly referenceImage?: Texture;
-  readonly decalText?: string;
 }
 
 export const neutralProjection = { offset: [0, 0, 0], rotation: [0, 0, 0, 1] } as const;

@@ -6,10 +6,7 @@ void studioCatalogFoundation(vec3 p, inout StudioSample s) {
   float cloud = studioFbm(p * 5.8);
   s.height = studioSize * (0.0012 * fine + 0.0016 * cloud);
   s.rough += 0.07 * (fine - 0.5);
-  if (studioVariant == ${simpleBase.decal}) {
-    s.color = vec3(0.17, 0.185, 0.19) * (0.82 + 0.26 * cloud);
-    s.rough = 0.67 + 0.09 * (fine - 0.5);
-  } else if (studioVariant == ${simpleBase.optic} || studioVariant == ${simpleBase.liquid}) {
+  if (studioVariant == ${simpleBase.optic} || studioVariant == ${simpleBase.liquid}) {
     s.color *= 0.91 + 0.13 * cloud;
     s.height *= studioVariant == ${simpleBase.optic} ? 0.08 : 0.30;
   } else if (studioVariant == ${simpleBase.metal}) {
