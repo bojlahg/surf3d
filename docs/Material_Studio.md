@@ -6,7 +6,7 @@ Double-click `run-material-studio.cmd` on Windows or run `npm run material-studi
 
 Drag with the middle mouse button to pan, drag with the right button to orbit, and scroll to zoom. Use the left button to select objects and move or rotate the material gizmo.
 
-1. Use **Open model** to read a Surfer3D `.s3d` or legacy `.surfer3d` file, or a self-contained static `.glb`. For transfer from Surfer3D, save the source model with its applied UV layout and open that file in the studio. Imported geometry, object names, linked placements, and UVs are read-only.
+1. Use **Open model** to read a Surfer3D `.s3d` or legacy `.surfer3d` file, or a self-contained static `.glb`. For transfer from Surfer3D, save the source model with its applied UV layout and open that file in the studio. Imported geometry, object names, linked placements, and UVs are read-only. Surfer3D models use the editor's Studio shading normals across shallow joins and keep sharp creases. GLB models retain their supplied normals.
 2. Pick an object in the list or viewport and choose a preset from the library. Use the category selector and search to find materials by name or preset ID. Edit tint, roughness, seed, and wear where available. Assignments are independent, including those of linked placements in the source model.
 3. Use **Move** or **Rotate** to adjust the material origin or axes. **Gizmo space** switches between local and world manipulation. **Scale (m)** sets the size of a substance or surface finish. Layout presets have a **Pattern scale** multiplier and independent element width, height, and joint inputs in object-local meters. Use **Reset position and rotation** to restore the default projection frame.
 

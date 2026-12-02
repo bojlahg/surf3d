@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { documentUvAtlas } from '../src/core/uv.ts';
 import { createDocument } from '../src/project/document.ts';
@@ -176,11 +177,40 @@ test('studio import retains object-local geometry, current UVs, and separate lin
   assert.deepEqual(copy.position, [5, 2, 0]);
   assert.equal(copy.geometry, source.geometry);
   assert.equal(model.uvIssue, undefined);
+  const cornerNormals = [];
+  const { positions, normals } = source.geometry;
+  for (let i = 0; i < positions.length; i += 3) {
+    if (positions[i] === 1 && positions[i + 1] === 0.5 && positions[i + 2] === 0.5) {
+      cornerNormals.push(Array.from(normals.subarray(i, i + 3)));
+    }
+  }
+  assert.equal(cornerNormals.length, 3);
+  assert.equal(new Set(cornerNormals.map(normal => normal.join(','))).size, 3);
   const atlas = documentUvAtlas(doc.graph, doc.surfaceMeshes());
   const expected = Float32Array.from([...doc.graph.surfaces.keys()].flatMap(id => atlas.uv.get(id).flat()));
   assert.deepEqual(source.geometry.uv, expected);
   assert.doesNotThrow(() => validateBakeUv([source]));
   assert.throws(() => validateBakeUv(model.parts), /Overlapping UV triangles/);
+});
+
+test('studio import gives duplicated sphere seam vertices the same shading normal', () => {
+  const sphere = readFileSync(new URL('../examples/19-sphere.s3d', import.meta.url), 'utf8');
+  const { positions, normals } = loadSurferModel(sphere).parts[0].geometry;
+  assert.equal(normals.length, positions.length);
+  const previous = new Map();
+  let shared = 0;
+  for (let i = 0; i < positions.length; i += 3) {
+    const key = positions.subarray(i, i + 3).join(',');
+    const normal = normals.subarray(i, i + 3);
+    if (previous.has(key)) {
+      const difference = normal.map((value, axis) => value - previous.get(key)[axis]);
+      assert.ok(Math.hypot(...difference) < 1e-6, key);
+      shared++;
+    } else {
+      previous.set(key, normal);
+    }
+  }
+  assert.ok(shared > 100);
 });
 
 test('UV bake validation permits shared borders and mirrored charts and rejects unusable UV0', () => {
