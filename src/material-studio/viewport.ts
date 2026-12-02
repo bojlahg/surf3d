@@ -1,6 +1,7 @@
 import { ACESFilmicToneMapping, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, DataTexture,
   DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, Mesh, MeshStandardMaterial,
   Object3D, PerspectiveCamera, PMREMGenerator, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
+import type { MeshBasicMaterial } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -126,7 +127,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
     }
     const uniforms = createMaterialUniforms(assignment);
     const studio = createPreviewMaterial(uniforms, true), base = createPreviewMaterial(uniforms, false);
-    const mesh = new Mesh(geometry, studio);
+    const mesh = new Mesh<BufferGeometry, MeshStandardMaterial | MeshBasicMaterial>(geometry, studio);
     mesh.position.fromArray(part.position);
     if (part.rotation) mesh.quaternion.fromArray(part.rotation);
     mesh.scale.setScalar(part.scale ?? 1);
@@ -208,7 +209,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
     setAssignment(id: string, value: MaterialAssignment) {
       const entry = views.get(id)!;
       entry.assignment = value;
-      updateMaterialUniforms(entry.uniforms, value);
+      updateMaterialUniforms(entry.uniforms, value, entry.studio);
       if (id === selection && !gizmo.dragging) attach(value);
       draw();
     },

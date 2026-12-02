@@ -5,7 +5,26 @@ import { createDocument } from '../src/project/document.ts';
 import { serializeProject } from '../src/project/file.ts';
 import { buildRecipe } from '../src/project/recipe.ts';
 import { dilateBakePixels, validateBakeUv } from '../src/material-studio/bake-data.ts';
+import { createMaterialUniforms, createPreviewMaterial, updateMaterialUniforms } from '../src/material-studio/material-shader.ts';
+import { assignPreset } from '../src/material-studio/model.ts';
 import { loadSurferModel } from '../src/material-studio/surfer-model.ts';
+
+test('switching between brushed and volumetric presets updates the preview finish', () => {
+  const oak = assignPreset('oak');
+  const uniforms = createMaterialUniforms(oak);
+  const preview = createPreviewMaterial(uniforms, true);
+  assert.equal(preview.anisotropy, 0);
+  updateMaterialUniforms(uniforms, assignPreset('steel'), preview);
+  assert.equal(uniforms.studioBrushed.value, true);
+  assert.ok(preview.anisotropy > 0);
+  updateMaterialUniforms(uniforms, assignPreset('copper'), preview);
+  assert.equal(uniforms.studioBrushed.value, true);
+  assert.ok(preview.anisotropy > 0);
+  updateMaterialUniforms(uniforms, oak, preview);
+  assert.equal(uniforms.studioBrushed.value, false);
+  assert.equal(preview.anisotropy, 0);
+  preview.dispose();
+});
 
 test('studio import retains object-local geometry, current UVs, and separate linked placements', () => {
   const { project, references } = buildRecipe({ version: 1, name: 'Studio fixture', operations: [

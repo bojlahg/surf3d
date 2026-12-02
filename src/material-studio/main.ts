@@ -81,6 +81,7 @@ function start() {
     roughness.value = String(assignment.roughness);
     wear.value = String(assignment.wear);
     get('wear-row').hidden = preset.family !== 1;
+    get('brush-direction').hidden = preset.finish !== 'brushed';
     size.value = String(assignment.size);
     seed.value = String(assignment.seed);
     showProjection(assignment);

@@ -43,14 +43,15 @@ interface Preset {
   readonly roughness: number;
   readonly size: number;
   readonly wear?: number;
+  readonly finish?: 'brushed';
 }
 
 // Family numbers identify the reusable substances in the GLSL evaluator.
 export const library: readonly Preset[] = [
   { id: 'enamel', name: 'Green enamel', color: '#4e8e74', family: 1, roughness: 0.36, size: 0.23, wear: 0.06 },
   { id: 'aged', name: 'Weathered enamel', color: '#57866e', family: 1, roughness: 0.47, size: 0.19, wear: 0.43 },
-  { id: 'steel', name: 'Brushed steel', color: '#afbac3', family: 0, roughness: 0.3, size: 0.22 },
-  { id: 'copper', name: 'Brushed copper', color: '#c58c63', family: 0, roughness: 0.29, size: 0.19 },
+  { id: 'steel', name: 'Brushed steel', color: '#afbac3', family: 0, roughness: 0.3, size: 0.22, finish: 'brushed' },
+  { id: 'copper', name: 'Brushed copper', color: '#c58c63', family: 0, roughness: 0.29, size: 0.19, finish: 'brushed' },
   { id: 'iron', name: 'Oxidized iron', color: '#995135', family: 2, roughness: 0.83, size: 0.22 },
   { id: 'oak', name: 'Natural oak', color: '#bc9060', family: 3, roughness: 0.59, size: 0.26 },
   { id: 'rubber', name: 'Black rubber', color: '#3a4247', family: 4, roughness: 0.81, size: 0.08 },
