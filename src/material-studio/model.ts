@@ -89,8 +89,8 @@ export function assignPreset(id: string, projection = neutralProjection as Pick<
   const base = { ...projection, preset: id, seed, tint: preset.color, roughness: preset.roughness, size: preset.size, wear: preset.wear ?? 0,
     detailStrength: preset.profile?.strength, detailFrequency: preset.profile?.frequency };
   if (!preset.layout) return base;
-  const { width, height, joint, depth } = preset.layout;
-  return { ...base, layout: { width, height, joint, depth } };
+  const { width, height, joint, depth, relief } = preset.layout;
+  return { ...base, layout: { width, height, joint, depth, ...(relief === undefined ? {} : { relief }) } };
 }
 
 export const defaultMaterial: MaterialAssignment = { ...assignPreset('rubber'), tint: '#9ca1a7', roughness: 0.68 };

@@ -8,6 +8,7 @@ uniform int studioLayout;
 uniform int studioLayoutSurface;
 uniform int studioLayoutPlane;
 uniform float studioLayoutDepth;
+uniform float studioLayoutRelief;
 
 vec3 studioLayoutFrame(vec3 p) {
   if (studioLayoutPlane == ${layoutPlane.xz}) return p.xzy;
@@ -203,18 +204,87 @@ vec3 studioGlazePalette(float random) {
   return vec3(0.31, 0.42, 0.30);
 }
 
-void studioLayoutSample(vec3 p, float footprint, inout StudioSample s) {
-  vec3 frame = studioLayoutFrame(p);
-  StudioElement element = studioPattern(frame.xy);
-  float layer = 0.0;
-  float elementDepth = frame.z;
-  float edge = element.edge;
+float studioLayerEdge(float z, out float layer, out float localDepth) {
+  layer = 0.0;
+  localDepth = z;
   if (studioLayoutDepth > 0.0) {
     float pitch = studioLayoutDepth + studioJoint.x;
-    layer = floor(frame.z / pitch + 0.5);
-    elementDepth -= layer * pitch;
-    edge = min(edge, 0.5 * studioLayoutDepth - abs(elementDepth));
+    layer = floor(z / pitch + 0.5);
+    localDepth -= layer * pitch;
+    return 0.5 * studioLayoutDepth - abs(localDepth);
   }
+  return 1e20;
+}
+
+void studioSetLayoutElement(StudioElement element, float layer, float face, inout StudioSample s) {
+  s.element = element.local / max(element.halfSize, vec2(0.001));
+  s.elementMask = face;
+  // Reserve black for mortar and keep each solid cell's ID on all of its cut faces.
+  uint id = 1u + ((uint(studioLayoutPlane) << 22u) | ((uint(int(element.id.x)) & 2047u) << 11u) | (uint(int(element.id.y)) & 2047u));
+  if (studioLayoutDepth > 0.0) {
+    id = 1u + ((uint(mod(layer, 63.0)) << 18u) | ((uint(int(element.id.x)) & 511u) << 9u) | (uint(int(element.id.y)) & 511u));
+  }
+  if (face >= 0.5) s.elementId = vec3(id & 255u, (id >> 8u) & 255u, id >> 16u) / 255.0;
+}
+
+struct StudioRubble {
+  StudioElement stone;
+  vec3 random;
+  float layer;
+  float edge;
+  float crown;
+  float height;
+};
+
+StudioRubble studioRubbleField(vec3 frame) {
+  vec2 pitch = studioElement + studioJoint.x;
+  vec2 u = frame.xy / pitch;
+  vec2 offset = vec2(studioSurfaceNoise(1.42 * u + studioSeed * 0.071),
+    studioSurfaceNoise(1.27 * u - 21.7 + studioSeed * 0.109)) - 0.5;
+  StudioElement stone = studioIrregular(frame.xy + 0.43 * offset * pitch, pitch, studioJoint.x);
+  float layer, localDepth;
+  float layerEdge = studioLayerEdge(frame.z, layer, localDepth);
+  float edge = min(stone.edge, layerEdge);
+  vec3 random = studioHash3(vec3(stone.id, studioSeed + 37.9) + layer * vec3(31.7, 7.3, 11.1));
+  float shoulder = min(max(studioJoint.z * mix(0.77, 1.55, random.z), 0.001), 0.31 * min(pitch.x, pitch.y));
+  float crown = pow(smoothstep(-0.22 * shoulder, shoulder, edge), 0.65);
+  // Per-stone tilt and fractured planes give the rocks different heights and profiles.
+  vec2 local = stone.local / pitch;
+  float tilt = clamp(dot(local, random.yz - 0.5) * 1.8, -1.0, 1.0);
+  float facet = 1.0 - abs(2.0 * studioNoise(vec3(u * 3.0 + random.xy, localDepth * 13.0 + random.z)) - 1.0);
+  float dome = clamp(1.0 - 0.43 * dot(local, local), 0.64, 1.0);
+  float stoneTop = studioLayoutRelief * dome * (0.23 + 0.54 * random.x + 0.17 * facet + 0.10 * tilt);
+  float mortarBed = -studioJoint.y * mix(0.94, 1.0, studioSurfaceNoise(u * 18.0 + studioSeed));
+  return StudioRubble(stone, random, layer, edge, crown, mix(mortarBed, stoneTop, crown));
+}
+
+void studioRubbleSample(vec3 frame, float footprint, inout StudioSample s) {
+  StudioRubble rock = studioRubbleField(frame);
+  float aa = max(0.0001, min(footprint / studioSize, 0.48 * max(studioJoint.x, 0.002)));
+  float face = smoothstep(-aa, aa, rock.edge);
+  vec3 body = frame + rock.random * 5.3;
+  float mottling = studioFbm(body * 37.0);
+  float minerals = studioNoise(body * 119.0);
+  float grain = studioNoise(frame * 260.0 + studioSeed);
+  vec3 tint = studioTint * mix(vec3(0.56, 0.57, 0.62), vec3(1.19, 1.08, 0.91), rock.random.y);
+  tint *= mix(0.72, 1.24, 0.79 * mottling + 0.21 * minerals);
+  tint = mix(tint, tint * vec3(0.62, 0.60, 0.53), (1.0 - rock.crown) * 0.45);
+  vec3 mortar = vec3(0.112, 0.099, 0.081) * mix(0.68, 1.24, grain);
+  s.color = mix(mortar, tint, face);
+  s.rough = mix(0.96, studioRoughness + 0.17 * (minerals - 0.5), face);
+  s.height = studioSize * rock.height;
+  studioSetLayoutElement(rock.stone, rock.layer, face, s);
+}
+
+void studioLayoutSample(vec3 p, float footprint, inout StudioSample s) {
+  vec3 frame = studioLayoutFrame(p);
+  if (studioLayoutSurface == ${layoutSurface.rubble}) {
+    studioRubbleSample(frame, footprint, s);
+    return;
+  }
+  StudioElement element = studioPattern(frame.xy);
+  float layer, elementDepth;
+  float edge = min(element.edge, studioLayerEdge(frame.z, layer, elementDepth));
   vec3 random = studioHash3(vec3(element.id, studioSeed + 29.3) + layer * vec3(31.7, 7.3, 11.1));
   vec3 body = vec3(element.local, elementDepth) + random * 3.7;
   float grit = studioNoise(body * 380.0);
@@ -321,13 +391,6 @@ void studioLayoutSample(vec3 p, float footprint, inout StudioSample s) {
   s.rough = mix(0.93 + 0.05 * (mortarGrain - 0.5), rough, face);
   s.height = studioSize * (-depth + depth * relief + mix(mortarGrain * min(0.00052, depth * 0.18), height, face));
   if (studioLayoutSurface == ${layoutSurface.metal}) s.metal = face;
-  s.element = element.local / max(element.halfSize, vec2(0.001));
-  s.elementMask = face;
-  // Reserve black for mortar and keep each solid cell's ID on all of its cut faces.
-  uint id = 1u + ((uint(studioLayoutPlane) << 22u) | ((uint(int(element.id.x)) & 2047u) << 11u) | (uint(int(element.id.y)) & 2047u));
-  if (studioLayoutDepth > 0.0) {
-    id = 1u + ((uint(mod(layer, 63.0)) << 18u) | ((uint(int(element.id.x)) & 511u) << 9u) | (uint(int(element.id.y)) & 511u));
-  }
-  if (face >= 0.5) s.elementId = vec3(id & 255u, (id >> 8u) & 255u, id >> 16u) / 255.0;
+  studioSetLayoutElement(element, layer, face, s);
 }
 `;

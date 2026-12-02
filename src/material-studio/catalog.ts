@@ -8,7 +8,7 @@ export const layoutShape = {
 
 export const layoutSurface = {
   clay: 0, oldClay: 1, clinker: 2, block: 3, glazed: 4, wood: 5, stone: 6,
-  roof: 7, marble: 8, terracotta: 9, checker: 10, mosaic: 11, neutral: 12, metal: 13,
+  roof: 7, marble: 8, terracotta: 9, checker: 10, mosaic: 11, neutral: 12, metal: 13, rubble: 14,
 } as const;
 
 export const layoutPlane = { xy: 0, xz: 1, zy: 2 } as const;
@@ -25,6 +25,7 @@ export interface LayoutDimensions {
   readonly height: number;
   readonly joint: number;
   readonly depth?: number;
+  readonly relief?: number;
 }
 
 export interface LayoutPreset extends LayoutDimensions {
@@ -36,7 +37,7 @@ export interface LayoutPreset extends LayoutDimensions {
 
 export function masonryDepth(surface: LayoutPreset['surface']) {
   if (surface === layoutSurface.block) return 0.19;
-  if (surface === layoutSurface.stone) return 0.14;
+  if (surface === layoutSurface.stone || surface === layoutSurface.rubble) return 0.14;
   return 0.12;
 }
 
@@ -60,9 +61,11 @@ function pattern(
   preset: Omit<Preset, 'family' | 'size' | 'layout'>,
   shape: Value<typeof layoutShape>, surface: Value<typeof layoutSurface>,
   [width, height, joint, recess, bevel]: readonly [number, number, number, number, number],
+  relief?: number,
 ): Preset {
-  const depth = surface <= layoutSurface.block || surface === layoutSurface.stone ? masonryDepth(surface) : undefined;
-  return { ...preset, family: 14, size: 1, layout: { shape, surface, width, height, joint, recess, bevel, depth } };
+  const depth = surface <= layoutSurface.block || surface === layoutSurface.stone || surface === layoutSurface.rubble
+    ? masonryDepth(surface) : undefined;
+  return { ...preset, family: 14, size: 1, layout: { shape, surface, width, height, joint, recess, bevel, depth, relief } };
 }
 
 const brick = [0.25, 0.065, 0.010, 0.004, 0.002] as const;
@@ -89,6 +92,7 @@ export const catalogPresets: readonly Preset[] = [
   pattern({ id: 'brick-clinker', name: 'Dark clinker brick · Flemish', color: '#6d4136', roughness: 0.43 }, layoutShape.flemish, layoutSurface.clinker, [0.23, 0.065, 0.007, 0.004, 0.002]),
   pattern({ id: 'concrete-block', name: 'White concrete block', color: '#cfccc2', roughness: 0.84, wear: 0.20 }, layoutShape.running, layoutSurface.block, [0.49, 0.19, 0.010, 0.005, 0.002]),
   pattern({ id: 'flagstone', name: 'Irregular flagstone', color: '#8e8a7a', roughness: 0.80, wear: 0.30 }, layoutShape.irregular, layoutSurface.stone, [0.34, 0.27, 0.017, 0.009, 0.010]),
+  pattern({ id: 'dry-stack-relief', name: 'Dry-stack masonry · Raised stone', color: '#8b8070', roughness: 0.84 }, layoutShape.irregular, layoutSurface.rubble, [0.31, 0.22, 0.019, 0.023, 0.027], 0.048),
   pattern({ id: 'glazed-subway', name: 'Multishade glazed subway tile', color: '#a4bec0', roughness: 0.21 }, layoutShape.running, layoutSurface.glazed, tile),
   pattern({ id: 'glazed-hex', name: 'Glazed hexagonal tile', color: '#6e9b9d', roughness: 0.24 }, layoutShape.hex, layoutSurface.glazed, [0.16, 0.16, 0.004, 0.002, 0.002]),
   pattern({ id: 'penny-tile', name: 'Penny-round ceramic mosaic', color: '#6793a5', roughness: 0.25 }, layoutShape.penny, layoutSurface.glazed, [0.030, 0.030, 0.004, 0.002, 0.001]),
@@ -117,7 +121,7 @@ export const catalogPresets: readonly Preset[] = [
 export function presetCategory(preset: Preset): string {
   if (preset.category) return preset.category;
   if (preset.layout) {
-    if (preset.layout.surface <= layoutSurface.block || preset.layout.surface === layoutSurface.stone) return 'Masonry';
+    if (preset.layout.surface <= layoutSurface.block || preset.layout.surface === layoutSurface.stone || preset.layout.surface === layoutSurface.rubble) return 'Masonry';
     if (preset.layout.surface === layoutSurface.wood) return 'Wood and flooring';
     return preset.layout.surface === layoutSurface.roof ? 'Roofing' : 'Tile and mosaic';
   }

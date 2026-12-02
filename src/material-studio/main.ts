@@ -27,6 +27,7 @@ function start() {
   const elementWidth = get<HTMLInputElement>('element-width'), elementHeight = get<HTMLInputElement>('element-height');
   const elementJoint = get<HTMLInputElement>('element-joint');
   const elementDepth = get<HTMLInputElement>('element-depth'), elementPlane = get<HTMLSelectElement>('layout-plane');
+  const elementRelief = get<HTMLInputElement>('element-relief');
   const detailStrength = get<HTMLInputElement>('detail-strength'), detailFrequency = get<HTMLInputElement>('detail-frequency');
   const decalFile = get<HTMLInputElement>('decal-file'), decalText = get<HTMLInputElement>('decal-text');
   const scope = get<HTMLSelectElement>('bake-scope'), resolution = get<HTMLSelectElement>('bake-resolution');
@@ -117,7 +118,7 @@ function start() {
     get('material-scale-label').textContent = preset.layout ? 'Pattern scale' : 'Scale (m)';
     size.title = preset.layout ? 'Multiplier for the element and joint dimensions' : 'Pattern size in object-local meters';
     if (preset.layout) {
-      const { width, height, joint, depth } = assignment.layout ?? preset.layout;
+      const { width, height, joint, depth, relief } = assignment.layout ?? preset.layout;
       const part = model?.parts.find(part => part.id === selected);
       elementPlane.options[0].text = part ? `Auto (${automaticLayoutPlane(part.geometry.positions).toUpperCase()})` : 'Auto';
       elementPlane.value = assignment.layoutPlane ?? '';
@@ -126,6 +127,8 @@ function start() {
       elementJoint.value = String(joint);
       elementDepth.value = String(depth ?? preset.layout.depth ?? 0);
       get('element-depth-row').hidden = preset.layout.depth === undefined;
+      elementRelief.value = String(relief ?? preset.layout.relief ?? 0);
+      get('element-relief-row').hidden = preset.layout.relief === undefined;
       elementJoint.max = String(Math.min(width, height) * 0.5);
       get('parquet-dimensions').hidden = preset.layout.shape !== layoutShape.herringbone && preset.layout.shape !== layoutShape.basket;
     }
@@ -418,13 +421,15 @@ function start() {
   elementPlane.addEventListener('change', () => {
     if (selected && current()?.layout) update(selected, { layoutPlane: (elementPlane.value || undefined) as LayoutPlane | undefined });
   });
-  for (const input of [elementWidth, elementHeight, elementJoint, elementDepth]) input.addEventListener('change', () => {
+  for (const input of [elementWidth, elementHeight, elementJoint, elementDepth, elementRelief]) input.addEventListener('change', () => {
     const assignment = current();
     if (selected && input.checkValidity() && assignment?.layout) {
       const width = elementWidth.valueAsNumber, height = elementHeight.valueAsNumber;
       const joint = Math.min(elementJoint.valueAsNumber, Math.min(width, height) * 0.5);
-      const depth = getPreset(assignment.preset).layout?.depth === undefined ? undefined : elementDepth.valueAsNumber;
-      update(selected, { layout: { width, height, joint, depth } });
+      const defaults = getPreset(assignment.preset).layout!;
+      const depth = defaults.depth === undefined ? undefined : elementDepth.valueAsNumber;
+      const relief = defaults.relief === undefined ? undefined : elementRelief.valueAsNumber;
+      update(selected, { layout: { width, height, joint, depth, relief } });
     }
     showMaterial();
   });

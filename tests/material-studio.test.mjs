@@ -88,6 +88,30 @@ test('a single part plane and masonry depth are shared by live and UV shader pas
   bake.dispose();
 });
 
+test('raised masonry specializes the lit preview and keeps one relief parameter for preview and baking', () => {
+  const solid = assignPreset('dry-stack-relief');
+  const original = assignPreset('b14');
+  const uniforms = createMaterialUniforms(original);
+  const preview = createPreviewMaterial(uniforms, true), base = createPreviewMaterial(uniforms, false);
+  assert.equal(preview.defines.STUDIO_RUBBLE_PARALLAX, 0);
+  assert.equal(original.layout.relief, undefined);
+  assert.equal(solid.layout.relief, 0.048);
+  const edited = { ...solid, layout: { ...solid.layout, relief: 0.036 } };
+  updateMaterialUniforms(uniforms, edited, preview, base);
+  const bake = createBakeMaterial(edited);
+  assert.equal(preview.defines.STUDIO_RUBBLE_PARALLAX, 1);
+  assert.equal(base.defines.STUDIO_RUBBLE_PARALLAX, 0);
+  assert.equal(bake.defines.STUDIO_RUBBLE_PARALLAX, 0);
+  assert.equal(uniforms.studioLayoutRelief.value, 0.036);
+  assert.equal(bake.uniforms.studioLayoutRelief.value, 0.036);
+  updateMaterialUniforms(uniforms, original, preview);
+  assert.equal(preview.defines.STUDIO_RUBBLE_PARALLAX, 0);
+  assert.equal(uniforms.studioLayoutRelief.value, 0);
+  preview.dispose();
+  base.dispose();
+  bake.dispose();
+});
+
 test('every catalog code has an independently assignable recipe', () => {
   const counts = { MAS: 24, PAT: 42, STO: 36, WOD: 30, MET: 40, POL: 30, GLS: 14, CER: 12,
     FAB: 35, TER: 40, ORG: 20, FOD: 18, LIQ: 18, DEC: 22, STY: 24, B: 14 };

@@ -251,6 +251,51 @@ float studioSlope(vec3 point, vec3 objectNormal, vec3 direction, float height, f
   float stepSize = max(stepDistance, minimumStep);
   return (studioSample(point + direction * stepSize, objectNormal, footprint).height - height) / stepSize;
 }
+
+#if STUDIO_RUBBLE_PARALLAX
+varying vec3 studioEye;
+vec3 studioRubbleIntersection(vec3 point, vec3 n) {
+  vec3 eye = normalize(studioEye);
+  float facing = dot(eye, n);
+  float cosine = abs(facing);
+  vec3 materialNormal = normalize(mat3(studioInverse) * n);
+  float aligned = abs(studioLayoutFrame(materialNormal).z);
+  // Fade the planar height field near side faces and grazing angles.
+  float weight = smoothstep(0.11, 0.30, cosine) * smoothstep(0.55, 0.88, aligned);
+  if (weight < 0.001 || cosine > 0.998) return point;
+  vec3 slope = (eye - n * facing) * (weight / max(cosine, 0.24));
+  vec3 frame = studioLayoutFrame((studioInverse * vec4(point, 1.0)).xyz);
+  vec3 direction = studioLayoutFrame(mat3(studioInverse) * slope) * studioSize;
+  float top = 1.10 * studioLayoutRelief;
+  float steps = mix(16.0, 8.0, cosine);
+  float increment = (top + studioJoint.y) / steps;
+  float previous = top;
+  float lastGap = previous - studioRubbleField(frame + direction * previous).height;
+  for (int i = 0; i < 16; i++) {
+    float h = max(top - increment * float(i + 1), -studioJoint.y);
+    float gap = h - studioRubbleField(frame + direction * h).height;
+    if (gap <= 0.0) {
+      // Narrow the first hit before interpolation so step transitions stay off the stone face.
+      for (int j = 0; j < 3; j++) {
+        float middle = 0.5 * (previous + h);
+        float middleGap = middle - studioRubbleField(frame + direction * middle).height;
+        if (middleGap > 0.0) {
+          previous = middle;
+          lastGap = middleGap;
+        } else {
+          h = middle;
+          gap = middleGap;
+        }
+      }
+      float hit = mix(previous, h, lastGap / max(lastGap - gap, 1e-6));
+      return point + slope * (hit * studioSize);
+    }
+    previous = h;
+    lastGap = gap;
+  }
+  return point;
+}
+#endif
 `;
 
 export function createMaterialUniforms(assignment: MaterialAssignment, automaticPlane: LayoutPlane = 'xy') {
@@ -261,7 +306,7 @@ export function createMaterialUniforms(assignment: MaterialAssignment, automatic
     studioElement: { value: new Vector2() }, studioJoint: { value: new Vector3() },
     studioLayout: { value: 0 }, studioLayoutSurface: { value: 0 }, studioCoated: { value: false },
     studioAutomaticPlane: { value: layoutPlane[automaticPlane] }, studioLayoutPlane: { value: layoutPlane.xy as number },
-    studioLayoutDepth: { value: 0 },
+    studioLayoutDepth: { value: 0 }, studioLayoutRelief: { value: 0 },
     studioDetailGroup: { value: 0 }, studioEffect: { value: 0 }, studioDetail: { value: new Vector2(1, 1) },
     studioOptics: { value: new Vector3(1, 0, 0) }, studioIor: { value: 1.5 }, studioTime: { value: 0 },
     studioCutout: { value: false }, studioAnimated: { value: false }, studioProjector: { value: false },
@@ -271,9 +316,12 @@ export function createMaterialUniforms(assignment: MaterialAssignment, automatic
   return uniforms;
 }
 
-function specialize(material: Material, family: number, detailGroup: number) {
-  if (material.defines?.STUDIO_FAMILY === family && material.defines.STUDIO_DETAIL_GROUP === detailGroup) return;
-  material.defines = { ...material.defines, STUDIO_FAMILY: family, STUDIO_DETAIL_GROUP: detailGroup };
+function specialize(material: Material, uniforms: ReturnType<typeof createMaterialUniforms>) {
+  const family = uniforms.studioFamily.value, detailGroup = uniforms.studioDetailGroup.value;
+  const parallax = Number(material instanceof MeshPhysicalMaterial && family === 14 && uniforms.studioLayoutSurface.value === layoutSurface.rubble);
+  if (material.defines?.STUDIO_FAMILY === family && material.defines.STUDIO_DETAIL_GROUP === detailGroup
+      && material.defines.STUDIO_RUBBLE_PARALLAX === parallax) return;
+  material.defines = { ...material.defines, STUDIO_FAMILY: family, STUDIO_DETAIL_GROUP: detailGroup, STUDIO_RUBBLE_PARALLAX: parallax };
   material.needsUpdate = true;
 }
 
@@ -321,19 +369,20 @@ export function updateMaterialUniforms(uniforms: ReturnType<typeof createMateria
   uniforms.studioHasReferenceImage.value = uniforms.studioReferenceImage.value !== null;
   const layout = preset.layout;
   if (layout) {
-    const { width, height, joint, depth } = assignment.layout ?? layout;
+    const { width, height, joint, depth, relief } = assignment.layout ?? layout;
     uniforms.studioElement.value.set(width, height);
     uniforms.studioJoint.value.set(joint, layout.recess, layout.bevel);
     uniforms.studioLayout.value = layout.shape;
     uniforms.studioLayoutSurface.value = layout.surface;
     uniforms.studioLayoutPlane.value = assignment.layoutPlane ? layoutPlane[assignment.layoutPlane] : uniforms.studioAutomaticPlane.value;
     uniforms.studioLayoutDepth.value = depth ?? layout.depth ?? 0;
+    uniforms.studioLayoutRelief.value = relief ?? layout.relief ?? 0;
   }
   uniforms.studioCoated.value = !!profile?.clearcoat || (preset.family === 3 && preset.variant === 2)
     || layout?.surface === layoutSurface.glazed || layout?.surface === layoutSurface.wood || layout?.surface === layoutSurface.checker;
   // Limit each shader program to its selected family, including the height samples used for normals.
   for (const material of materials) {
-    specialize(material, preset.family, uniforms.studioDetailGroup.value);
+    specialize(material, uniforms);
     configurePreview(material, uniforms);
   }
 }
@@ -346,7 +395,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
   })
     : new MeshBasicMaterial({ side: DoubleSide, toneMapped: false });
   configurePreview(material, uniforms);
-  specialize(material, uniforms.studioFamily.value, uniforms.studioDetailGroup.value);
+  specialize(material, uniforms);
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     const brushAxes = /* glsl */`
@@ -355,11 +404,23 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         varying vec3 studioZView;
       #endif
     `;
-    shader.vertexShader = `varying vec3 studioPoint;\nvarying vec3 studioNormal;\nuniform mat4 studioInverse;\n${brushAxes}\n${shader.vertexShader}`
+    shader.vertexShader = /* glsl */`
+      varying vec3 studioPoint;
+      varying vec3 studioNormal;
+      uniform mat4 studioInverse;
+      #if STUDIO_RUBBLE_PARALLAX
+        varying vec3 studioEye;
+      #endif
+      ${brushAxes}
+      ${shader.vertexShader}
+    `
       .replace('#include <begin_vertex>', /* glsl */`
         #include <begin_vertex>
         studioPoint = position;
         studioNormal = normal;
+        #if STUDIO_RUBBLE_PARALLAX
+          studioEye = transpose(mat3(modelViewMatrix)) * -(modelViewMatrix * vec4(position, 1.0)).xyz;
+        #endif
         #ifdef USE_ANISOTROPY
           mat3 toView = mat3(modelViewMatrix) * transpose(mat3(studioInverse));
           studioYView = normalize(toView[1]);
@@ -373,7 +434,11 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         vec3 objectDx = dFdx(studioPoint), objectDy = dFdy(studioPoint);
         float dx = length(objectDx), dy = length(objectDy);
         float footprint = 0.45 * (dx + dy);
-        StudioSample appearance = studioSample(studioPoint, sampleNormal, footprint);
+        vec3 shadingPoint = studioPoint;
+        #if STUDIO_RUBBLE_PARALLAX
+          shadingPoint = studioRubbleIntersection(studioPoint, sampleNormal);
+        #endif
+        StudioSample appearance = studioSample(shadingPoint, sampleNormal, footprint);
         diffuseColor.rgb = appearance.color;
         diffuseColor.a *= appearance.opacity;
       `)
@@ -384,8 +449,8 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = appearance.metal;')
       .replace('#include <normal_fragment_maps>', /* glsl */`
         // Integrate height over at least one viewport pixel to reduce undersampled specular detail.
-        float hX = studioSlope(studioPoint, sampleNormal, studioUnitAxis(objectDx), appearance.height, footprint, dx) * dx;
-        float hY = studioSlope(studioPoint, sampleNormal, studioUnitAxis(objectDy), appearance.height, footprint, dy) * dy;
+        float hX = studioSlope(shadingPoint, sampleNormal, studioUnitAxis(objectDx), appearance.height, footprint, dx) * dx;
+        float hY = studioSlope(shadingPoint, sampleNormal, studioUnitAxis(objectDy), appearance.height, footprint, dy) * dy;
         vec3 worldDx = dFdx(-vViewPosition), worldDy = dFdy(-vViewPosition);
         vec3 r1 = cross(worldDy, normal), r2 = cross(normal, worldDx);
         float det = dot(worldDx, r1);
@@ -408,7 +473,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v6' : 'studio-base-v6';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v7' : 'studio-base-v7';
   return material;
 }
 
@@ -420,7 +485,7 @@ export function createBakeMaterial(assignment: MaterialAssignment, automaticPlan
   const uniforms = createMaterialUniforms(assignment, automaticPlane);
   return new ShaderMaterial({
     side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
-    defines: { STUDIO_FAMILY: uniforms.studioFamily.value, STUDIO_DETAIL_GROUP: uniforms.studioDetailGroup.value },
+    defines: { STUDIO_FAMILY: uniforms.studioFamily.value, STUDIO_DETAIL_GROUP: uniforms.studioDetailGroup.value, STUDIO_RUBBLE_PARALLAX: 0 },
     uniforms: { ...uniforms, studioChannel: { value: 0 }, studioUvZoom: { value: 1 }, studioUvOffset: { value: new Vector2() } },
     vertexShader: /* glsl */`
       varying vec3 studioPoint;
