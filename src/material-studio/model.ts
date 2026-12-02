@@ -1,4 +1,6 @@
 import type { ObjectTransform, Vec3 } from '../core/model.ts';
+import { catalogPresets } from './catalog.ts';
+import type { LayoutDimensions, Preset } from './catalog.ts';
 
 export interface PartGeometry {
   readonly positions: Float32Array;
@@ -31,21 +33,10 @@ export interface MaterialAssignment {
   readonly size: number;
   readonly offset: Vec3;
   readonly rotation: ObjectTransform['quaternion'];
+  readonly layout?: LayoutDimensions;
 }
 
 export const neutralProjection = { offset: [0, 0, 0], rotation: [0, 0, 0, 1] } as const;
-
-interface Preset {
-  readonly id: string;
-  readonly name: string;
-  readonly color: string;
-  readonly family: number;
-  readonly roughness: number;
-  readonly size: number;
-  readonly wear?: number;
-  readonly finish?: 'brushed';
-  readonly variant?: number;
-}
 
 // Family numbers identify the reusable substances in the GLSL evaluator.
 export const library: readonly Preset[] = [
@@ -57,7 +48,7 @@ export const library: readonly Preset[] = [
   { id: 'oak', name: 'Natural oak', color: '#bc9060', family: 3, roughness: 0.59, size: 0.26 },
   { id: 'rubber', name: 'Black rubber', color: '#3a4247', family: 4, roughness: 0.81, size: 0.08 },
   { id: 'stone', name: 'Cast concrete', color: '#a5a194', family: 5, roughness: 0.84, size: 0.24 },
-  { id: 'marble', name: 'Veined marble', color: '#d9d8d0', family: 6, roughness: 0.29, size: 0.42 },
+  { id: 'marble', name: 'White veined marble', color: '#d9d8d0', family: 6, roughness: 0.29, size: 0.42 },
   { id: 'onyx', name: 'Honey onyx', color: '#d1a463', family: 6, variant: 1, roughness: 0.32, size: 0.31 },
   { id: 'agate', name: 'Banded agate', color: '#708eab', family: 6, variant: 2, roughness: 0.24, size: 0.34 },
   { id: 'granite', name: 'Pink granite', color: '#c39686', family: 7, roughness: 0.55, size: 0.105 },
@@ -73,12 +64,24 @@ export const library: readonly Preset[] = [
   { id: 'bread', name: 'Bread crumb', color: '#d1a575', family: 12, variant: 3, roughness: 0.91, size: 0.16 },
   { id: 'ceramic', name: 'Crackle-glazed ceramic', color: '#8cb4a3', family: 13, roughness: 0.23, size: 0.20, wear: 0.32 },
   { id: 'vitreous', name: 'Chipped vitreous enamel', color: '#396675', family: 13, variant: 1, roughness: 0.25, size: 0.25, wear: 0.46 },
+  ...catalogPresets,
 ];
+
+const presetsById = new Map(library.map(preset => [preset.id, preset]));
+
+export function getPreset(id: string): Preset {
+  const preset = presetsById.get(id);
+  if (!preset) throw new Error(`Unknown material preset: ${id}`);
+  return preset;
+}
 
 export function assignPreset(id: string, projection = neutralProjection as Pick<MaterialAssignment, 'offset' | 'rotation'>,
   seed = 0): MaterialAssignment {
-  const preset = library.find(item => item.id === id)!;
-  return { ...projection, preset: id, seed, tint: preset.color, roughness: preset.roughness, size: preset.size, wear: preset.wear ?? 0 };
+  const preset = getPreset(id);
+  const base = { ...projection, preset: id, seed, tint: preset.color, roughness: preset.roughness, size: preset.size, wear: preset.wear ?? 0 };
+  if (!preset.layout) return base;
+  const { width, height, joint } = preset.layout;
+  return { ...base, layout: { width, height, joint } };
 }
 
 export const defaultMaterial: MaterialAssignment = { ...assignPreset('rubber'), tint: '#9ca1a7', roughness: 0.68 };

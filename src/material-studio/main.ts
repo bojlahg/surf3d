@@ -1,9 +1,10 @@
 import { Euler, Quaternion } from 'three';
 import { bakeChannels, paintBakeCanvas } from './baker.ts';
 import type { BakeChannel, BakeResult } from './baker.ts';
+import { layoutShape, presetCategory } from './catalog.ts';
 import { studioJob } from './jobs.ts';
 import { channels } from './material-shader.ts';
-import { assignPreset, defaultMaterial, library, neutralProjection } from './model.ts';
+import { assignPreset, defaultMaterial, getPreset, library, neutralProjection } from './model.ts';
 import type { MaterialAssignment, StudioModel } from './model.ts';
 import { createStudioViewport } from './viewport.ts';
 import type { PreviewMode } from './viewport.ts';
@@ -17,9 +18,12 @@ function start() {
   const open = get<HTMLButtonElement>('open-model'), demo = get<HTMLButtonElement>('load-demo'), file = get<HTMLInputElement>('model-file');
   const outline = get('objects'), filter = get<HTMLInputElement>('object-filter');
   const presets = get('library'), materialFilter = get<HTMLInputElement>('material-filter');
+  const materialCategory = get<HTMLSelectElement>('material-category');
   const inspector = get<HTMLFieldSetElement>('assignment'), empty = get('selection-empty');
   const tint = get<HTMLInputElement>('tint'), roughness = get<HTMLInputElement>('roughness'), wear = get<HTMLInputElement>('wear');
   const seed = get<HTMLInputElement>('seed'), size = get<HTMLInputElement>('material-scale');
+  const elementWidth = get<HTMLInputElement>('element-width'), elementHeight = get<HTMLInputElement>('element-height');
+  const elementJoint = get<HTMLInputElement>('element-joint');
   const scope = get<HTMLSelectElement>('bake-scope'), resolution = get<HTMLSelectElement>('bake-resolution');
   const samples = get<HTMLSelectElement>('bake-samples'), aoSampling = get<HTMLSelectElement>('ao-sampling');
   const padding = get<HTMLInputElement>('bake-padding'), bake = get<HTMLButtonElement>('bake');
@@ -80,7 +84,7 @@ function start() {
     empty.hidden = !!assignment;
     for (const [id, button] of presetButtons) button.setAttribute('aria-pressed', String(!!selected && assignments.get(selected)?.preset === id));
     if (!assignment) return;
-    const preset = library.find(item => item.id === assignment.preset)!;
+    const preset = getPreset(assignment.preset);
     get('selected-name').textContent = objectButtons.get(selected!)?.textContent ?? '';
     get('assigned-preset').textContent = assignments.has(selected!) ? preset.name : 'Neutral preview';
     tint.value = assignment.tint;
@@ -90,6 +94,17 @@ function start() {
     get('brush-direction').hidden = preset.finish !== 'brushed';
     size.value = String(assignment.size);
     seed.value = String(assignment.seed);
+    get('layout-settings').hidden = !preset.layout;
+    get('material-scale-label').textContent = preset.layout ? 'Pattern scale' : 'Scale (m)';
+    size.title = preset.layout ? 'Multiplier for the element and joint dimensions' : 'Pattern size in object-local meters';
+    if (preset.layout) {
+      const { width, height, joint } = assignment.layout ?? preset.layout;
+      elementWidth.value = String(width);
+      elementHeight.value = String(height);
+      elementJoint.value = String(joint);
+      elementJoint.max = String(Math.min(width, height) * 0.5);
+      get('parquet-dimensions').hidden = preset.layout.shape !== layoutShape.herringbone && preset.layout.shape !== layoutShape.basket;
+    }
     showProjection(assignment);
   }
 
@@ -233,10 +248,13 @@ function start() {
     }
   }
 
+  const categories = [...new Set(library.map(presetCategory))].sort();
+  materialCategory.append(...categories.map(category => new Option(category)));
   for (const item of library) {
     const row = document.createElement('li'), button = document.createElement('button'), swatch = document.createElement('span');
     button.type = 'button';
     button.dataset.preset = item.id;
+    button.dataset.category = presetCategory(item);
     swatch.className = `swatch swatch-${item.id}`;
     swatch.style.setProperty('--swatch', item.color);
     swatch.setAttribute('aria-hidden', 'true');
@@ -244,7 +262,7 @@ function start() {
     button.addEventListener('click', () => {
       if (!selected) return;
       const { offset, rotation, seed } = current()!;
-      update(selected, assignPreset(item.id, { offset, rotation }, seed));
+      update(selected, { layout: undefined, ...assignPreset(item.id, { offset, rotation }, seed) });
       showMaterial();
     });
     row.append(button);
@@ -252,10 +270,20 @@ function start() {
     presetButtons.set(item.id, button);
   }
 
-  materialFilter.addEventListener('input', () => {
+  function filterMaterials() {
     const term = materialFilter.value.trim().toLowerCase();
-    for (const button of presetButtons.values()) button.parentElement!.hidden = !button.textContent!.toLowerCase().includes(term);
-  });
+    const category = materialCategory.value;
+    let hasResults = false;
+    for (const [id, button] of presetButtons) {
+      const matchesCategory = !category || button.dataset.category === category;
+      const matchesSearch = `${button.textContent} ${id} ${button.dataset.category}`.toLowerCase().includes(term);
+      button.parentElement!.hidden = !(matchesCategory && matchesSearch);
+      hasResults ||= matchesCategory && matchesSearch;
+    }
+    get('material-empty').hidden = hasResults;
+  }
+  materialFilter.addEventListener('input', filterMaterials);
+  materialCategory.addEventListener('change', filterMaterials);
   open.addEventListener('click', () => file.click());
   demo.addEventListener('click', loadDemo);
   file.addEventListener('change', () => {
@@ -291,6 +319,14 @@ function start() {
   for (const [input, field] of [[size, 'size'], [seed, 'seed']] as const) input.addEventListener('change', () => {
     if (selected && input.value && input.checkValidity()) update(selected, { [field]: input.valueAsNumber });
     else showMaterial();
+  });
+  for (const input of [elementWidth, elementHeight, elementJoint]) input.addEventListener('change', () => {
+    if (selected && input.checkValidity() && current()?.layout) {
+      const width = elementWidth.valueAsNumber, height = elementHeight.valueAsNumber;
+      const joint = Math.min(elementJoint.valueAsNumber, Math.min(width, height) * 0.5);
+      update(selected, { layout: { width, height, joint } });
+    }
+    showMaterial();
   });
   scope.addEventListener('change', refreshControls);
   geometryBake.addEventListener('change', refreshControls);

@@ -5,8 +5,8 @@ Double-click `run-material-studio.cmd` on Windows or run `npm run material-studi
 ## Assign and orient
 
 1. Use **Open model** to read a Surfer3D `.s3d` or legacy `.surfer3d` file, or a self-contained static `.glb`. For transfer from Surfer3D, save the source model with its applied UV layout and open that file in the studio. Imported geometry, object names, linked placements, and UVs are read-only.
-2. Pick an object in the list or viewport and choose a preset from the library. Oak uses volumetric rings and fibers. Brushed steel and copper apply a two-dimensional finish to their metal substrate. Edit tint, roughness, seed, and enamel wear on the selected object. Assignments are independent, including those of linked placements in the source model.
-3. Use **Move** or **Rotate** to adjust the material origin or axes. **Gizmo space** switches between local and world manipulation. **Scale (m)** sets the size of the procedural pattern. The object itself stays in place. Use **Reset position and rotation** to restore the default projection frame.
+2. Pick an object in the list or viewport and choose a preset from the library. Use the category selector and search to find materials by name or preset ID. Edit tint, roughness, seed, and wear where available. Assignments are independent, including those of linked placements in the source model.
+3. Use **Move** or **Rotate** to adjust the material origin or axes. **Gizmo space** switches between local and world manipulation. **Scale (m)** sets the size of a substance or surface finish. Layout presets have a **Pattern scale** multiplier and independent element width, height, and joint inputs in object-local meters. Use **Reset position and rotation** to restore the default projection frame.
 
 For brushed metals, orient the material's local Y axis along the intended strokes. The finish projects this direction onto the tangent plane and blends toward local Z where Y approaches the surface normal. It changes roughness and micro-grooves while preserving the metal tint. The Studio view also uses the surface direction for anisotropic highlights.
 
@@ -14,9 +14,15 @@ For brushed metals, orient the material's local Y axis along the intended stroke
 
 | Presets | Structure |
 | --- | --- |
-| Veined marble, honey onyx, banded agate | Warped veins, sediment bands, and concentric mineral bands evaluated through the volume. |
-| Natural oak, birch plywood | Oak has annual rings, knot distortion, sapwood, and decay. Plywood alternates veneer grain and glue along local Y. |
-| Cast concrete, pink granite | Concrete combines fine sand with seeded stone aggregate. Granite uses warped mineral cells with different crystal colors and roughness. |
+| White veined marble, honey onyx, banded agate | Warped veins, sediment bands, and concentric mineral bands evaluated through the volume. |
+| Natural and varnished oak, knotty pine, painted wood, birch plywood | Growth rings and knots continue through cuts. Varnish adds a clearcoat. Peeling paint exposes the underlying grain. Plywood alternates veneers and glue along local Y. |
+| Clean steel, brushed aluminum, powder coat, rusted painted steel, multilayer paint | Metal finishes include directional abrasion and layered masks for exposed metal, oxide, primer, and paint. Powder coat is a dielectric surface with fine orange-peel relief. |
+| Cast concrete, granite, terrazzo, lime plaster, asphalt | Aggregate, mineral cells, troweling, and local cracking or moisture. Snowy mossy rock and wet asphalt use the projection's positive Y axis to identify upward-facing surfaces. |
+| Brick and concrete blocks, flagstone | Running, Stack, English, and Flemish masonry bonds use separate brick and mortar materials with stable element seeds. Flagstone uses irregular cells. |
+| Glazed subway, hex and penny tiles, checkerboard, mosaic, terracotta, marble slabs | Seeded palettes, bevels, roughness variation, and recessed grout. Marble slabs each have their own vein orientation. The stone mosaic uses a procedural gradient. |
+| Straight, herringbone and basket-weave parquet, clay roofing | Grain follows each plank's axis. Perpendicular planks snap to 2–16 multiples of the short pitch. The roof relief represents overlapping tiles on a surface. |
+| Plain-weave fabric, denim, carbon fiber, leather, paper | Alternating warp and weft, twill patterns, cellular grain, or elongated fibers. The weave filters out when the preview or bake cannot resolve individual threads. |
+| Matte ABS, studded rubber, anodized aluminum, sci-fi access panel | Molded or coated surfaces with material-specific patterns. Panel indicators use surface pigment. |
 | Etched Damascus steel | Twisted metal layers with different etched tones, roughness, and micro-relief. |
 | Pumice, expanded polystyrene, open-cell sponge | Irregular pores, fused beads, and larger cells with variable density. |
 | Recycled plastic | Colored granules and flowing mixtures in the polymer. |
@@ -24,6 +30,8 @@ For brushed metals, orient the material's local Y axis along the intended stroke
 | Crackle-glazed ceramic, chipped vitreous enamel | Surface-local Voronoi cracks, darkening and chips over a matte substrate. **Wear** controls chipping. |
 
 Volume presets sample the same field on modeled cut faces. Pores, inclusions, and glaze chips affect surface shading and baked channels. Geometry cuts are authored on the source model.
+
+The library includes all 20 initial presets in the procedural material catalog and additional preset families. Tiled surfaces project along the dominant face axis in the material frame. Orient the gizmo to align the pattern with a wall or floor. Change **Seed** to regenerate the colors and irregular details. Construction relief is represented by normals. Use modeled geometry for visible brick, board, and roof silhouettes.
 
 ## Bake current UVs
 
@@ -33,7 +41,7 @@ Choose **Selected object** to bake one part or **Scene atlas** to bake all parts
 
 **Material sampling → 4 samples** takes a 2 × 2 grid per output texel. It resolves subpixel detail, uses covered samples along island boundaries, averages Base Color in linear light, and renormalizes the normal vectors. **1 sample** is a faster setting. The output resolution determines how much detail the map can store in either mode.
 
-The four material maps use the same procedural field as the viewport. Base Color is sRGB. Metallic, Roughness, and the OpenGL-style tangent-space Normal map are linear data. Brushed grooves are stored in Roughness and Normal. The directional specular lobe is part of the live Studio preview. Dilation copies nearby map pixels into empty texels for filtering. Choose a channel and use **Download PNG**. Switch the viewport to **Baked maps** to inspect the latest result on the affected parts.
+The four material maps use the same procedural field as the viewport. Base Color is sRGB. Metallic, Roughness, and the OpenGL-style tangent-space Normal map are linear data. Brushed grooves are stored in Roughness and Normal. The directional specular lobe and clearcoat are part of the live Studio preview. Dilation copies nearby map pixels into empty texels for filtering. Choose a channel and use **Download PNG**. Switch the viewport to **Baked maps** to inspect the latest result on the affected parts.
 
 **Ambient occlusion and curvature** adds two independent linear grayscale maps. AO uses cosine-weighted hemisphere rays against the placed scene geometry, including neighboring parts and linked instances. The AO radius is in meters. Auto uses 15% of the scene diagonal. **Interpolated** AO reconstructs large atlases from a local grid of about 512 samples per axis with bilinear interpolation inside each triangle. **Full resolution** traces AO at every covered texel and takes longer. AO is available in **Baked maps** and is exported separately from Base Color. Curvature is signed. Mid-gray is flat, brighter values are convex, and darker values are concave. The baker joins coincident positions across UV seams, estimates smooth bends, and applies a local falloff at hard creases. Open boundary and ambiguous nonmanifold edges do not introduce a signed crease. Geometry calculations run in a cancellable worker and the most recent geometry bake can be reused when only materials change.
 

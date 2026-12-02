@@ -1,7 +1,10 @@
 import { Color, DoubleSide, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, Quaternion, ShaderMaterial, Vector2, Vector3 } from 'three';
 import type { Material } from 'three';
+import { layoutSurface } from './catalog.ts';
+import { catalogLayouts } from './catalog-layouts.ts';
+import { catalogSurfaces } from './catalog-surfaces.ts';
 import type { MaterialAssignment } from './model.ts';
-import { library } from './model.ts';
+import { getPreset } from './model.ts';
 import { substances } from './substances.ts';
 
 const brushAnisotropy = 0.56;
@@ -19,7 +22,7 @@ uniform bool studioBrushed;
 varying vec3 studioPoint;
 varying vec3 studioNormal;
 
-struct StudioSample { vec3 color; float metal; float rough; float height; };
+struct StudioSample { vec3 color; float metal; float rough; float height; float coat; };
 
 float studioHash(vec3 p) {
   p = fract(p * 0.1031);
@@ -55,6 +58,17 @@ float studioSurfaceNoise(vec2 q) {
   float b = mix(studioHash(vec3(i + vec2(0, 1), 5.3)), studioHash(vec3(i + vec2(1, 1), 5.3)), f.x);
   return mix(a, b, f.y);
 }
+vec3 studioFaceFrame(vec3 p, vec3 n) {
+  vec3 axis = abs(n);
+  if (axis.y >= max(axis.x, axis.z)) return p.xzy;
+  if (axis.x > axis.z) return p.zyx;
+  return p;
+}
+float studioBoxEdge(vec2 local, vec2 halfSize, float radius) {
+  radius = min(radius, 0.9 * min(halfSize.x, halfSize.y));
+  vec2 d = abs(local) - halfSize + radius;
+  return radius - length(max(d, 0.0)) - min(max(d.x, d.y), 0.0);
+}
 float studioBrushTracks(vec3 p, vec3 n, vec3 along) {
   vec3 across = cross(along, n);
   vec2 q = vec2(dot(p, across), dot(p, along));
@@ -74,9 +88,14 @@ float studioBrushing(vec3 p, vec3 n) {
   return mix(fallback, studioBrushTracks(p, n, studioUnitAxis(primary)), weight);
 }
 ${substances}
-StudioSample studioSample(vec3 point, vec3 objectNormal) {
+#if STUDIO_FAMILY == 14
+  ${catalogLayouts}
+#elif STUDIO_FAMILY >= 15
+  ${catalogSurfaces}
+#endif
+StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
   vec3 p = (studioInverse * vec4(point, 1.0)).xyz;
-  StudioSample s = StudioSample(studioTint, 0.0, studioRoughness, 0.0);
+  StudioSample s = StudioSample(studioTint, 0.0, studioRoughness, 0.0, 0.0);
   #if STUDIO_FAMILY == 0
     s.metal = 1.0;
     if (studioBrushed) {
@@ -87,10 +106,12 @@ StudioSample studioSample(vec3 point, vec3 objectNormal) {
     }
   #elif STUDIO_FAMILY == 13
     studioGlaze(p, normalize(mat3(studioInverse) * objectNormal), s);
+  #elif STUDIO_FAMILY == 14
+    studioLayoutSample(p, normalize(mat3(studioInverse) * objectNormal), footprint, s);
   #else
     p += studioSeed * vec3(0.137, 0.019, 0.107);
     #if STUDIO_FAMILY == 3
-    studioWood(p, s);
+    studioWood(p, studioTint, studioVariant, s);
     #elif STUDIO_FAMILY == 5
     studioConcrete(p, s);
     #elif STUDIO_FAMILY == 6
@@ -107,6 +128,12 @@ StudioSample studioSample(vec3 point, vec3 objectNormal) {
     studioRecycledPlastic(p, s);
     #elif STUDIO_FAMILY == 12
     studioFood(p, s);
+    #elif STUDIO_FAMILY == 15
+    studioFinishedSurface(p, normalize(mat3(studioInverse) * objectNormal), s);
+    #elif STUDIO_FAMILY == 16
+    studioGround(p, normalize(mat3(studioInverse) * objectNormal), s);
+    #elif STUDIO_FAMILY == 17
+    studioTextile(p, normalize(mat3(studioInverse) * objectNormal), footprint, s);
     #elif STUDIO_FAMILY == 1
     float grit = studioNoise(p * 34.0 + 7.0);
     float cloud = studioFbm(p * 2.1);
@@ -119,6 +146,18 @@ StudioSample studioSample(vec3 point, vec3 objectNormal) {
     s.metal = chip * (1.0 - corrosion);
     s.rough = mix(studioRoughness + 0.13 * (grit - 0.5), mix(0.33,0.89,corrosion), chip);
     s.height = studioSize * (0.0018 * grit + (1.0 - chip) * 0.005 + chip * corrosion * 0.004 * grit);
+    if (studioVariant == 1) {
+      vec2 q = studioFaceFrame(p, normalize(mat3(studioInverse) * objectNormal)).xy;
+      float track = studioSurfaceNoise(q * vec2(62.0, 3.3));
+      float scratch = smoothstep(0.84, 0.94, track) * smoothstep(0.39, 0.69, cloud) * studioWear;
+      float paint = 1.0 - max(chip, scratch);
+      float rust = smoothstep(0.35, 0.65, 0.49 * cloud + 0.51 * studioNoise(p * 14.2) - 0.36 * scratch);
+      vec3 metal = vec3(0.44, 0.48, 0.50);
+      s.color = mix(mix(metal, oxide * mix(0.64, 1.24, grit), rust), studioTint * (0.77 + 0.37 * cloud), paint);
+      s.metal = (1.0 - paint) * (1.0 - rust);
+      s.rough = mix(mix(0.29, 0.91, rust), studioRoughness + 0.12 * (grit - 0.5), paint);
+      s.height = studioSize * (0.0009 * grit + 0.006 * paint + 0.0036 * (1.0 - paint) * rust * grit);
+    }
     #elif STUDIO_FAMILY == 2
     float grit = studioNoise(p * 34.0 + 7.0);
     float cloud = studioFbm(p * 2.1);
@@ -136,9 +175,14 @@ StudioSample studioSample(vec3 point, vec3 objectNormal) {
   s.rough = clamp(s.rough, 0.04, 1.0);
   return s;
 }
-float studioSlope(vec3 point, vec3 objectNormal, vec3 direction, float height, float footprint) {
-  float stepSize = max(footprint, max(studioSize * 0.0015, 0.000001));
-  return (studioSample(point + direction * stepSize, objectNormal).height - height) / stepSize;
+float studioSlope(vec3 point, vec3 objectNormal, vec3 direction, float height, float footprint, float stepDistance) {
+  #if STUDIO_FAMILY == 14
+    float minimumStep = max(studioSize * 0.00025, 0.000001);
+  #else
+    float minimumStep = max(studioSize * 0.0015, 0.000001);
+  #endif
+  float stepSize = max(stepDistance, minimumStep);
+  return (studioSample(point + direction * stepSize, objectNormal, footprint).height - height) / stepSize;
 }
 `;
 
@@ -147,6 +191,8 @@ export function createMaterialUniforms(assignment: MaterialAssignment) {
     studioInverse: { value: new Matrix4() }, studioTint: { value: new Color() }, studioFamily: { value: 0 },
     studioVariant: { value: 0 }, studioBrushed: { value: false },
     studioRoughness: { value: 0 }, studioWear: { value: 0 }, studioSeed: { value: 0 }, studioSize: { value: 1 },
+    studioElement: { value: new Vector2() }, studioJoint: { value: new Vector3() },
+    studioLayout: { value: 0 }, studioLayoutSurface: { value: 0 }, studioCoated: { value: false },
   };
   updateMaterialUniforms(uniforms, assignment);
   return uniforms;
@@ -160,7 +206,7 @@ function specialize(material: Material, family: number) {
 
 export function updateMaterialUniforms(uniforms: ReturnType<typeof createMaterialUniforms>, assignment: MaterialAssignment, ...materials: Material[]) {
   const { offset, rotation, tint, size } = assignment;
-  const preset = library.find(item => item.id === assignment.preset)!;
+  const preset = getPreset(assignment.preset);
   uniforms.studioInverse.value.compose(new Vector3(...offset), new Quaternion(...rotation), new Vector3().setScalar(size)).invert();
   uniforms.studioTint.value.set(tint);
   uniforms.studioFamily.value = preset.family;
@@ -170,17 +216,33 @@ export function updateMaterialUniforms(uniforms: ReturnType<typeof createMateria
   uniforms.studioWear.value = assignment.wear;
   uniforms.studioSeed.value = assignment.seed;
   uniforms.studioSize.value = size;
+  const layout = preset.layout;
+  if (layout) {
+    const { width, height, joint } = assignment.layout ?? layout;
+    uniforms.studioElement.value.set(width, height);
+    uniforms.studioJoint.value.set(joint, layout.recess, layout.bevel);
+    uniforms.studioLayout.value = layout.shape;
+    uniforms.studioLayoutSurface.value = layout.surface;
+  }
+  uniforms.studioCoated.value = (preset.family === 3 && preset.variant === 2)
+    || layout?.surface === layoutSurface.glazed || layout?.surface === layoutSurface.wood || layout?.surface === layoutSurface.checker;
   // Limit each shader program to its selected family, including the height samples used for normals.
   for (const material of materials) {
     specialize(material, preset.family);
-    if (material instanceof MeshPhysicalMaterial) material.anisotropy = uniforms.studioBrushed.value ? brushAnisotropy : 0;
+    if (material instanceof MeshPhysicalMaterial) {
+      material.anisotropy = uniforms.studioBrushed.value ? brushAnisotropy : 0;
+      material.clearcoat = Number(uniforms.studioCoated.value);
+    }
   }
 }
 
 export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterialUniforms>, lit: true): MeshPhysicalMaterial;
 export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterialUniforms>, lit: false): MeshBasicMaterial;
 export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterialUniforms>, lit: boolean) {
-  const material = lit ? new MeshPhysicalMaterial({ side: DoubleSide, anisotropy: uniforms.studioBrushed.value ? brushAnisotropy : 0 })
+  const material = lit ? new MeshPhysicalMaterial({
+    side: DoubleSide, anisotropy: uniforms.studioBrushed.value ? brushAnisotropy : 0,
+    clearcoat: Number(uniforms.studioCoated.value), clearcoatRoughness: 0.21,
+  })
     : new MeshBasicMaterial({ side: DoubleSide, toneMapped: false });
   specialize(material, uniforms.studioFamily.value);
   material.onBeforeCompile = shader => {
@@ -206,17 +268,18 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
       .replace('#include <color_fragment>', /* glsl */`
         #include <color_fragment>
         vec3 sampleNormal = normalize(studioNormal);
-        StudioSample appearance = studioSample(studioPoint, sampleNormal);
+        vec3 objectDx = dFdx(studioPoint), objectDy = dFdy(studioPoint);
+        float dx = length(objectDx), dy = length(objectDy);
+        float footprint = 0.45 * (dx + dy);
+        StudioSample appearance = studioSample(studioPoint, sampleNormal, footprint);
         diffuseColor.rgb = appearance.color;
       `)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = appearance.rough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = appearance.metal;')
       .replace('#include <normal_fragment_maps>', /* glsl */`
-        vec3 objectDx = dFdx(studioPoint), objectDy = dFdy(studioPoint);
-        float dx = length(objectDx), dy = length(objectDy);
         // Integrate height over at least one viewport pixel to reduce undersampled specular detail.
-        float hX = studioSlope(studioPoint, sampleNormal, normalize(objectDx), appearance.height, dx) * dx;
-        float hY = studioSlope(studioPoint, sampleNormal, normalize(objectDy), appearance.height, dy) * dy;
+        float hX = studioSlope(studioPoint, sampleNormal, studioUnitAxis(objectDx), appearance.height, footprint, dx) * dx;
+        float hY = studioSlope(studioPoint, sampleNormal, studioUnitAxis(objectDy), appearance.height, footprint, dy) * dy;
         vec3 worldDx = dFdx(-vViewPosition), worldDy = dFdy(-vViewPosition);
         vec3 r1 = cross(worldDy, normal), r2 = cross(normal, worldDx);
         float det = dot(worldDx, r1);
@@ -224,6 +287,9 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
       `)
       .replace('#include <lights_physical_fragment>', /* glsl */`
         #include <lights_physical_fragment>
+        #ifdef USE_CLEARCOAT
+          material.clearcoat *= appearance.coat;
+        #endif
         #ifdef USE_ANISOTROPY
           vec3 primary = studioProjectAxis(studioYView, nonPerturbedNormal);
           vec3 secondary = studioUnitAxis(studioProjectAxis(studioZView, nonPerturbedNormal));
@@ -236,7 +302,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v3' : 'studio-base-v3';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v4' : 'studio-base-v4';
   return material;
 }
 
@@ -268,16 +334,18 @@ export function createBakeMaterial(assignment: MaterialAssignment) {
       }
       void main() {
         vec3 n = normalize(studioNormal);
-        StudioSample s = studioSample(studioPoint, n);
+        vec3 du = dFdx(studioPoint), dv = dFdy(studioPoint);
+        float footprint = 0.45 * (length(du) + length(dv));
+        StudioSample s = studioSample(studioPoint, n, footprint);
         vec3 value;
         if (studioChannel == 0) value = srgb(s.color);
         else if (studioChannel == 1) value = vec3(s.metal);
         else if (studioChannel == 2) value = vec3(s.rough);
         else {
-          vec3 du = dFdx(studioPoint), dv = dFdy(studioPoint);
           vec3 t = normalize(du - n * dot(n, du));
           vec3 b = cross(n, t) * (dot(cross(n, t), dv) < 0.0 ? -1.0 : 1.0);
-          vec3 detail = normalize(vec3(-studioSlope(studioPoint, n, t, s.height, 0.0), -studioSlope(studioPoint, n, b, s.height, 0.0), 1.0));
+          vec3 detail = normalize(vec3(-studioSlope(studioPoint, n, t, s.height, footprint, 0.0),
+            -studioSlope(studioPoint, n, b, s.height, footprint, 0.0), 1.0));
           value = detail * 0.5 + 0.5;
         }
         gl_FragColor = vec4(value, 1.0);

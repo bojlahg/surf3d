@@ -5,8 +5,8 @@ import { createDocument } from '../src/project/document.ts';
 import { serializeProject } from '../src/project/file.ts';
 import { buildRecipe } from '../src/project/recipe.ts';
 import { dilateBakePixels, measureBakeUv, validateBakeUv } from '../src/material-studio/bake-data.ts';
-import { createMaterialUniforms, createPreviewMaterial, updateMaterialUniforms } from '../src/material-studio/material-shader.ts';
-import { assignPreset } from '../src/material-studio/model.ts';
+import { createBakeMaterial, createMaterialUniforms, createPreviewMaterial, updateMaterialUniforms } from '../src/material-studio/material-shader.ts';
+import { assignPreset, library } from '../src/material-studio/model.ts';
 import { loadSurferModel } from '../src/material-studio/surfer-model.ts';
 
 test('switching between brushed and volumetric presets updates the preview finish', () => {
@@ -30,6 +30,34 @@ test('switching between brushed and volumetric presets updates the preview finis
   assert.equal(base.defines.STUDIO_FAMILY, woodFamily);
   preview.dispose();
   base.dispose();
+});
+
+test('catalog layouts keep independent metric dimensions and update both shader passes', () => {
+  assert.equal(new Set(library.map(preset => preset.id)).size, library.length);
+  const brick = assignPreset('brick-running', undefined, 9);
+  assert.deepEqual(brick.layout, { width: 0.25, height: 0.065, joint: 0.01 });
+  assert.notEqual(brick.layout, assignPreset('brick-running').layout);
+
+  const tile = assignPreset('glazed-hex', undefined, 43);
+  const edited = { ...tile, layout: { width: 0.21, height: 0.19, joint: 0.006 } };
+  const uniforms = createMaterialUniforms(brick);
+  const preview = createPreviewMaterial(uniforms, true);
+  const bake = createBakeMaterial(edited);
+  assert.equal(preview.clearcoat, 0);
+  assert.notEqual(uniforms.studioLayout.value, bake.uniforms.studioLayout.value);
+  updateMaterialUniforms(uniforms, edited, preview);
+  assert.equal(preview.clearcoat, 1);
+  assert.deepEqual(uniforms.studioElement.value.toArray(), [0.21, 0.19]);
+  for (const name of ['studioElement', 'studioJoint']) {
+    assert.deepEqual(uniforms[name].value.toArray(), bake.uniforms[name].value.toArray());
+  }
+  for (const name of ['studioLayout', 'studioLayoutSurface', 'studioSeed']) {
+    assert.equal(uniforms[name].value, bake.uniforms[name].value);
+  }
+  updateMaterialUniforms(uniforms, assignPreset('clean-steel'), preview);
+  assert.equal(preview.clearcoat, 0);
+  preview.dispose();
+  bake.dispose();
 });
 
 test('studio import retains object-local geometry, current UVs, and separate linked placements', () => {

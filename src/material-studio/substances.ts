@@ -35,30 +35,39 @@ float studioCellEdge2(vec2 p) {
   return sqrt(second) - sqrt(first);
 }
 
-void studioWood(vec3 p, inout StudioSample s) {
+void studioWood(vec3 p, vec3 woodTint, int profile, inout StudioSample s) {
+  bool pine = profile == 1;
+  bool varnish = profile == 2;
   p.xz += 0.15 * studioWarp(p * vec3(1.5, 0.55, 1.5)).xz;
-  float knotRow = floor(p.y * 0.73 + 0.5);
+  float density = pine ? 1.18 : 0.73;
+  float knotRow = floor(p.y * density + 0.5);
   vec3 knotId = studioHash3(vec3(knotRow, 7.1, 19.8));
   vec2 radial = vec2(cos(6.28318 * knotId.x), sin(6.28318 * knotId.x));
   vec3 branch = vec3(radial.x, 0.24 + knotId.y * 0.5, radial.y);
   branch = normalize(branch);
-  vec3 toKnot = p - vec3(radial.x * 0.42, knotRow / 0.73, radial.y * 0.42);
+  vec3 toKnot = p - vec3(radial.x * 0.42, knotRow / density, radial.y * 0.42);
   float along = dot(toKnot, branch);
   float knotDistance = length(toKnot - branch * along);
   float knot = (1.0 - smoothstep(0.045, 0.25, knotDistance)) * (1.0 - smoothstep(0.22, 1.0, abs(along)));
-  knot *= smoothstep(0.36, 0.49, knotId.z) * (1.0 - smoothstep(0.38, 0.66, abs(p.y - knotRow / 0.73)));
+  knot *= smoothstep(pine ? 0.18 : 0.36, pine ? 0.31 : 0.49, knotId.z)
+    * (1.0 - smoothstep(pine ? 0.28 : 0.38, pine ? 0.52 : 0.66, abs(p.y - knotRow / density)));
   vec3 grainPoint = p + branch * (knot * 0.36);
   float pores = studioNoise(grainPoint * vec3(62.0, 1.35, 62.0));
   float radius = length(grainPoint.xz);
-  float annual = fract(radius * 9.0 + 0.66 * studioNoise(grainPoint * vec3(4.0, 0.52, 4.0)) + 1.7 * knot);
+  float annual = fract(radius * (pine ? 6.5 : 9.0) + 0.66 * studioNoise(grainPoint * vec3(4.0, 0.52, 4.0)) + 1.7 * knot);
   float latewood = smoothstep(0.59, 0.87, annual) * (1.0 - smoothstep(0.91, 1.0, annual));
   float sapwood = smoothstep(0.71, 0.95, radius + 0.12 * studioNoise(p * 1.4));
   float decay = smoothstep(0.60, 0.79, studioFbm(p * vec3(3.4, 1.7, 3.4) + 17.0) + 0.11 * knot);
-  vec3 healthy = mix(studioTint, studioTint * 0.65 + vec3(0.26, 0.20, 0.12), sapwood);
+  vec3 healthy = mix(woodTint, woodTint * 0.65 + vec3(0.26, 0.20, 0.12), sapwood);
   healthy *= (1.14 - 0.51 * latewood) * mix(0.73, 1.08, pores) * (1.0 - 0.49 * knot);
   s.color = mix(healthy, healthy * vec3(0.29, 0.42, 0.31), decay * 0.92);
   s.rough += 0.095 * (latewood - pores) + 0.20 * decay;
   s.height = studioSize * (0.0025 * pores - 0.0018 * latewood - 0.013 * decay);
+  if (varnish) {
+    s.color *= vec3(1.13, 1.02, 0.87);
+    s.height *= 0.32;
+    s.coat = 0.84;
+  }
 }
 
 void studioConcrete(vec3 p, inout StudioSample s) {
