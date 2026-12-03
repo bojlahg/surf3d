@@ -18,6 +18,9 @@ export interface StudioPart {
   readonly position: Vec3;
   readonly rotation?: ObjectTransform['quaternion'];
   readonly scale?: number;
+  readonly sourceId?: string;
+  readonly sourceFaces?: Uint32Array;
+  readonly projectionPositions?: Float32Array;
 }
 
 export interface StudioModel {

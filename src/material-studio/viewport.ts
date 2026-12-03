@@ -1,7 +1,6 @@
 import { ACESFilmicToneMapping, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, DataTexture,
   DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, MOUSE,
-  Object3D, PerspectiveCamera, PMREMGenerator, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
-import type { MeshBasicMaterial } from 'three';
+  MeshBasicMaterial, Object3D, PerspectiveCamera, PMREMGenerator, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -11,6 +10,7 @@ import { projectionGeometry } from './layout-plane.ts';
 import { createMaterialUniforms, createPreviewMaterial, updateMaterialUniforms } from './material-shader.ts';
 import { defaultMaterial } from './model.ts';
 import type { MaterialAssignment, PartGeometry, StudioModel, StudioPart } from './model.ts';
+import type { SelectionAction } from './face-groups.ts';
 
 export type PreviewMode = 'studio' | 'base' | 'baked';
 type Projection = Pick<MaterialAssignment, 'offset' | 'rotation'>;
@@ -46,7 +46,8 @@ function bakedMaterial(result: BakeResult, anisotropy: number) {
 }
 
 export function createStudioViewport(container: HTMLElement, onSelect: (id: string | undefined) => void,
-  onProjection: (id: string, projection: Projection) => void) {
+  onProjection: (id: string, projection: Projection, begin: boolean) => void,
+  onFace: (partId: string | undefined, face: number | undefined, action: SelectionAction) => void) {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
   renderer.setClearColor(0, 0);
   renderer.toneMapping = ACESFilmicToneMapping;
@@ -83,6 +84,12 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
   outline.material.opacity = 0.48;
   outline.visible = false;
   scene.add(outline);
+  const highlighted = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: 0x59e9cc, transparent: true,
+    opacity: 0.55, side: DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  highlighted.frustumCulled = false;
+  highlighted.visible = false;
+  highlighted.renderOrder = 1;
+  scene.add(highlighted);
   const geometryPool = new Map<PartGeometry, BufferGeometry>();
   const views = new Map<string, ReturnType<typeof createEntry>>();
   const ids = new Map<Object3D, string>();
@@ -90,7 +97,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
   let mode: PreviewMode = 'studio';
   let previewScale = 1;
   let baked: { result: BakeResult; material: MeshPhysicalMaterial } | undefined;
-  let pending = 0, busy = false;
+  let pending = 0, busy = false, pickFaces = false;
   const animated = new Set<string>();
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -124,24 +131,34 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
   controls.addEventListener('change', draw);
   gizmo.addEventListener('change', draw);
   gizmo.addEventListener('dragging-changed', () => { controls.enabled = !gizmo.dragging; });
+  let beginProjection = true;
+  gizmo.addEventListener('mouseDown', () => { beginProjection = true; });
   gizmo.addEventListener('objectChange', () => {
-    if (selection) onProjection(selection, { offset: anchor.position.toArray(), rotation: anchor.quaternion.toArray() });
+    if (selection && gizmo.dragging) {
+      onProjection(selection, { offset: anchor.position.toArray(), rotation: anchor.quaternion.toArray() }, beginProjection);
+      beginProjection = false;
+    }
   });
 
   const raycaster = new Raycaster();
   let press: Vector2 | undefined;
   renderer.domElement.addEventListener('pointerdown', event => {
-    press = event.button === 0 && !gizmo.dragging ? new Vector2(event.clientX, event.clientY) : undefined;
+    press = !busy && event.button === 0 && (!gizmo.enabled || !gizmo.axis) ? new Vector2(event.clientX, event.clientY) : undefined;
   });
   renderer.domElement.addEventListener('pointercancel', () => { press = undefined; });
   renderer.domElement.addEventListener('pointerup', event => {
     const start = press;
     press = undefined;
-    if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return;
+    if (busy || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return;
     const r = renderer.domElement.getBoundingClientRect();
     raycaster.setFromCamera(new Vector2(2 * (event.clientX - r.left) / r.width - 1, 1 - 2 * (event.clientY - r.top) / r.height), camera);
-    const [hit] = raycaster.intersectObjects(objects.children, false);
-    onSelect(hit ? ids.get(hit.object) : undefined);
+    const hit = raycaster.intersectObjects(objects.children, false).find(item => item.object.visible);
+    const id = hit && ids.get(hit.object);
+    if (pickFaces) {
+      const part = id ? views.get(id)!.part : undefined, localFace = hit?.faceIndex;
+      const action = event.altKey ? 'subtract' : event.ctrlKey || event.metaKey ? 'toggle' : event.shiftKey ? 'add' : 'replace';
+      onFace(part?.sourceId ?? part?.id, localFace == null ? undefined : part?.sourceFaces?.[localFace] ?? localFace, action);
+    } else onSelect(id);
   });
 
   function createEntry(part: StudioPart, assignment: MaterialAssignment) {
@@ -150,7 +167,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
       geometry = createGeometry(part.geometry);
       geometryPool.set(part.geometry, geometry);
     }
-    const projection = projectionGeometry(part.geometry.positions);
+    const projection = projectionGeometry(part.projectionPositions ?? part.geometry.positions);
     const uniforms = createMaterialUniforms(assignment, projection.plane, projection.size);
     if (uniforms.studioAnimated.value) animated.add(part.id);
     const studio = createPreviewMaterial(uniforms, true), base = createPreviewMaterial(uniforms, false);
@@ -209,8 +226,8 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
     gizmo.detach();
     anchor.removeFromParent();
     selection = entry ? id : undefined;
-    outline.visible = !!entry;
-    if (entry) {
+    outline.visible = !!entry && !pickFaces;
+    if (entry && !pickFaces) {
       entry.mesh.add(anchor);
       attach(entry.assignment);
       outline.setFromObject(entry.mesh);
@@ -221,11 +238,39 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
   resize();
   return {
     frame, select,
+    setFaceMode(value: boolean) {
+      pickFaces = value;
+      gizmo.enabled = !busy && !value;
+      select(selection);
+    },
+    showFaces(part?: StudioPart, faces?: ReadonlySet<number>) {
+      highlighted.geometry.dispose();
+      highlighted.geometry = new BufferGeometry();
+      highlighted.visible = !!(part && faces?.size);
+      if (part && faces?.size) {
+        const { positions, indices } = part.geometry;
+        const selection = new Uint32Array(faces.size * 3);
+        let offset = 0;
+        for (const face of faces) {
+          selection.set(indices.subarray(face * 3, face * 3 + 3), offset);
+          offset += 3;
+        }
+        highlighted.geometry.setAttribute('position', new BufferAttribute(positions, 3)).setIndex(new BufferAttribute(selection, 1));
+        highlighted.position.fromArray(part.position);
+        highlighted.quaternion.fromArray(part.rotation ?? [0, 0, 0, 1]);
+        highlighted.scale.setScalar(part.scale ?? 1);
+      }
+      draw();
+    },
+    setVisibility(excluded: ReadonlySet<string>, isolated?: string) {
+      for (const [id, { mesh }] of views) mesh.visible = !excluded.has(id) && (!isolated || id === isolated);
+      draw();
+    },
     setMode(value: PreviewMode) { mode = value; updateDisplay(); },
     setPreviewScale(value: number) { previewScale = value; resize(); },
     setGizmoMode(value: 'translate' | 'rotate') { gizmo.setMode(value); draw(); },
     setGizmoSpace(value: 'local' | 'world') { gizmo.setSpace(value); draw(); },
-    setBusy(value: boolean) { busy = value; gizmo.enabled = !busy; draw(); },
+    setBusy(value: boolean) { busy = value; gizmo.enabled = !busy && !pickFaces; draw(); },
     setBake,
     bake(partIds: readonly string[], parts: readonly StudioPart[], options: BakeOptions, signal: AbortSignal,
       progress: (done: number, stage?: string) => void) {
@@ -244,7 +289,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
       if (id === selection && !gizmo.dragging) attach(value);
       draw();
     },
-    install(model: StudioModel, assignments: ReadonlyMap<string, MaterialAssignment>) {
+    install(model: StudioModel, assignments: ReadonlyMap<string, MaterialAssignment>, reframe = true) {
       select(undefined);
       for (const { studio, base } of views.values()) { studio.dispose(); base.dispose(); }
       for (const geometry of geometryPool.values()) geometry.dispose();
@@ -255,6 +300,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
       objects.clear();
       setBake();
       for (const part of model.parts) views.set(part.id, createEntry(part, assignments.get(part.id) ?? defaultMaterial));
+      if (!reframe) { updateDisplay(); return; }
       const bounds = new Box3().setFromObject(objects);
       if (grid) { grid.removeFromParent(); grid.dispose(); }
       const extent = Math.max(bounds.getSize(new Vector3()).length(), 0.01);

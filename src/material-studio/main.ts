@@ -3,16 +3,32 @@ import { bakeChannels, materialBakeChannels, paintBakeCanvas } from './baker.ts'
 import type { BakeChannel, BakeResult } from './baker.ts';
 import { layoutShape, layoutSurface, presetCategory, resolveLayoutDepth } from './catalog.ts';
 import type { LayoutPlane } from './catalog.ts';
+import { faceNeighborhood, selectFaces, studioRegions } from './face-groups.ts';
+import type { FaceGroup, FaceSelection } from './face-groups.ts';
 import { automaticLayoutPlane } from './layout-plane.ts';
 import { studioJob } from './jobs.ts';
 import { assignPreset, defaultMaterial, getPreset, library, neutralProjection } from './model.ts';
 import type { MaterialAssignment, StudioModel } from './model.ts';
+import { modelFileLimit, parseStudioProject, projectFileLimit, serializeStudioProject } from './project-file.ts';
+import type { ProjectSource, StoredAssignment, StudioProject } from './project-file.ts';
 import { createStudioViewport } from './viewport.ts';
 import type { PreviewMode } from './viewport.ts';
 
 const demoUrl = new URL('../../examples/game-props/field-cargo-crate.s3d', import.meta.url);
-const fileLimit = 64 * 1024 * 1024;
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+type EditState = { groups: readonly FaceGroup[]; assignments: ReadonlyMap<string, MaterialAssignment>; selected: string | undefined };
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob), link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+const fileName = (name: string) => name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim() || 'material-studio';
 
 function start() {
   const status = get<HTMLOutputElement>('status'), uvStatus = get('uv-status');
@@ -41,7 +57,16 @@ function start() {
   const atlasZoom = get<HTMLSelectElement>('atlas-zoom'), atlasWindow = get('atlas-window');
   const progress = get<HTMLProgressElement>('bake-progress');
   const move = get<HTMLButtonElement>('move-gizmo'), rotate = get<HTMLButtonElement>('rotate-gizmo');
+  const rotationFields = ['rotation-x', 'rotation-y', 'rotation-z'].map(id => get<HTMLInputElement>(id));
+  const objectPick = get<HTMLButtonElement>('pick-objects'), facePick = get<HTMLButtonElement>('pick-faces');
+  const groupName = get<HTMLInputElement>('group-name'), newGroupName = get<HTMLInputElement>('new-group-name');
+  const saveProject = get<HTMLButtonElement>('save-project'), undoButton = get<HTMLButtonElement>('undo-edit'), redoButton = get<HTMLButtonElement>('redo-edit');
+  const createGroup = get<HTMLButtonElement>('create-group'), hideGroup = get<HTMLButtonElement>('hide-group'), isolateGroup = get<HTMLButtonElement>('isolate-group');
   let model: StudioModel | undefined, selected: string | undefined;
+  let source: ProjectSource | undefined, sourceModel: StudioModel | undefined;
+  let groups: readonly FaceGroup[] = [], faceSelection: FaceSelection | undefined, faceMode = false, isolated: string | undefined;
+  const excluded = new Set<string>();
+  const undo: EditState[] = [], redo: EditState[] = [], textures = new Set<CanvasTexture>();
   let loading: AbortController | undefined, baking: AbortController | undefined;
   let result: BakeResult | undefined, bakeName = '';
   const assignments = new Map<string, MaterialAssignment>();
@@ -55,11 +80,48 @@ function start() {
     status.classList.toggle('error', error);
   }
 
-  const view = createStudioViewport(get('viewport'), id => { if (!loading && !baking) select(id); }, (id, projection) => {
-    update(id, projection);
-  });
+  const view = createStudioViewport(get('viewport'), select, (id, projection, begin) => update(id, projection, begin),
+    (partId, face, action) => {
+      if (partId !== undefined && face !== undefined) faceSelection = selectFaces(faceSelection, partId, [face], action);
+      else if (action === 'replace') faceSelection = undefined;
+      showFaceSelection();
+    });
 
   function current() { return selected ? assignments.get(selected) ?? defaultMaterial : undefined; }
+
+  function activeGroup() { return groups.find(group => group.id === selected); }
+
+  function snapshot(): EditState { return { groups, assignments: new Map(assignments), selected }; }
+
+  function releaseTextures() {
+    const used = new Set([...assignments.values(), ...[...undo, ...redo].flatMap(state => [...state.assignments.values()])]
+      .map(assignment => assignment.referenceImage));
+    for (const texture of textures) if (!used.has(texture)) { texture.dispose(); textures.delete(texture); }
+  }
+
+  function remember() {
+    undo.push(snapshot());
+    if (undo.length > 40) undo.shift();
+    redo.length = 0;
+  }
+
+  function showFaceSelection() {
+    const part = sourceModel?.parts.find(item => item.id === faceSelection?.partId);
+    const count = faceSelection?.faces.size ?? 0;
+    get('face-count').textContent = part && count ? `${part.name} · ${count} selected` : 'Click polygons in the viewport.';
+    view.showFaces(faceMode ? part : undefined, faceSelection?.faces);
+    refreshControls();
+  }
+
+  function setFaceMode(enabled: boolean) {
+    faceMode = enabled;
+    faceSelection = undefined;
+    objectPick.setAttribute('aria-pressed', String(!enabled));
+    facePick.setAttribute('aria-pressed', String(enabled));
+    get('face-selection').hidden = !enabled;
+    view.setFaceMode(enabled);
+    showFaceSelection();
+  }
 
   function refreshOutline() {
     const term = filter.value.toLowerCase().trim();
@@ -76,7 +138,14 @@ function start() {
     inspector.disabled = busy;
     for (const button of objectButtons.values()) button.disabled = busy;
     for (const button of presetButtons.values()) button.disabled = busy || !selected;
-    move.disabled = rotate.disabled = !selected || busy;
+    move.disabled = rotate.disabled = !selected || busy || faceMode || excluded.has(selected) || !!(isolated && isolated !== selected);
+    saveProject.disabled = !source || busy;
+    undoButton.disabled = busy || !undo.length;
+    redoButton.disabled = busy || !redo.length;
+    objectPick.disabled = facePick.disabled = !model || busy;
+    createGroup.disabled = !faceSelection || busy;
+    get<HTMLButtonElement>('select-object-faces').disabled = busy || !(faceSelection || selected);
+    get<HTMLButtonElement>('select-connected-faces').disabled = get<HTMLButtonElement>('select-flat-faces').disabled = busy || !faceSelection;
     view.setBusy(busy);
     scope.disabled = resolution.disabled = samples.disabled = padding.disabled = busy;
     geometryBake.disabled = utilityBake.disabled = busy;
@@ -93,6 +162,12 @@ function start() {
     empty.hidden = !!assignment;
     for (const [id, button] of presetButtons) button.setAttribute('aria-pressed', String(!!selected && assignments.get(selected)?.preset === id));
     if (!assignment) return;
+    const group = activeGroup();
+    get('group-settings').hidden = !group;
+    groupName.value = group?.name ?? '';
+    hideGroup.textContent = selected && excluded.has(selected) ? 'Show' : 'Hide';
+    hideGroup.setAttribute('aria-pressed', String(!!selected && excluded.has(selected)));
+    isolateGroup.setAttribute('aria-pressed', String(!!selected && isolated === selected));
     const preset = getPreset(assignment.preset);
     get('selected-name').textContent = objectButtons.get(selected!)?.textContent ?? '';
     get('assigned-preset').textContent = assignments.has(selected!) ? [preset.code, preset.name].filter(Boolean).join(' · ') : 'Neutral preview';
@@ -119,7 +194,7 @@ function start() {
     if (preset.layout) {
       const { width, height, joint, depth, relief } = assignment.layout ?? preset.layout;
       const part = model?.parts.find(part => part.id === selected);
-      elementPlane.options[0].text = part ? `Auto (${automaticLayoutPlane(part.geometry.positions).toUpperCase()})` : 'Auto';
+      elementPlane.options[0].text = part ? `Auto (${automaticLayoutPlane(part.projectionPositions ?? part.geometry.positions).toUpperCase()})` : 'Auto';
       elementPlane.value = assignment.layoutPlane ?? '';
       elementWidth.value = String(width);
       elementHeight.value = String(height);
@@ -141,12 +216,14 @@ function start() {
     const angle = new Euler().setFromQuaternion(new Quaternion(...rotation));
     const list = (values: readonly number[], precision: number) => values.map(value => Number(value.toFixed(precision))).join(' · ');
     get('projection-offset').textContent = list(offset, 3);
-    get('projection-rotation').textContent = list([angle.x, angle.y, angle.z].map(value => value * 180 / Math.PI), 1);
+    const degrees = [angle.x, angle.y, angle.z].map(value => value * 180 / Math.PI);
+    get('projection-rotation').textContent = list(degrees, 1);
+    for (const [i, input] of rotationFields.entries()) input.value = Number(degrees[i].toFixed(6)).toString();
   }
 
   function select(id: string | undefined) {
     selected = id;
-    view.select(id);
+    view.select(id && !excluded.has(id) && (!isolated || isolated === id) ? id : undefined);
     refreshOutline();
     showMaterial();
     refreshControls();
@@ -179,30 +256,26 @@ function start() {
     if (result) paintBakeCanvas(atlas, result.maps.get(channel.value as BakeChannel)!, result.size);
   }
 
-  function update(id: string, fields: Partial<MaterialAssignment>) {
+  function update(id: string, fields: Partial<MaterialAssignment>, checkpoint = true) {
     const previous = assignments.get(id) ?? defaultMaterial;
     const assignment = { ...previous, ...fields };
+    if (checkpoint) remember();
     assignments.set(id, assignment);
     view.setAssignment(id, assignment);
-    if (previous.referenceImage !== assignment.referenceImage) previous.referenceImage?.dispose();
+    if (checkpoint || previous.referenceImage !== assignment.referenceImage) releaseTextures();
     if (selected === id && (fields.offset || fields.rotation)) showProjection(assignment);
     if (result?.parts.has(id)) {
       setResult();
       message('Material changed. Bake again to update its maps.');
     }
+    refreshControls();
   }
 
-  function install(incoming: StudioModel, isDemo: boolean) {
+  function display(incoming: StudioModel, wanted?: string, reframe = false) {
     model = incoming;
-    for (const assignment of assignments.values()) assignment.referenceImage?.dispose();
-    assignments.clear();
     setResult();
-    for (const [i, part] of incoming.parts.entries()) if (isDemo) {
-      const name = part.name.toLowerCase();
-      const preset = /shell|lid/.test(name) ? 'aged' : name.includes('runner') ? 'rubber' : name.includes('lever') ? 'copper' : 'steel';
-      assignments.set(part.id, assignPreset(preset, neutralProjection, i * 9));
-    }
-    view.install(incoming, assignments);
+    view.install(incoming, assignments, reframe);
+    view.setVisibility(excluded, isolated);
     objectButtons.clear();
     outline.replaceChildren();
     for (const part of incoming.parts) {
@@ -210,30 +283,80 @@ function start() {
       button.type = 'button';
       button.textContent = button.title = part.name;
       button.dataset.part = part.id;
-      button.addEventListener('click', () => select(part.id));
+      if (part.sourceId && part.sourceId !== part.id) row.classList.add('face-group');
+      button.addEventListener('click', () => {
+        select(part.id);
+        if (faceMode) {
+          const id = part.sourceId ?? part.id;
+          faceSelection = part.sourceFaces ? selectFaces(undefined, id, part.sourceFaces, 'replace') : undefined;
+          showFaceSelection();
+        }
+      });
       row.append(button);
       outline.append(row);
       objectButtons.set(part.id, button);
     }
-    filter.value = '';
     get('model-name').textContent = model.name;
-    get('object-count').textContent = String(model.parts.length);
+    get('object-count').textContent = String(sourceModel?.parts.length ?? model.parts.length);
     const uvCount = model.parts.filter(part => !!part.geometry.uv).length;
-    uvStatus.textContent = model.uvIssue ?? `${uvCount} / ${model.parts.length} objects have UV0`;
-    select(model.parts[0].id);
-    message(`Opened ${model.name}.`);
+    uvStatus.textContent = model.uvIssue ?? `${uvCount} / ${model.parts.length} ${groups.length ? 'regions' : 'objects'} have UV0`;
+    select(model.parts.find(part => part.id === wanted)?.id ?? model.parts[0].id);
   }
 
-  async function load(getModel: (signal: AbortSignal) => Promise<StudioModel>, isDemo = false) {
+  async function readModel(input: ProjectSource, signal: AbortSignal) {
+    if (input.format === 's3d') return studioJob('load', { text: new TextDecoder().decode(input.bytes) }, signal);
+    const { loadGlbModel } = await import('./glb-model.ts');
+    return loadGlbModel(input.bytes.buffer, input.name);
+  }
+
+  async function load(getSource: (signal: AbortSignal) => Promise<ProjectSource | StudioProject>, isDemo = false) {
     const controller = new AbortController();
     loading?.abort();
     loading = controller;
     refreshControls();
     message('Loading model…');
     try {
-      const incoming = await getModel(controller.signal);
+      const requested = await getSource(controller.signal);
+      const saved = 'source' in requested ? requested : undefined;
+      const input = 'source' in requested ? requested.source : requested;
+      const incoming = await readModel(input, controller.signal);
+      const nextGroups = saved?.groups ?? [];
+      const regions = studioRegions(incoming, nextGroups);
+      const allowed = new Set([...incoming.parts.map(part => part.id), ...nextGroups.map(group => group.id)]);
+      const nextAssignments = new Map<string, MaterialAssignment>();
+      const loadedImages: CanvasTexture[] = [];
+      try {
+        for (const [id, { referenceImage, ...assignment }] of saved?.assignments ?? []) {
+          if (!allowed.has(id)) throw new Error('A material assignment references a missing object or group.');
+          const texture = referenceImage && await restoreReference(referenceImage) || undefined;
+          if (texture) loadedImages.push(texture);
+          nextAssignments.set(id, { ...assignment, referenceImage: texture });
+        }
+        controller.signal.throwIfAborted();
+      } catch (error) {
+        for (const texture of loadedImages) texture.dispose();
+        throw error;
+      }
       controller.signal.throwIfAborted();
-      install(incoming, isDemo);
+      if (isDemo) for (const [i, part] of incoming.parts.entries()) {
+        const name = part.name.toLowerCase();
+        const preset = /shell|lid/.test(name) ? 'aged' : name.includes('runner') ? 'rubber' : name.includes('lever') ? 'copper' : 'steel';
+        nextAssignments.set(part.id, assignPreset(preset, neutralProjection, i * 9));
+      }
+      source = input;
+      sourceModel = incoming;
+      groups = nextGroups;
+      undo.length = redo.length = 0;
+      assignments.clear();
+      for (const [id, assignment] of nextAssignments) assignments.set(id, assignment);
+      for (const texture of loadedImages) textures.add(texture);
+      excluded.clear();
+      isolated = undefined;
+      filter.value = '';
+      setFaceMode(false);
+      display(regions, undefined, true);
+      releaseTextures();
+      message(`Opened ${incoming.name}.`);
     } catch (error) {
       if (!controller.signal.aborted) message(error instanceof Error ? error.message : String(error), true);
     } finally {
@@ -244,7 +367,7 @@ function start() {
   const loadDemo = () => load(async signal => {
     const response = await fetch(demoUrl, { signal });
     if (!response.ok) throw new Error('Could not load the demo crate.');
-    return studioJob('load', { text: await response.text() }, signal);
+    return { format: 's3d', name: 'Field Cargo Crate', bytes: new Uint8Array(await response.arrayBuffer()) };
   }, true);
 
   async function runBake() {
@@ -329,17 +452,134 @@ function start() {
   open.addEventListener('click', () => file.click());
   demo.addEventListener('click', loadDemo);
   file.addEventListener('change', () => {
-    const source = file.files?.[0];
+    const input = file.files?.[0];
     file.value = '';
-    if (source) void load(async signal => {
-      if (source.size > fileLimit) throw new Error('Choose a model smaller than 64 MiB.');
-      if (/\.glb$/i.test(source.name)) {
-        const { loadGlbModel } = await import('./glb-model.ts');
-        return loadGlbModel(await source.arrayBuffer(), source.name.slice(0, -4));
+    if (input) void load(async () => {
+      if (/\.pms\.json$/i.test(input.name)) {
+        if (input.size > projectFileLimit) throw new Error('Choose a Material Studio project smaller than 128 MiB.');
+        return parseStudioProject(await input.text());
       }
-      if (!/\.(s3d|surfer3d)$/i.test(source.name)) throw new Error('Choose an S3D or GLB model.');
-      return studioJob('load', { text: await source.text() }, signal);
+      if (input.size > modelFileLimit) throw new Error('Choose a model smaller than 64 MiB.');
+      if (!/\.(s3d|surfer3d|glb)$/i.test(input.name)) throw new Error('Choose an S3D, GLB, or Material Studio project.');
+      return { format: /\.glb$/i.test(input.name) ? 'glb' : 's3d', name: input.name.replace(/\.[^.]+$/, '').slice(0, 512) || 'Model',
+        bytes: new Uint8Array(await input.arrayBuffer()) };
     });
+  });
+  saveProject.addEventListener('click', () => {
+    if (!source || !model) return;
+    try {
+      const stored = new Map<string, StoredAssignment>();
+      for (const [id, { referenceImage, ...assignment }] of assignments) {
+        stored.set(id, { ...assignment, referenceImage: (referenceImage?.image as HTMLCanvasElement | undefined)?.toDataURL('image/png') });
+      }
+      const blob = new Blob([serializeStudioProject({ source, groups, assignments: stored })], { type: 'application/json' });
+      if (blob.size > projectFileLimit) throw new Error('The embedded project exceeds 128 MiB.');
+      download(blob, `${fileName(model.name)}.pms.json`);
+      message('Saved the editable Material Studio project.');
+    } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+  });
+
+  function moveHistory(from: EditState[], to: EditState[]) {
+    if (loading || baking || !sourceModel || !model || !from.length) return;
+    const state = from.pop()!;
+    to.push(snapshot());
+    const changedGroups = groups !== state.groups;
+    groups = state.groups;
+    const previous = new Map(assignments);
+    assignments.clear();
+    for (const [id, assignment] of state.assignments) assignments.set(id, assignment);
+    if (changedGroups) {
+      setFaceMode(false);
+      isolated = undefined;
+      display(studioRegions(sourceModel, groups), state.selected);
+    } else {
+      setResult();
+      for (const { id } of model.parts) if (previous.get(id) !== assignments.get(id)) view.setAssignment(id, assignments.get(id) ?? defaultMaterial);
+      select(state.selected);
+    }
+    releaseTextures();
+    message(from === undo ? 'Edit undone.' : 'Edit redone.');
+  }
+  undoButton.addEventListener('click', () => moveHistory(undo, redo));
+  redoButton.addEventListener('click', () => moveHistory(redo, undo));
+  window.addEventListener('keydown', event => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'z') return;
+    if (event.target instanceof HTMLInputElement && ['text', 'search', 'number'].includes(event.target.type)) return;
+    event.preventDefault();
+    if (event.shiftKey) moveHistory(redo, undo);
+    else moveHistory(undo, redo);
+  });
+  objectPick.addEventListener('click', () => setFaceMode(false));
+  facePick.addEventListener('click', () => setFaceMode(true));
+  get('select-object-faces').addEventListener('click', () => {
+    const region = model?.parts.find(part => part.id === selected);
+    const part = sourceModel?.parts.find(part => part.id === (faceSelection?.partId ?? region?.sourceId ?? region?.id));
+    if (!part) return;
+    faceSelection = { partId: part.id, faces: new Set(Uint32Array.from({ length: part.geometry.indices.length / 3 }, (_, i) => i)) };
+    showFaceSelection();
+  });
+  for (const [id, angle] of [['select-connected-faces', 180], ['select-flat-faces', 20]] as const) get(id).addEventListener('click', () => {
+    const part = sourceModel?.parts.find(part => part.id === faceSelection?.partId);
+    if (!part || !faceSelection) return;
+    faceSelection = { partId: part.id, faces: faceNeighborhood(part.geometry, faceSelection.faces, angle) };
+    showFaceSelection();
+  });
+  createGroup.addEventListener('click', () => {
+    if (!sourceModel || !faceSelection) return;
+    const part = sourceModel.parts.find(part => part.id === faceSelection!.partId)!;
+    const id = `group-${crypto.randomUUID()}`;
+    const group: FaceGroup = { id, partId: part.id, name: newGroupName.value.trim() || `${part.name.slice(0, 100)} selection`,
+      faces: [...faceSelection.faces].sort((a, b) => a - b) };
+    try {
+      const next = [...groups, group];
+      const regions = studioRegions(sourceModel, next);
+      remember();
+      groups = next;
+      if (assignments.has(part.id)) assignments.set(id, assignments.get(part.id)!);
+      isolated = undefined;
+      newGroupName.value = '';
+      setFaceMode(false);
+      display(regions, id);
+      releaseTextures();
+      message(`Created ${group.name} from ${group.faces.length} polygons.`);
+    } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+  });
+  groupName.addEventListener('change', () => {
+    const group = activeGroup(), name = groupName.value.trim();
+    if (group && sourceModel && name && name !== group.name) {
+      remember();
+      groups = groups.map(item => item === group ? { ...item, name } : item);
+      display(studioRegions(sourceModel, groups), group.id);
+      releaseTextures();
+    } else if (group) groupName.value = group.name;
+  });
+  get('delete-group').addEventListener('click', () => {
+    const group = activeGroup();
+    if (!group || !sourceModel) return;
+    remember();
+    groups = groups.filter(item => item !== group);
+    assignments.delete(group.id);
+    excluded.delete(group.id);
+    if (isolated === group.id) isolated = undefined;
+    setFaceMode(false);
+    display(studioRegions(sourceModel, groups), group.partId);
+    releaseTextures();
+    message(`Returned ${group.faces.length} polygons to their source object.`);
+  });
+  hideGroup.addEventListener('click', () => {
+    if (!selected) return;
+    if (excluded.has(selected)) excluded.delete(selected);
+    else excluded.add(selected);
+    if (isolated === selected && excluded.has(selected)) isolated = undefined;
+    view.setVisibility(excluded, isolated);
+    select(selected);
+  });
+  isolateGroup.addEventListener('click', () => {
+    if (!selected) return;
+    isolated = isolated === selected ? undefined : selected;
+    if (isolated) excluded.delete(isolated);
+    view.setVisibility(excluded, isolated);
+    select(selected);
   });
   filter.addEventListener('input', refreshOutline);
   preview.addEventListener('change', () => view.setMode(preview.value as PreviewMode));
@@ -355,10 +595,24 @@ function start() {
   const space = get<HTMLSelectElement>('gizmo-space');
   space.addEventListener('change', () => view.setGizmoSpace(space.value as 'local' | 'world'));
   get('reset-projection').addEventListener('click', () => { if (selected) update(selected, neutralProjection); });
-  tint.addEventListener('input', () => { if (selected) update(selected, { tint: tint.value }); });
-  roughness.addEventListener('input', () => { if (selected) update(selected, { roughness: roughness.valueAsNumber }); });
-  wear.addEventListener('input', () => { if (selected) update(selected, { wear: wear.valueAsNumber }); });
-  detailStrength.addEventListener('input', () => { if (selected) update(selected, { detailStrength: detailStrength.valueAsNumber }); });
+  for (const input of rotationFields) input.addEventListener('change', () => {
+    if (selected && rotationFields.every(field => field.checkValidity() && Number.isFinite(field.valueAsNumber))) {
+      const angle = rotationFields.map(field => field.valueAsNumber * Math.PI / 180);
+      update(selected, { rotation: new Quaternion().setFromEuler(new Euler(angle[0], angle[1], angle[2])).toArray() });
+    } else if (current()) showProjection(current()!);
+  });
+  for (const [input, field] of [[tint, 'tint'], [roughness, 'roughness'], [wear, 'wear'], [detailStrength, 'detailStrength']] as const) {
+    let pointer: number | undefined, first = true;
+    input.addEventListener('pointerdown', event => { pointer = event.pointerId; first = true; });
+    const release = (event: PointerEvent) => { if (event.pointerId === pointer) pointer = undefined; };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    input.addEventListener('input', () => {
+      if (!selected) return;
+      update(selected, { [field]: input === tint ? input.value : input.valueAsNumber }, pointer === undefined || first);
+      first = false;
+    });
+  }
   detailFrequency.addEventListener('change', () => {
     if (selected && detailFrequency.checkValidity()) update(selected, { detailFrequency: detailFrequency.valueAsNumber });
     else showMaterial();
@@ -368,6 +622,21 @@ function start() {
     texture.colorSpace = SRGBColorSpace;
     texture.anisotropy = 4;
     return texture;
+  }
+  async function restoreReference(url: string) {
+    const header = atob(url.slice('data:image/png;base64,'.length, 'data:image/png;base64,'.length + 32));
+    const bytes = Uint8Array.from(header, value => value.charCodeAt(0));
+    const data = new DataView(bytes.buffer);
+    if (bytes.length < 24 || data.getUint32(0) !== 0x89504e47 || data.getUint32(12) !== 0x49484452
+        || data.getUint32(16) > 2048 || data.getUint32(20) > 2048) throw new Error('Invalid embedded material reference image.');
+    const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+      return referenceTexture(canvas);
+    } finally { bitmap.close(); }
   }
   function clearReference() {
     if (!selected) return;
@@ -391,7 +660,9 @@ function start() {
         canvas.width = canvas.height = extent;
         const scale = extent / sourceExtent, width = bitmap.width * scale, height = bitmap.height * scale;
         canvas.getContext('2d')!.drawImage(bitmap, (extent - width) * 0.5, (extent - height) * 0.5, width, height);
-        update(id, { referenceImage: referenceTexture(canvas) });
+        const texture = referenceTexture(canvas);
+        textures.add(texture);
+        update(id, { referenceImage: texture });
         if (id === selected) showMaterial();
       } finally { bitmap.close(); }
     } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
@@ -423,17 +694,11 @@ function start() {
   atlasZoom.addEventListener('change', () => { atlasWindow.dataset.zoom = atlasZoom.value; });
   get('download-map').addEventListener('click', () => {
     if (!result) return;
-    const name = bakeName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim();
+    const name = fileName(bakeName);
     const suffix = channel.value.toLowerCase().replaceAll(' ', '-');
     atlas.toBlob(blob => {
       if (!blob) return message('The browser could not encode the PNG.', true);
-      const url = URL.createObjectURL(blob), link = document.createElement('a');
-      link.href = url;
-      link.download = `${name}-${suffix}.png`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      download(blob, `${name}-${suffix}.png`);
     }, 'image/png');
   });
   void loadDemo();

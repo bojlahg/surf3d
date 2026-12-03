@@ -99,6 +99,41 @@ function curvatureField(points: readonly Vec3[], faces: readonly Face[]) {
   return { width, values: ids.map(id => area[id] ? cap(curve[id] * width / (4 * area[id]), -1, 1) : 0) };
 }
 
+function sceneCurvature(scene: readonly ReturnType<typeof prepare>[]) {
+  const bySource = new Map<string, ReturnType<typeof prepare>[]>();
+  for (const item of scene) {
+    const id = item.part.sourceId ?? item.part.id;
+    const regions = bySource.get(id) ?? [];
+    regions.push(item);
+    bySource.set(id, regions);
+  }
+  const fields = new Map<string, ReturnType<typeof curvatureField>>();
+  for (const regions of bySource.values()) {
+    if (!regions.some(region => region.target)) continue;
+    if (regions.length === 1) {
+      const [region] = regions;
+      fields.set(region.part.id, curvatureField(region.points, region.faces));
+      continue;
+    }
+    // Polygon assignments partition materials. Geometry fields still see the entire source object.
+    const points: Vec3[] = [], faces: Face[] = [], offsets: number[] = [];
+    for (const region of regions) {
+      const offset = points.length;
+      offsets.push(offset);
+      for (const point of region.points) points.push(point);
+      for (const face of region.faces) {
+        const [a, b, c] = face.corners;
+        faces.push({ ...face, corners: [a + offset, b + offset, c + offset] });
+      }
+    }
+    const { width, values } = curvatureField(points, faces);
+    for (const [index, region] of regions.entries()) if (region.target) {
+      fields.set(region.part.id, { width, values: values.slice(offsets[index], offsets[index] + region.points.length) });
+    }
+  }
+  return fields;
+}
+
 function mixPoint(a: Vec3, b: Vec3, c: Vec3, x: number, y: number, z: number): Vec3 {
   return [a[0] * x + b[0] * y + c[0] * z, a[1] * x + b[1] * y + c[1] * z, a[2] * x + b[2] * y + c[2] * z];
 }
@@ -141,6 +176,7 @@ export function bakeGeometryMaps(parts: readonly StudioPart[], targets: readonly
   const selected = new Set(targets);
   const origin = parts[0].position;
   const scene = parts.map(part => prepare(part, origin, selected.has(part.id)));
+  const curvatureFields = sceneCurvature(scene);
   const extent = bounds(scene.flatMap(({ points }) => points));
   const diagonal = magnitude(sub(extent.max, extent.min));
   const distance = radius || Math.max(diagonal * 0.15, 1e-8);
@@ -153,10 +189,10 @@ export function bakeGeometryMaps(parts: readonly StudioPart[], targets: readonly
   const stride = options.sampling === 'full' ? 1 : Math.ceil(size / 512);
   const grid = stride > 1 ? createAoGrid(size, stride) : undefined;
 
-  for (const { part, points, normals, faces, target } of scene) {
+  for (const { part, normals, faces, target } of scene) {
     if (!target) continue;
     const uv = part.geometry.uv!;
-    const field = curvatureField(points, faces);
+    const field = curvatureFields.get(part.id)!;
     for (const face of faces) {
       const { corners: [ia, ib, ic], triangle, bends } = face;
       const ax = uv[ia * 2] * size - 0.5, ay = uv[ia * 2 + 1] * size - 0.5;

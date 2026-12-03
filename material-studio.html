@@ -12,7 +12,10 @@
       <div class="brand"><span class="brand-mark" aria-hidden="true"></span><h1>Material Studio</h1></div>
       <div class="toolbar-actions">
         <button id="open-model" type="button">Open model</button>
-        <input id="model-file" type="file" accept=".s3d,.surfer3d,.glb" hidden />
+        <input id="model-file" type="file" accept=".s3d,.surfer3d,.glb,.pms.json" hidden />
+        <button id="save-project" type="button">Save project</button>
+        <button id="undo-edit" type="button" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="redo-edit" type="button" title="Redo (Ctrl+Shift+Z)">Redo</button>
         <button id="load-demo" type="button">Demo crate</button>
       </div>
       <output id="model-name" class="model-name"></output>
@@ -23,6 +26,16 @@
           <h2 id="objects-title">Objects <output id="object-count"></output></h2>
           <input id="object-filter" type="search" placeholder="Find an object" aria-label="Find an object" />
           <ul id="objects"></ul>
+          <div id="face-selection" class="face-actions" hidden>
+            <output id="face-count" aria-live="polite"></output>
+            <div class="button-row">
+              <button id="select-object-faces" type="button">Whole object</button>
+              <button id="select-connected-faces" type="button">Connected</button>
+              <button id="select-flat-faces" type="button">Similar normals</button>
+            </div>
+            <input id="new-group-name" type="text" maxlength="120" placeholder="Group name" aria-label="New polygon group name" />
+            <button id="create-group" type="button">Create polygon group</button>
+          </div>
         </section>
         <section aria-labelledby="library-title">
           <h2 id="library-title">Material library</h2>
@@ -36,6 +49,10 @@
       </aside>
       <section id="viewport" aria-label="3D viewport">
         <div class="viewport-tools">
+          <div class="segments" aria-label="Selection mode">
+            <button id="pick-objects" type="button" aria-pressed="true">Objects</button>
+            <button id="pick-faces" type="button" aria-pressed="false">Polygons</button>
+          </div>
           <div class="segments" aria-label="Material gizmo">
             <button id="move-gizmo" type="button" aria-pressed="false">Move</button>
             <button id="rotate-gizmo" type="button" aria-pressed="true">Rotate</button>
@@ -60,6 +77,14 @@
           <p id="selection-empty">Select an object to edit its material.</p>
           <fieldset id="assignment" hidden>
             <div class="assignment-heading"><strong id="selected-name"></strong><span id="assigned-preset"></span></div>
+            <div id="group-settings" class="face-actions" hidden>
+              <input id="group-name" type="text" maxlength="120" aria-label="Rename polygon group" />
+              <div class="button-row">
+                <button id="hide-group" type="button" aria-pressed="false">Hide</button>
+                <button id="isolate-group" type="button" aria-pressed="false">Isolate</button>
+              </div>
+              <button id="delete-group" type="button">Delete group</button>
+            </div>
             <label>Tint <input id="tint" type="color" value="#ffffff" /></label>
             <label>Roughness <input id="roughness" type="range" min="0.04" max="1" step="0.01" /></label>
             <label id="wear-row">Wear <input id="wear" type="range" min="0" max="1" step="0.01" /></label>
@@ -98,6 +123,11 @@
               <div><dt>Offset (m)</dt><dd id="projection-offset"></dd></div>
               <div><dt>Rotation (°)</dt><dd id="projection-rotation"></dd></div>
             </dl>
+            <div class="rotation-inputs" role="group" aria-label="Object-space rotation in degrees">
+              <label>X° <input id="rotation-x" type="number" step="any" required /></label>
+              <label>Y° <input id="rotation-y" type="number" step="any" required /></label>
+              <label>Z° <input id="rotation-z" type="number" step="any" required /></label>
+            </div>
             <button id="reset-projection" type="button">Reset position and rotation</button>
           </fieldset>
         </section>

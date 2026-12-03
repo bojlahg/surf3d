@@ -62,7 +62,7 @@ export async function bakeTextures(renderer: WebGLRenderer, targets: readonly Ba
     ({ name, scale, geometry: { uv, indices, positions } })) }, signal);
   const camera = new Camera(), scene = new Scene();
   const materials = targets.map(({ part, geometry, assignment }) => {
-    const projection = projectionGeometry(part.geometry.positions);
+    const projection = projectionGeometry(part.projectionPositions ?? part.geometry.positions);
     const material = createBakeMaterial(assignment, projection.plane, projection.size);
     const mesh = new Mesh(geometry, material);
     mesh.frustumCulled = false;

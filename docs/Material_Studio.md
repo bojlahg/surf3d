@@ -6,11 +6,19 @@ Double-click `run-material-studio.cmd` on Windows or run `npm run material-studi
 
 Drag with the middle mouse button to pan, drag with the right button to orbit, and scroll to zoom. Use the left button to select objects and move or rotate the material gizmo.
 
-1. Use **Open model** to read a Surfer3D `.s3d` or legacy `.surfer3d` file, or a self-contained static `.glb`. For transfer from Surfer3D, save the source model with its applied UV layout and open that file in the studio. Imported geometry, object names, linked placements, and UVs are read-only. Surfer3D models use the editor's Studio shading normals across shallow joins and keep sharp creases. GLB models retain their supplied normals.
+1. Use **Open model** to read a Surfer3D `.s3d` or legacy `.surfer3d` file, a self-contained static `.glb`, or an editable Material Studio `.pms.json` project. For transfer from Surfer3D, save the source model with its applied UV layout and open that file in the studio. Imported geometry, object names, linked placements, and UVs are read-only. Surfer3D models use the editor's Studio shading normals across shallow joins and keep sharp creases. GLB models retain their supplied normals.
 2. Pick an object in the list or viewport and choose a preset from the library. Use the category selector and search to find materials by name or preset ID. Edit tint, roughness, seed, and wear where available. Assignments are independent, including those of linked placements in the source model.
 3. Use **Move** or **Rotate** to adjust the material origin or axes. **Gizmo space** switches between local and world manipulation. **Scale (m)** sets the size of a substance or surface finish. Layout presets have a **Pattern scale** multiplier and independent element width, height, and joint inputs in object-local meters. Use **Reset position and rotation** to restore the default projection frame.
 
 For brushed metals, orient the material's local Y axis along the intended strokes. The finish projects this direction onto the tangent plane and blends toward local Z where Y approaches the surface normal. It changes roughness and micro-grooves while preserving the metal tint. The Studio view also uses the surface direction for anisotropic highlights.
+
+## Polygon groups and saved projects
+
+Choose **Polygons** in the viewport toolbar. Click a triangle to select it, use `Shift` to add, `Ctrl` to toggle, or `Alt` to subtract. **Similar normals** grows from the selection along connected triangles within 20 degrees of each seed. **Connected** follows all shared edges, including across imported UV seams. **Whole object** selects all triangles in one source mesh. Name the selection and choose **Create polygon group**. A triangle can belong to one group. Conflicting group edits are rejected.
+
+Groups inherit the source assignment and can then use their own preset, seed, scale and projection. Use the gizmo or the object-space angle inputs to orient each group separately. The inspector can rename, hide, isolate, or delete the selected group. Deleting returns its faces to the source object's assignment. Hide and isolate are viewport controls. **Undo** and **Redo** cover material settings and group edits.
+
+**Save project** downloads a portable `.pms.json` with the original source bytes, polygon groups, material parameters, and any mosaic reference images. Open it with **Open model**. Baked textures remain derived outputs and use their own downloads. The studio preserves source face order and uses the original UVs and normals throughout grouping and baking.
 
 ## Material library
 
@@ -69,7 +77,7 @@ The baker adds **Opacity**, **Transmission**, and **Emission** when a selected r
 
 **Studio · live** and **Base color** evaluate the procedure directly on the model. The viewport percentage sets the screen render resolution independently of the bake. **Baked maps** samples the exported texels, using mipmaps and anisotropic filtering on oblique surfaces. Changing the material scale changes the size of its pattern in either mode.
 
-Material settings and mosaic references live in the current window session. The studio reads source files without writing them back and retains one bake result at a time. AO and curvature are available as geometry maps. Editable mesh-mask graphs, automatic unwrapping, and baked GLB export are outside this workflow.
+The studio retains one bake result at a time and writes editable assignments to a separate project file. AO and curvature are available as geometry maps. Editable mesh-mask graphs, automatic unwrapping, and baked GLB export are outside this workflow.
 
 The initial verification covered object assignments, move and rotate gizmos, UV-free preview, PNG downloads, cancelling a bake, and selected-object and scene bakes on the demo crate and its GLB export. Automated tests cover UV retention on import, linked atlas conflicts, and pixel padding.
 
