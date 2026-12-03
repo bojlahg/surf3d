@@ -61,6 +61,14 @@ Glass, ice, clear resins and selected liquids use a transmission shader in **Stu
 
 **Glass mosaic (PAT09)** and **Stone mosaic (PAT10)** can use a local PNG, JPEG, or WebP as a target image. Each tile samples its own region of the reference and retains a single quantized palette color. The reference covers one material-space unit along each axis at the default pattern scale. Use the gizmo and pattern scale to position it.
 
+## Layered painted steel
+
+The demo crate shell uses **Layered painted steel**. The steel substrate has separate paint, rust, polish, and dirt controls. **Wear** removes paint from sharp exterior edges and local chips. Corrosion covers exposed steel. Polish reduces corrosion and roughness at exterior edges, and dirt accumulates in concave joints. These layers update Base Color, Metallic, Roughness, and height-derived Normal in the preview and the bake.
+
+Open **Steel layers and edge masks** to change edge width in meters, minimum angle, breakup, and noise frequency. **Layer masks** in the viewport menu offers separate grayscale views for convex edges, concave edges, wear, and each layer. Moving the projection changes the procedural breakup while edge falloff follows the source geometry. Geometry analysis runs in a worker and is reused when editing materials or regrouping polygons.
+
+Edge masks use incident triangles and directly adjacent coplanar triangles. This preserves the rim across a triangulated quad and limits the effect to connected geometry. The inspector reports open and ambiguous edges. Open boundaries can be enabled explicitly; ambiguous edges are excluded. The edge-mask worker accepts up to 300,000 triangles per source object.
+
 ## Bake current UVs
 
 Choose **Selected object** to bake one part or **Scene atlas** to bake all parts into the shared unit square. Set resolution and pixel padding, then choose **Bake current UVs**. The studio validates UV0, rejects missing and degenerate UVs, rejects coordinates outside the atlas, and rejects overlapping triangles. For instances or GLB meshes that reuse the same UV space, bake the affected parts separately or separate their charts in the source editor first. Preview works with or without UVs.

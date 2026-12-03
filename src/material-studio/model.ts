@@ -3,6 +3,8 @@ import type { Texture } from 'three';
 import { catalogPresets } from './catalog.ts';
 import type { LayoutDimensions, LayoutPlane, Preset } from './catalog.ts';
 import { buildFullCatalog } from './catalog-recipes.ts';
+import { defaultSteelLayers, layeredSteelFamily } from './steel-layers.ts';
+import type { SteelLayers } from './steel-layers.ts';
 
 export interface PartGeometry {
   readonly positions: Float32Array;
@@ -43,6 +45,7 @@ export interface MaterialAssignment {
   readonly detailStrength?: number;
   readonly detailFrequency?: number;
   readonly referenceImage?: Texture;
+  readonly steelLayers?: SteelLayers;
 }
 
 export const neutralProjection = { offset: [0, 0, 0], rotation: [0, 0, 0, 1] } as const;
@@ -51,6 +54,7 @@ export const neutralProjection = { offset: [0, 0, 0], rotation: [0, 0, 0, 1] } a
 const originalPresets: readonly Preset[] = [
   { id: 'enamel', name: 'Green enamel', color: '#4e8e74', family: 1, roughness: 0.36, size: 0.23, wear: 0.06 },
   { id: 'aged', name: 'Weathered enamel', color: '#57866e', family: 1, roughness: 0.47, size: 0.19, wear: 0.43 },
+  { id: 'layered-steel', name: 'Layered painted steel', color: '#53876a', family: layeredSteelFamily, roughness: 0.39, size: 0.23, wear: 0.74, category: 'Metals' },
   { id: 'steel', name: 'Brushed steel', color: '#afbac3', family: 0, roughness: 0.3, size: 0.22, finish: 'brushed' },
   { id: 'copper', name: 'Brushed copper', color: '#c58c63', family: 0, roughness: 0.29, size: 0.19, finish: 'brushed' },
   { id: 'iron', name: 'Oxidized iron', color: '#995135', family: 2, roughness: 0.83, size: 0.22 },
@@ -90,7 +94,7 @@ export function assignPreset(id: string, projection = neutralProjection as Pick<
   const preset = getPreset(id);
   const base = { ...projection, preset: id, seed, tint: preset.color, roughness: preset.roughness, size: preset.size, wear: preset.wear ?? 0,
     detailStrength: preset.profile?.strength, detailFrequency: preset.profile?.frequency };
-  if (!preset.layout) return base;
+  if (!preset.layout) return preset.family === layeredSteelFamily ? { ...base, steelLayers: defaultSteelLayers } : base;
   const { width, height, joint, depth, relief } = preset.layout;
   return { ...base, layout: { width, height, joint, depth, ...(relief === undefined ? {} : { relief }) } };
 }

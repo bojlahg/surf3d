@@ -61,6 +61,11 @@
             <option value="studio">Studio · live</option>
             <option value="base">Base color</option>
             <option value="baked" disabled>Baked maps</option>
+            <option value="mask">Layer masks</option>
+          </select>
+          <select id="mask-channel" aria-label="Layer mask" hidden>
+            <option value="1">Convex edges</option><option value="2">Concave edges</option><option value="3">Wear</option>
+            <option value="4">Paint</option><option value="5">Rust</option><option value="6">Polish</option><option value="7">Dirt</option>
           </select>
           <select id="preview-scale" aria-label="Preview resolution" title="Viewport render resolution">
             <option value="1">100%</option>
@@ -89,6 +94,21 @@
             <label>Roughness <input id="roughness" type="range" min="0.04" max="1" step="0.01" /></label>
             <label id="wear-row">Wear <input id="wear" type="range" min="0" max="1" step="0.01" /></label>
             <label>Seed <input id="seed" type="number" min="0" max="9999" step="1" /></label>
+            <details id="steel-settings" hidden>
+              <summary>Steel layers and edge masks</summary>
+              <div class="face-actions">
+                <p id="edge-status" aria-live="polite"></p>
+                <label>Paint coverage <input id="steel-paint" type="range" min="0" max="1" step="0.01" /></label>
+                <label>Rust <input id="steel-rust" type="range" min="0" max="1" step="0.01" /></label>
+                <label>Polish <input id="steel-polish" type="range" min="0" max="1" step="0.01" /></label>
+                <label>Dirt <input id="steel-dirt" type="range" min="0" max="1" step="0.01" /></label>
+                <label>Falloff (m) <input id="steel-edgeWidth" type="number" min="0.0001" max="10" step="any" required /></label>
+                <label>Edge angle (°) <input id="steel-edgeAngle" type="number" min="1" max="165" step="any" required /></label>
+                <label>Breakup <input id="steel-breakup" type="range" min="0" max="1" step="0.01" /></label>
+                <label>Noise frequency <input id="steel-frequency" type="number" min="0.1" max="100" step="any" required /></label>
+                <label class="check-field"><input id="steel-boundary" type="checkbox" /> Wear open boundaries</label>
+              </div>
+            </details>
             <div id="detail-settings" hidden>
               <label>Detail strength <input id="detail-strength" type="range" min="0" max="1" step="0.01" /></label>
               <label><span id="detail-frequency-label">Detail frequency</span> <input id="detail-frequency" type="number" min="0.1" max="10" step="any" required /></label>

@@ -1,5 +1,5 @@
 import { ACESFilmicToneMapping, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, DataTexture,
-  DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, MOUSE,
+  DirectionalLight, DoubleSide, FloatType, GridHelper, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, MOUSE,
   MeshBasicMaterial, Object3D, PerspectiveCamera, PMREMGenerator, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -7,12 +7,15 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { bakeTextures } from './baker.ts';
 import type { BakeChannel, BakeOptions, BakeResult } from './baker.ts';
 import { projectionGeometry } from './layout-plane.ts';
-import { createMaterialUniforms, createPreviewMaterial, updateMaterialUniforms } from './material-shader.ts';
+import { createMaterialUniforms, createPreviewMaterial, setEdgeBindings, updateMaterialUniforms } from './material-shader.ts';
+import type { EdgeBindings } from './material-shader.ts';
 import { defaultMaterial } from './model.ts';
 import type { MaterialAssignment, PartGeometry, StudioModel, StudioPart } from './model.ts';
 import type { SelectionAction } from './face-groups.ts';
+import type { EdgeField } from './edge-fields.ts';
+import { layeredSteelFamily } from './steel-layers.ts';
 
-export type PreviewMode = 'studio' | 'base' | 'baked';
+export type PreviewMode = 'studio' | 'base' | 'baked' | 'mask';
 type Projection = Pick<MaterialAssignment, 'offset' | 'rotation'>;
 
 function createGeometry(source: PartGeometry) {
@@ -92,9 +95,11 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
   scene.add(highlighted);
   const geometryPool = new Map<PartGeometry, BufferGeometry>();
   const views = new Map<string, ReturnType<typeof createEntry>>();
+  const edgeTextures = new Map<string, DataTexture>();
   const ids = new Map<Object3D, string>();
   let selection: string | undefined, grid: GridHelper | undefined;
   let mode: PreviewMode = 'studio';
+  let mask = 1;
   let previewScale = 1;
   let baked: { result: BakeResult; material: MeshPhysicalMaterial } | undefined;
   let pending = 0, busy = false, pickFaces = false;
@@ -177,12 +182,32 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
     mesh.scale.setScalar(part.scale ?? 1);
     objects.add(mesh);
     ids.set(mesh, part.id);
-    return { mesh, studio, base, uniforms, part, assignment };
+    const entry = { mesh, studio, base, uniforms, part, assignment, geometry,
+      edgeGeometry: undefined as BufferGeometry | undefined, edges: undefined as EdgeBindings | undefined };
+    bindEdges(entry);
+    return entry;
+  }
+
+  function bindEdges(entry: ReturnType<typeof createEntry>) {
+    const { part, geometry, uniforms } = entry;
+    const texture = uniforms.studioFamily.value === layeredSteelFamily ? edgeTextures.get(part.sourceId ?? part.id) : undefined;
+    entry.edges = texture && { texture, width: texture.image.width, scale: part.scale ?? 1 };
+    setEdgeBindings(uniforms, entry.edges);
+    if (texture && !entry.edgeGeometry) {
+      // All corners of a triangle carry the same source face ID, including at UV and material splits.
+      const expanded = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+      const faces = new Float32Array(expanded.getAttribute('position').count);
+      for (let i = 0; i < faces.length / 3; i++) faces.fill(part.sourceFaces?.[i] ?? i, i * 3, i * 3 + 3);
+      expanded.setAttribute('faceIndex', new BufferAttribute(faces, 1));
+      entry.edgeGeometry = expanded;
+    }
+    entry.mesh.geometry = texture ? entry.edgeGeometry! : geometry;
   }
 
   function updateDisplay() {
     for (const [id, entry] of views) {
-      entry.mesh.material = mode === 'base' ? entry.base : mode === 'baked' && baked?.result.parts.has(id) ? baked.material : entry.studio;
+      entry.uniforms.studioMaskView.value = mode === 'mask' ? mask : 0;
+      entry.mesh.material = mode === 'base' || mode === 'mask' ? entry.base : mode === 'baked' && baked?.result.parts.has(id) ? baked.material : entry.studio;
     }
     draw();
   }
@@ -267,6 +292,15 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
       draw();
     },
     setMode(value: PreviewMode) { mode = value; updateDisplay(); },
+    setMask(value: number) { mask = value; updateDisplay(); },
+    setEdgeField(partId: string, field: EdgeField) {
+      const texture = new DataTexture(field.values, field.width, field.height, undefined, FloatType);
+      texture.needsUpdate = true;
+      edgeTextures.get(partId)?.dispose();
+      edgeTextures.set(partId, texture);
+      for (const entry of views.values()) if ((entry.part.sourceId ?? entry.part.id) === partId) bindEdges(entry);
+      draw();
+    },
     setPreviewScale(value: number) { previewScale = value; resize(); },
     setGizmoMode(value: 'translate' | 'rotate') { gizmo.setMode(value); draw(); },
     setGizmoSpace(value: 'local' | 'world') { gizmo.setSpace(value); draw(); },
@@ -275,8 +309,8 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
     bake(partIds: readonly string[], parts: readonly StudioPart[], options: BakeOptions, signal: AbortSignal,
       progress: (done: number, stage?: string) => void) {
       const targets = partIds.map(id => {
-        const { part, mesh, assignment } = views.get(id)!;
-        return { part, geometry: mesh.geometry, assignment };
+        const { part, mesh, assignment, edges } = views.get(id)!;
+        return { part, geometry: mesh.geometry, assignment, edges };
       });
       return bakeTextures(renderer, targets, parts, options, signal, progress);
     },
@@ -284,6 +318,7 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
       const entry = views.get(id)!;
       entry.assignment = value;
       updateMaterialUniforms(entry.uniforms, value, entry.studio, entry.base);
+      bindEdges(entry);
       if (entry.uniforms.studioAnimated.value) animated.add(id);
       else animated.delete(id);
       if (id === selection && !gizmo.dragging) attach(value);
@@ -291,9 +326,13 @@ export function createStudioViewport(container: HTMLElement, onSelect: (id: stri
     },
     install(model: StudioModel, assignments: ReadonlyMap<string, MaterialAssignment>, reframe = true) {
       select(undefined);
-      for (const { studio, base } of views.values()) { studio.dispose(); base.dispose(); }
+      for (const { studio, base, edgeGeometry } of views.values()) { studio.dispose(); base.dispose(); edgeGeometry?.dispose(); }
       for (const geometry of geometryPool.values()) geometry.dispose();
       geometryPool.clear();
+      if (reframe) {
+        for (const texture of edgeTextures.values()) texture.dispose();
+        edgeTextures.clear();
+      }
       views.clear();
       animated.clear();
       ids.clear();

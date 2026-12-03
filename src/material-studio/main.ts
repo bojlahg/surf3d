@@ -11,6 +11,7 @@ import { assignPreset, defaultMaterial, getPreset, library, neutralProjection } 
 import type { MaterialAssignment, StudioModel } from './model.ts';
 import { modelFileLimit, parseStudioProject, projectFileLimit, serializeStudioProject } from './project-file.ts';
 import type { ProjectSource, StoredAssignment, StudioProject } from './project-file.ts';
+import { defaultSteelLayers, layeredSteelFamily } from './steel-layers.ts';
 import { createStudioViewport } from './viewport.ts';
 import type { PreviewMode } from './viewport.ts';
 
@@ -52,6 +53,7 @@ function start() {
   const geometryBake = get<HTMLInputElement>('bake-geometry'), aoRadius = get<HTMLInputElement>('ao-radius'), aoRays = get<HTMLSelectElement>('ao-rays');
   const utilityBake = get<HTMLInputElement>('bake-utility');
   const preview = get<HTMLSelectElement>('preview-mode'), cancelBake = get<HTMLButtonElement>('cancel-bake');
+  const maskChannel = get<HTMLSelectElement>('mask-channel');
   const previewScale = get<HTMLSelectElement>('preview-scale');
   const resultPane = get('bake-results'), channel = get<HTMLSelectElement>('baked-channel'), atlas = get<HTMLCanvasElement>('baked-atlas');
   const atlasZoom = get<HTMLSelectElement>('atlas-zoom'), atlasWindow = get('atlas-window');
@@ -67,6 +69,8 @@ function start() {
   let groups: readonly FaceGroup[] = [], faceSelection: FaceSelection | undefined, faceMode = false, isolated: string | undefined;
   const excluded = new Set<string>();
   const undo: EditState[] = [], redo: EditState[] = [], textures = new Set<CanvasTexture>();
+  const edgeRequests = new Map<string, Promise<void>>(), edgeStatuses = new Map<string, string>();
+  let edgeController = new AbortController();
   let loading: AbortController | undefined, baking: AbortController | undefined;
   let result: BakeResult | undefined, bakeName = '';
   const assignments = new Map<string, MaterialAssignment>();
@@ -169,6 +173,17 @@ function start() {
     hideGroup.setAttribute('aria-pressed', String(!!selected && excluded.has(selected)));
     isolateGroup.setAttribute('aria-pressed', String(!!selected && isolated === selected));
     const preset = getPreset(assignment.preset);
+    get('steel-settings').hidden = preset.family !== layeredSteelFamily;
+    if (preset.family === layeredSteelFamily) {
+      const layers = assignment.steelLayers ?? defaultSteelLayers;
+      for (const key of Object.keys(defaultSteelLayers) as Array<keyof typeof defaultSteelLayers>) {
+        const value = layers[key];
+        const field = get<HTMLInputElement>(`steel-${key}`);
+        if (typeof value === 'boolean') field.checked = value;
+        else field.value = String(value);
+      }
+      showEdgeStatus();
+    }
     get('selected-name').textContent = objectButtons.get(selected!)?.textContent ?? '';
     get('assigned-preset').textContent = assignments.has(selected!) ? [preset.code, preset.name].filter(Boolean).join(' · ') : 'Neutral preview';
     tint.value = assignment.tint;
@@ -256,12 +271,44 @@ function start() {
     if (result) paintBakeCanvas(atlas, result.maps.get(channel.value as BakeChannel)!, result.size);
   }
 
+  function showEdgeStatus() {
+    const part = model?.parts.find(part => part.id === selected);
+    const id = part && (part.sourceId ?? part.id);
+    get('edge-status').textContent = id ? edgeStatuses.get(id) ?? 'Analyzing geometry…' : '';
+  }
+
+  function analyzeEdges(id: string): Promise<void> {
+    const part = model?.parts.find(part => part.id === id);
+    if (!part || getPreset((assignments.get(id) ?? defaultMaterial).preset).family !== layeredSteelFamily) return Promise.resolve();
+    const sourceId = part.sourceId ?? part.id;
+    const cached = edgeRequests.get(sourceId);
+    if (cached) return cached;
+    const original = sourceModel!.parts.find(candidate => candidate.id === sourceId)!;
+    const signal = edgeController.signal;
+    const request = studioJob('edges', { geometry: original.geometry }, signal).then(field => {
+      signal.throwIfAborted();
+      view.setEdgeField(sourceId, field);
+      const { openEdges, ambiguousEdges } = field;
+      edgeStatuses.set(sourceId, openEdges || ambiguousEdges ? `${openEdges} open edges · ${ambiguousEdges} ambiguous edges` : 'Edge masks ready.');
+      showEdgeStatus();
+    }).catch(error => {
+      if (!signal.aborted) {
+        edgeStatuses.set(sourceId, error instanceof Error ? error.message : String(error));
+        showEdgeStatus();
+      }
+      throw error;
+    });
+    edgeRequests.set(sourceId, request);
+    return request;
+  }
+
   function update(id: string, fields: Partial<MaterialAssignment>, checkpoint = true) {
     const previous = assignments.get(id) ?? defaultMaterial;
     const assignment = { ...previous, ...fields };
     if (checkpoint) remember();
     assignments.set(id, assignment);
     view.setAssignment(id, assignment);
+    void analyzeEdges(id).catch(() => {});
     if (checkpoint || previous.referenceImage !== assignment.referenceImage) releaseTextures();
     if (selected === id && (fields.offset || fields.rotation)) showProjection(assignment);
     if (result?.parts.has(id)) {
@@ -276,6 +323,7 @@ function start() {
     setResult();
     view.install(incoming, assignments, reframe);
     view.setVisibility(excluded, isolated);
+    for (const { id } of incoming.parts) void analyzeEdges(id).catch(() => {});
     objectButtons.clear();
     outline.replaceChildren();
     for (const part of incoming.parts) {
@@ -340,11 +388,16 @@ function start() {
       controller.signal.throwIfAborted();
       if (isDemo) for (const [i, part] of incoming.parts.entries()) {
         const name = part.name.toLowerCase();
-        const preset = /shell|lid/.test(name) ? 'aged' : name.includes('runner') ? 'rubber' : name.includes('lever') ? 'copper' : 'steel';
+        const preset = name.includes('shell') ? 'layered-steel' : name.includes('lid') ? 'aged'
+          : name.includes('runner') ? 'rubber' : name.includes('lever') ? 'copper' : 'steel';
         nextAssignments.set(part.id, assignPreset(preset, neutralProjection, i * 9));
       }
       source = input;
       sourceModel = incoming;
+      edgeController.abort();
+      edgeController = new AbortController();
+      edgeRequests.clear();
+      edgeStatuses.clear();
       groups = nextGroups;
       undo.length = redo.length = 0;
       assignments.clear();
@@ -385,6 +438,8 @@ function start() {
     refreshControls();
     message('Checking the current UV layout…');
     try {
+      await Promise.all(parts.map(({ id }) => analyzeEdges(id)));
+      controller.signal.throwIfAborted();
       const baked = await view.bake(parts.map(part => part.id), model.parts,
         { size: Number(resolution.value), padding: padding.valueAsNumber, samples: samples.value === '4' ? 4 : 1,
           geometry, utility: utilityBake.checked },
@@ -422,7 +477,8 @@ function start() {
       const previous = current()!;
       const { offset, rotation, seed } = previous;
       update(selected, { layout: undefined, layoutPlane: item.layout ? previous.layoutPlane : undefined,
-        referenceImage: previous.preset === item.id ? previous.referenceImage : undefined, ...assignPreset(item.id, { offset, rotation }, seed) });
+        steelLayers: undefined, referenceImage: previous.preset === item.id ? previous.referenceImage : undefined,
+        ...assignPreset(item.id, { offset, rotation }, seed) });
       showMaterial();
     });
     row.append(button);
@@ -494,7 +550,10 @@ function start() {
       display(studioRegions(sourceModel, groups), state.selected);
     } else {
       setResult();
-      for (const { id } of model.parts) if (previous.get(id) !== assignments.get(id)) view.setAssignment(id, assignments.get(id) ?? defaultMaterial);
+      for (const { id } of model.parts) if (previous.get(id) !== assignments.get(id)) {
+        view.setAssignment(id, assignments.get(id) ?? defaultMaterial);
+        void analyzeEdges(id).catch(() => {});
+      }
       select(state.selected);
     }
     releaseTextures();
@@ -582,7 +641,21 @@ function start() {
     select(selected);
   });
   filter.addEventListener('input', refreshOutline);
-  preview.addEventListener('change', () => view.setMode(preview.value as PreviewMode));
+  preview.addEventListener('change', () => {
+    maskChannel.hidden = preview.value !== 'mask';
+    view.setMode(preview.value as PreviewMode);
+  });
+  maskChannel.addEventListener('change', () => view.setMask(Number(maskChannel.value)));
+  for (const key of Object.keys(defaultSteelLayers) as Array<keyof typeof defaultSteelLayers>) {
+    const input = get<HTMLInputElement>(`steel-${key}`);
+    input.addEventListener('change', () => {
+      const assignment = current();
+      if (!selected || !assignment || getPreset(assignment.preset).family !== layeredSteelFamily) return;
+      const layers = assignment.steelLayers ?? defaultSteelLayers;
+      if (input.checkValidity()) update(selected, { steelLayers: { ...layers, [key]: key === 'boundary' ? input.checked : input.valueAsNumber } });
+      else showMaterial();
+    });
+  }
   previewScale.addEventListener('change', () => view.setPreviewScale(Number(previewScale.value)));
   get('frame-model').addEventListener('click', view.frame);
   function gizmoMode(mode: 'translate' | 'rotate') {

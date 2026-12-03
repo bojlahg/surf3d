@@ -1,4 +1,4 @@
-import { Color, DoubleSide, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, Quaternion, ShaderChunk, ShaderMaterial, Vector2, Vector3 } from 'three';
+import { Color, DoubleSide, Matrix4, MeshBasicMaterial, MeshPhysicalMaterial, Quaternion, ShaderChunk, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import type { Material, Texture } from 'three';
 import type { Vec3 } from '../core/model.ts';
 import { catalogDetailCommon } from './catalog-detail-common.ts';
@@ -15,11 +15,26 @@ import { magicCrystal } from './catalog-magic-crystal.ts';
 import { catalogSurfaces } from './catalog-surfaces.ts';
 import type { MaterialAssignment } from './model.ts';
 import { getPreset } from './model.ts';
+import { defaultSteelLayers, layeredSteelFamily, steelLayersShader } from './steel-layers.ts';
 import { substances } from './substances.ts';
 
 const brushAnisotropy = 0.56;
 const crystalGroup = effectCode('magic-crystal').group;
 const fishGroup = effectCode('fish-scales').group;
+
+export interface EdgeBindings { readonly texture: Texture; readonly width: number; readonly scale: number }
+
+const edgeVertex = /* glsl */`
+  #if STUDIO_FAMILY == ${layeredSteelFamily}
+    attribute float faceIndex;
+    varying float studioFaceIndex;
+  #endif
+`;
+const assignFace = /* glsl */`
+  #if STUDIO_FAMILY == ${layeredSteelFamily}
+    studioFaceIndex = faceIndex;
+  #endif
+`;
 
 // Both passes evaluate the material at the same object-space position and normal.
 const field = /* glsl */`
@@ -119,6 +134,8 @@ ${catalogDetailCommon}
   ${catalogSurfaces}
 #elif STUDIO_FAMILY == 18
   ${catalogFoundations}
+#elif STUDIO_FAMILY == ${layeredSteelFamily}
+  ${steelLayersShader}
 #endif
 #if STUDIO_DETAIL_GROUP == 1
   ${substanceDetails}
@@ -157,6 +174,8 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
     studioGlaze(p, footprint, s);
   #elif STUDIO_FAMILY == 14
     studioLayoutSample(p, objectNormal, footprint, s);
+  #elif STUDIO_FAMILY == ${layeredSteelFamily}
+    studioLayeredSteel(point, p, s);
   #else
     p += studioSeed * vec3(0.137, 0.019, 0.107);
     #if STUDIO_FAMILY == 3
@@ -315,9 +334,18 @@ export function createMaterialUniforms(assignment: MaterialAssignment, automatic
     studioOptics: { value: new Vector3(1, 0, 0) }, studioIor: { value: 1.5 }, studioTime: { value: 0 },
     studioCutout: { value: false }, studioAnimated: { value: false },
     studioReferenceImage: { value: null as Texture | null }, studioHasReferenceImage: { value: false },
+    studioEdges: { value: null as Texture | null }, studioEdgeTextureWidth: { value: 0 }, studioEdgeScale: { value: 1 },
+    studioSteelCoverage: { value: new Vector4() }, studioSteelEdges: { value: new Vector4() },
+    studioWearOpenEdges: { value: false }, studioMaskView: { value: 0 },
   };
   updateMaterialUniforms(uniforms, assignment);
   return uniforms;
+}
+
+export function setEdgeBindings(uniforms: ReturnType<typeof createMaterialUniforms>, edges?: EdgeBindings) {
+  uniforms.studioEdges.value = edges?.texture ?? null;
+  uniforms.studioEdgeTextureWidth.value = edges?.width ?? 0;
+  uniforms.studioEdgeScale.value = edges?.scale ?? 1;
 }
 
 function specialize(material: Material, uniforms: ReturnType<typeof createMaterialUniforms>) {
@@ -357,6 +385,10 @@ export function updateMaterialUniforms(uniforms: ReturnType<typeof createMateria
   uniforms.studioBrushed.value = preset.finish === 'brushed';
   uniforms.studioRoughness.value = assignment.roughness;
   uniforms.studioWear.value = assignment.wear;
+  const steel = assignment.steelLayers ?? defaultSteelLayers;
+  uniforms.studioSteelCoverage.value.set(steel.paint, steel.rust, steel.polish, steel.dirt);
+  uniforms.studioSteelEdges.value.set(steel.edgeWidth, steel.edgeAngle, steel.breakup, steel.frequency);
+  uniforms.studioWearOpenEdges.value = steel.boundary;
   uniforms.studioSeed.value = assignment.seed;
   uniforms.studioSize.value = size;
   const profile = preset.profile;
@@ -415,6 +447,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
       #endif
     `;
     shader.vertexShader = /* glsl */`
+      ${edgeVertex}
       varying vec3 studioPoint;
       varying vec3 studioNormal;
       uniform mat4 studioInverse;
@@ -426,6 +459,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #include <begin_vertex>
         studioPoint = position;
         studioNormal = normal;
+        ${assignFace}
         #if STUDIO_RUBBLE_PARALLAX || STUDIO_CRYSTAL_DEPTH
           studioEye = transpose(mat3(modelViewMatrix)) * -(modelViewMatrix * vec4(position, 1.0)).xyz;
         #endif
@@ -484,7 +518,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v18' : 'studio-base-v18';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v19' : 'studio-base-v19';
   return material;
 }
 
@@ -492,13 +526,15 @@ export const channels = ['Base color', 'Metallic', 'Roughness', 'Normal'] as con
 const optionalChannels = ['Opacity', 'Transmission', 'Emission', 'Height', 'Element ID'] as const;
 export const shaderChannels = [...channels, ...optionalChannels] as const;
 
-export function createBakeMaterial(assignment: MaterialAssignment, automaticPlane?: LayoutPlane, objectSize?: Vec3) {
+export function createBakeMaterial(assignment: MaterialAssignment, automaticPlane?: LayoutPlane, objectSize?: Vec3, edges?: EdgeBindings) {
   const uniforms = createMaterialUniforms(assignment, automaticPlane, objectSize);
+  setEdgeBindings(uniforms, edges);
   return new ShaderMaterial({
     side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
     defines: { STUDIO_FAMILY: uniforms.studioFamily.value, STUDIO_DETAIL_GROUP: uniforms.studioDetailGroup.value, STUDIO_RUBBLE_PARALLAX: 0 },
     uniforms: { ...uniforms, studioChannel: { value: 0 }, studioUvZoom: { value: 1 }, studioUvOffset: { value: new Vector2() } },
     vertexShader: /* glsl */`
+      ${edgeVertex}
       varying vec3 studioPoint;
       varying vec3 studioNormal;
       uniform float studioUvZoom;
@@ -506,6 +542,7 @@ export function createBakeMaterial(assignment: MaterialAssignment, automaticPlan
       void main() {
         studioPoint = position;
         studioNormal = normal;
+        ${assignFace}
         gl_Position = vec4(2.0 * (uv * studioUvZoom + studioUvOffset) - 1.0, 0.0, 1.0);
       }
     `,

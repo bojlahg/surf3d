@@ -1,6 +1,7 @@
 import type { MaterialAssignment } from './model.ts';
 import type { FaceGroup } from './face-groups.ts';
 import { getPreset } from './model.ts';
+import { layeredSteelFamily } from './steel-layers.ts';
 
 export const modelFileLimit = 64 * 1024 * 1024;
 export const projectFileLimit = 128 * 1024 * 1024;
@@ -40,11 +41,13 @@ function decode(data: string) {
   const padding = data.endsWith('==') ? 2 : Number(data.endsWith('='));
   if (data.length % 4 || data.length / 4 * 3 - padding > modelFileLimit) throw new Error('Invalid embedded model size.');
   const bytes = new Uint8Array(data.length / 4 * 3 - padding);
-  for (let i = 0, offset = 0; i < data.length; i += size) {
+  let offset = 0;
+  for (let i = 0; i < data.length; i += size) {
     const block = atob(data.slice(i, i + size));
     for (let j = 0; j < block.length; j++) bytes[offset++] = block.charCodeAt(j);
     if (block.length % 3 && i + size < data.length) throw new Error('Invalid embedded model encoding.');
   }
+  if (offset !== bytes.length) throw new Error('Invalid embedded model encoding.');
   return bytes;
 }
 
@@ -54,6 +57,11 @@ function readAssignment(value: unknown): StoredAssignment {
       || !bounded(value.seed, 0, 9999) || !Number.isInteger(value.seed) || !vector(value.offset, 3) || !vector(value.rotation, 4)
       || Math.abs(Math.hypot(...value.rotation) - 1) > 1e-4) throw new Error('Invalid material assignment.');
   const preset = getPreset(value.preset);
+  const layers = value.steelLayers;
+  if (layers !== undefined && (preset.family !== layeredSteelFamily || !object(layers)
+      || !['paint', 'rust', 'polish', 'dirt', 'breakup'].every(key => bounded(layers[key], 0, 1))
+      || !bounded(layers.edgeWidth, 0.0001, 10) || !bounded(layers.edgeAngle, 1, 165) || !bounded(layers.frequency, 0.1, 100)
+      || typeof layers.boundary !== 'boolean')) throw new Error('Invalid steel layer settings.');
   const { layout, layoutPlane, detailStrength, detailFrequency, referenceImage } = value;
   if (layout !== undefined && (!preset.layout || !object(layout) || !bounded(layout.width, 0.001, 100) || !bounded(layout.height, 0.001, 100)
       || !bounded(layout.joint, 0, Math.min(layout.width, layout.height) * 0.5)

@@ -4,6 +4,7 @@ import { createBakeResolve } from './bake-resolve.ts';
 import type { measureBakeUv } from './bake-data.ts';
 import { studioJob } from './jobs.ts';
 import { channels, createBakeMaterial, shaderChannels } from './material-shader.ts';
+import type { EdgeBindings } from './material-shader.ts';
 import type { GeometryBakeOptions, GeometryMaps } from './geometry-bake.ts';
 import { projectionGeometry } from './layout-plane.ts';
 import type { MaterialAssignment, StudioPart } from './model.ts';
@@ -27,7 +28,7 @@ export interface BakeResult {
   readonly uv: ReturnType<typeof measureBakeUv>;
 }
 
-interface BakeTarget { part: StudioPart; geometry: BufferGeometry; assignment: MaterialAssignment }
+interface BakeTarget { part: StudioPart; geometry: BufferGeometry; assignment: MaterialAssignment; edges?: EdgeBindings }
 const geometryCache = new WeakMap<readonly StudioPart[], { key: string; maps: GeometryMaps }>();
 
 export function materialBakeChannels(assignments: readonly MaterialAssignment[], utility: boolean | undefined) {
@@ -61,9 +62,9 @@ export async function bakeTextures(renderer: WebGLRenderer, targets: readonly Ba
   const uv = await studioJob('validate', { parts: targets.map(({ part: { name, scale, geometry: { uv, indices, positions } } }) =>
     ({ name, scale, geometry: { uv, indices, positions } })) }, signal);
   const camera = new Camera(), scene = new Scene();
-  const materials = targets.map(({ part, geometry, assignment }) => {
+  const materials = targets.map(({ part, geometry, assignment, edges }) => {
     const projection = projectionGeometry(part.projectionPositions ?? part.geometry.positions);
-    const material = createBakeMaterial(assignment, projection.plane, projection.size);
+    const material = createBakeMaterial(assignment, projection.plane, projection.size, edges);
     const mesh = new Mesh(geometry, material);
     mesh.frustumCulled = false;
     scene.add(mesh);
