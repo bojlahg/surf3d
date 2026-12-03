@@ -17,6 +17,17 @@ export function packOrm(result: BakeResult) {
   return orm;
 }
 
+export function packUnityUrp(result: BakeResult) {
+  const metal = result.maps.get('Metallic')!, rough = result.maps.get('Roughness')!, ao = result.maps.get('Ambient occlusion');
+  const mask = new Uint8Array(metal.length);
+  for (let i = 0; i < mask.length; i += 4) {
+    mask[i] = metal[i];
+    mask[i + 1] = ao?.[i] ?? 255;
+    mask[i + 3] = 255 - rough[i];
+  }
+  return mask;
+}
+
 export async function exportBakedGlb(name: string, parts: readonly StudioPart[], bake: BakeResult) {
   const textures: CanvasTexture[] = [];
   function texture(pixels: Uint8Array<ArrayBuffer>, srgb = false) {

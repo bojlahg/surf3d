@@ -66,6 +66,7 @@
           <select id="mask-channel" aria-label="Layer mask" hidden>
             <option value="1">Convex edges</option><option value="2">Concave edges</option><option value="3">Wear</option>
             <option value="4">Paint</option><option value="5">Rust</option><option value="6">Polish</option><option value="7">Dirt</option>
+            <option value="8">Decals</option>
           </select>
           <select id="preview-scale" aria-label="Preview resolution" title="Viewport render resolution">
             <option value="1">100%</option>
@@ -148,7 +149,46 @@
               <label>Y° <input id="rotation-y" type="number" step="any" required /></label>
               <label>Z° <input id="rotation-z" type="number" step="any" required /></label>
             </div>
+            <label>Align local Y <select id="align-projection">
+              <option value="">Choose axis</option><option value="principal">Principal axis</option>
+              <option value="world-x">World X</option><option value="world-y">World Y</option><option value="world-z">World Z</option>
+              <option value="face">Picked face normal</option><option value="edge">Picked edge direction</option>
+            </select></label>
+            <button id="randomize-projection" type="button">Randomize origin and seed</button>
             <button id="reset-projection" type="button">Reset position and rotation</button>
+            <details id="decal-settings">
+              <summary>Decals</summary>
+              <div class="face-actions">
+                <div class="button-row">
+                  <button id="add-image-decal" type="button">Place image</button>
+                  <input id="decal-file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+                  <button id="add-scratch-decal" type="button">Stamp scratch</button>
+                </div>
+                <div id="decal-controls" class="face-actions" hidden>
+                  <label>Decal <select id="active-decal"></select></label>
+                  <label>Affects <select id="decal-channel">
+                    <option value="color">Base color</option><option value="height">Normal relief</option>
+                    <option value="roughness">Roughness</option><option value="metallic">Metallic</option>
+                  </select></label>
+                  <label>Opacity <input id="decal-opacity" type="range" min="0" max="1" step="0.01" /></label>
+                  <label>Width (m) <input id="decal-size" type="number" min="0.001" max="1000" step="any" required /></label>
+                  <label>Depth (m) <input id="decal-depth" type="number" min="0.0001" max="10" step="any" required /></label>
+                  <label>Angle limit (°) <input id="decal-angle" type="number" min="1" max="85" step="any" required /></label>
+                  <label>Rotation (°) <input id="decal-roll" type="number" min="-360" max="360" step="any" required /></label>
+                  <label>Tint <input id="decal-tint" type="color" /></label>
+                  <div class="rotation-inputs" role="group" aria-label="Projector offsets in meters">
+                    <label>U <input id="decal-offset-u" type="number" step="any" required /></label>
+                    <label>V <input id="decal-offset-v" type="number" step="any" required /></label>
+                    <label>N <input id="decal-offset-n" type="number" step="any" required /></label>
+                  </div>
+                  <div class="button-row">
+                    <button id="decal-gizmo" type="button" aria-pressed="false">Projector gizmo</button>
+                    <button id="move-decal-anchor" type="button">Move anchor</button>
+                    <button id="delete-decal" type="button">Delete decal</button>
+                  </div>
+                </div>
+              </div>
+            </details>
           </fieldset>
         </section>
         <section aria-labelledby="bake-title">
@@ -178,11 +218,15 @@
             <p id="baked-density"></p>
             <p id="baked-stretch" hidden></p>
             <label>Map <select id="baked-channel"></select></label>
+            <label id="normal-options" hidden>Normal PNG Y <select id="normal-y">
+              <option value="up">OpenGL (+Y)</option><option value="down">DirectX (−Y)</option>
+            </select></label>
             <label>Zoom <select id="atlas-zoom"><option value="fit">Fit</option><option value="actual">100%</option></select></label>
             <div id="atlas-window" data-zoom="fit"><canvas id="baked-atlas" width="256" height="256" aria-label="Baked texture preview"></canvas></div>
             <div class="button-row">
               <button id="download-map" type="button">Download PNG</button>
               <button id="download-orm" type="button">ORM PNG</button>
+              <button id="download-unity" type="button">Unity URP PNG</button>
               <button id="download-glb" type="button">Baked GLB</button>
             </div>
           </div>

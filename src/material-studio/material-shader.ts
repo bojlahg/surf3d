@@ -16,6 +16,9 @@ import { catalogSurfaces } from './catalog-surfaces.ts';
 import type { MaterialAssignment } from './model.ts';
 import { getPreset } from './model.ts';
 import { defaultSteelLayers, layeredSteelFamily, steelLayersShader } from './steel-layers.ts';
+import { decalUniforms, setDecalBindings } from './decal-render.ts';
+import type { DecalBindings } from './decal-render.ts';
+import { decalShader } from './decal-shader.ts';
 import { substances } from './substances.ts';
 
 const brushAnisotropy = 0.56;
@@ -29,10 +32,17 @@ const edgeVertex = /* glsl */`
     attribute float faceIndex;
     varying float studioFaceIndex;
   #endif
+  #if STUDIO_DECALS
+    attribute float decalFaceIndex;
+    varying float studioDecalFaceIndex;
+  #endif
 `;
 const assignFace = /* glsl */`
   #if STUDIO_FAMILY == ${layeredSteelFamily}
     studioFaceIndex = faceIndex;
+  #endif
+  #if STUDIO_DECALS
+    studioDecalFaceIndex = decalFaceIndex;
   #endif
 `;
 
@@ -128,6 +138,9 @@ float studioBrushing(vec3 p, vec3 n) {
 }
 ${substances}
 ${catalogDetailCommon}
+#if STUDIO_DECALS
+  ${decalShader}
+#endif
 #if STUDIO_FAMILY == 14
   ${catalogLayouts}
 #elif STUDIO_FAMILY >= 15 && STUDIO_FAMILY <= 17
@@ -260,6 +273,13 @@ StudioSample studioSample(vec3 point, vec3 objectNormal, float footprint) {
       clamp(footprint * studioDetail.y / studioSize, 0.0005, 0.09));
     studioCatalogDetail(detail, s);
   #endif
+  #if STUDIO_DECALS
+    #if STUDIO_FAMILY == ${layeredSteelFamily}
+      if (studioMaskView == 0 || studioDecalMaskView) studioDecals(point, objectNormal, s);
+    #else
+      studioDecals(point, objectNormal, s);
+    #endif
+  #endif
   s.rough = clamp(s.rough, 0.04, 1.0);
   return s;
 }
@@ -337,6 +357,7 @@ export function createMaterialUniforms(assignment: MaterialAssignment, automatic
     studioEdges: { value: null as Texture | null }, studioEdgeTextureWidth: { value: 0 }, studioEdgeScale: { value: 1 },
     studioSteelCoverage: { value: new Vector4() }, studioSteelEdges: { value: new Vector4() },
     studioWearOpenEdges: { value: false }, studioMaskView: { value: 0 },
+    ...decalUniforms(),
   };
   updateMaterialUniforms(uniforms, assignment);
   return uniforms;
@@ -350,10 +371,11 @@ export function setEdgeBindings(uniforms: ReturnType<typeof createMaterialUnifor
 
 function specialize(material: Material, uniforms: ReturnType<typeof createMaterialUniforms>) {
   const family = uniforms.studioFamily.value, detailGroup = uniforms.studioDetailGroup.value;
+  const decals = Number(uniforms.studioHasDecals.value);
   const parallax = Number(material instanceof MeshPhysicalMaterial && family === 14 && uniforms.studioLayoutSurface.value === layoutSurface.rubble);
   if (material.defines?.STUDIO_FAMILY === family && material.defines.STUDIO_DETAIL_GROUP === detailGroup
-      && material.defines.STUDIO_RUBBLE_PARALLAX === parallax) return;
-  material.defines = { ...material.defines, STUDIO_FAMILY: family, STUDIO_DETAIL_GROUP: detailGroup, STUDIO_RUBBLE_PARALLAX: parallax };
+      && material.defines.STUDIO_RUBBLE_PARALLAX === parallax && material.defines.STUDIO_DECALS === decals) return;
+  material.defines = { ...material.defines, STUDIO_FAMILY: family, STUDIO_DETAIL_GROUP: detailGroup, STUDIO_RUBBLE_PARALLAX: parallax, STUDIO_DECALS: decals };
   material.needsUpdate = true;
 }
 
@@ -389,6 +411,7 @@ export function updateMaterialUniforms(uniforms: ReturnType<typeof createMateria
   uniforms.studioSteelCoverage.value.set(steel.paint, steel.rust, steel.polish, steel.dirt);
   uniforms.studioSteelEdges.value.set(steel.edgeWidth, steel.edgeAngle, steel.breakup, steel.frequency);
   uniforms.studioWearOpenEdges.value = steel.boundary;
+  uniforms.studioHasDecals.value = !!assignment.decals?.length;
   uniforms.studioSeed.value = assignment.seed;
   uniforms.studioSize.value = size;
   const profile = preset.profile;
@@ -518,7 +541,7 @@ export function createPreviewMaterial(uniforms: ReturnType<typeof createMaterial
         #endif
       `);
   };
-  material.customProgramCacheKey = () => lit ? 'studio-lit-v19' : 'studio-base-v19';
+  material.customProgramCacheKey = () => lit ? 'studio-lit-v20' : 'studio-base-v20';
   return material;
 }
 
@@ -526,12 +549,15 @@ export const channels = ['Base color', 'Metallic', 'Roughness', 'Normal'] as con
 const optionalChannels = ['Opacity', 'Transmission', 'Emission', 'Height', 'Element ID'] as const;
 export const shaderChannels = [...channels, ...optionalChannels] as const;
 
-export function createBakeMaterial(assignment: MaterialAssignment, automaticPlane?: LayoutPlane, objectSize?: Vec3, edges?: EdgeBindings) {
+export function createBakeMaterial(assignment: MaterialAssignment, automaticPlane?: LayoutPlane, objectSize?: Vec3, edges?: EdgeBindings,
+  decals?: DecalBindings) {
   const uniforms = createMaterialUniforms(assignment, automaticPlane, objectSize);
   setEdgeBindings(uniforms, edges);
+  setDecalBindings(uniforms, decals);
   return new ShaderMaterial({
     side: DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
-    defines: { STUDIO_FAMILY: uniforms.studioFamily.value, STUDIO_DETAIL_GROUP: uniforms.studioDetailGroup.value, STUDIO_RUBBLE_PARALLAX: 0 },
+    defines: { STUDIO_FAMILY: uniforms.studioFamily.value, STUDIO_DETAIL_GROUP: uniforms.studioDetailGroup.value, STUDIO_RUBBLE_PARALLAX: 0,
+      STUDIO_DECALS: Number(uniforms.studioHasDecals.value) },
     uniforms: { ...uniforms, studioChannel: { value: 0 }, studioUvZoom: { value: 1 }, studioUvOffset: { value: new Vector2() } },
     vertexShader: /* glsl */`
       ${edgeVertex}

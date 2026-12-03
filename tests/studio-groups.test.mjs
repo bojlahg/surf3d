@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { faceNeighborhood, selectFaces, studioRegions } from '../src/material-studio/face-groups.ts';
+import { faceGroupEdit, faceNeighborhood, selectFaces, studioRegions } from '../src/material-studio/face-groups.ts';
 import { assignPreset } from '../src/material-studio/model.ts';
 import { parseStudioProject, serializeStudioProject } from '../src/material-studio/project-file.ts';
 
@@ -33,6 +33,15 @@ test('face groups retain source face order, coordinate frames, UVs, and shared v
   assert.deepEqual(side.geometry.normals.subarray(3, 6), rest.geometry.normals.subarray(0, 3));
   assert.throws(() => studioRegions(model, [group, { ...group, id: 'group-2' }]), /already belongs/);
   assert.throws(() => studioRegions(model, [{ ...group, faces: [6] }]), /outside/);
+});
+
+test('group edits distinguish assigning, splitting, merging and ambiguous overlaps', () => {
+  const other = { ...group, id: 'group-2', faces: [2, 3] };
+  const selection = (...faces) => ({ partId: part.id, faces: new Set(faces) });
+  assert.equal(faceGroupEdit([group], selection(2)).kind, 'create');
+  assert.equal(faceGroupEdit([group], selection(0)).kind, 'split');
+  assert.equal(faceGroupEdit([group, other], selection(0, 1, 2, 3)).kind, 'merge');
+  assert.equal(faceGroupEdit([group], selection(0, 2)).kind, 'conflict');
 });
 
 test('portable projects round-trip source and independent instances of one material preset', () => {

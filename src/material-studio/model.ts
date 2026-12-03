@@ -5,6 +5,7 @@ import type { LayoutDimensions, LayoutPlane, Preset } from './catalog.ts';
 import { buildFullCatalog } from './catalog-recipes.ts';
 import { defaultSteelLayers, layeredSteelFamily } from './steel-layers.ts';
 import type { SteelLayers } from './steel-layers.ts';
+import type { Decal } from './decals.ts';
 
 export interface PartGeometry {
   readonly positions: Float32Array;
@@ -46,6 +47,7 @@ export interface MaterialAssignment {
   readonly detailFrequency?: number;
   readonly referenceImage?: Texture;
   readonly steelLayers?: SteelLayers;
+  readonly decals?: readonly Decal[];
 }
 
 export const neutralProjection = { offset: [0, 0, 0], rotation: [0, 0, 0, 1] } as const;

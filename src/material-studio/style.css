@@ -89,9 +89,9 @@ fieldset label, .bake-fields label, #bake-results label { display: grid; align-i
 fieldset label input, label select, .bake-fields label input { width: 100%; min-width: 0; }
 fieldset .check-field { display: flex; gap: 0.4rem; }
 fieldset .check-field input { width: auto; accent-color: var(--accent); }
-#steel-settings { padding: 0.45rem 0.52rem; border: 1px solid var(--border); border-radius: 5px; }
-#steel-settings summary { cursor: pointer; }
-#steel-settings[open] summary { margin-block-end: 0.45rem; }
+#steel-settings, #decal-settings { padding: 0.45rem 0.52rem; border: 1px solid var(--border); border-radius: 5px; }
+#steel-settings summary, #decal-settings summary { cursor: pointer; }
+#steel-settings[open] summary, #decal-settings[open] summary { margin-block-end: 0.45rem; }
 #tint { justify-self: start; width: 48px; height: 27px; padding: 2px; background: var(--input); border: 1px solid var(--border); border-radius: 5px; }
 .pose { display: grid; gap: 0.3rem; margin: 0.15rem 0; color: var(--muted); }
 .pose div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); gap: 0.6rem; }

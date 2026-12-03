@@ -16,6 +16,40 @@ const width = tile * columns, height = tile * shaderChannels.length;
 // Tangent-space normals and categorical element IDs can change with the surface basis.
 const channels = shaderChannels.map((name, index) => ({ name, index })).filter(({ name }) => name !== 'Normal' && name !== 'Element ID');
 
+export function verifyMirroredUv(renderer: WebGLRenderer) {
+  const plane = [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0];
+  const cards = new BufferGeometry()
+    .setAttribute('position', new Float32BufferAttribute([...plane, ...plane], 3))
+    .setAttribute('normal', new Float32BufferAttribute(Array.from({ length: 8 }, () => [0, 0, 1]).flat(), 3))
+    .setAttribute('uv', new Float32BufferAttribute([0, 0, 0.5, 0, 0.5, 1, 0, 1, 1, 0, 0.5, 0, 0.5, 1, 1, 1], 2))
+    .setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  const material = createBakeMaterial(assignPreset('oak'));
+  // A known height gradient makes the expected handedness independent of a preset's detail.
+  material.fragmentShader = material.fragmentShader.replace('  s.rough = clamp(s.rough, 0.04, 1.0);',
+    '  s.height = 0.35 * point.x + 0.20 * point.y;');
+  material.uniforms.studioChannel.value = shaderChannels.indexOf('Normal');
+  const scene = new Scene(), camera = new Camera(), target = new WebGLRenderTarget(64, 32);
+  const mesh = new Mesh(cards, material);
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  const previous = renderer.getRenderTarget(), left = new Uint8Array(4), right = new Uint8Array(4);
+  try {
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    renderer.readRenderTargetPixels(target, 16, 16, 1, 1, left);
+    renderer.readRenderTargetPixels(target, 48, 16, 1, 1, right);
+    if (!(left[0] < 110 && right[0] > 145 && Math.abs(left[0] + right[0] - 255) < 3
+        && left[1] < 120 && Math.abs(left[1] - right[1]) < 2 && Math.abs(left[2] - right[2]) < 2)) {
+      throw new Error(`Inconsistent mirrored tangent-space normals: ${left} / ${right}`);
+    }
+  } finally {
+    renderer.setRenderTarget(previous);
+    cards.dispose();
+    material.dispose();
+    target.dispose();
+  }
+}
+
 function probeGeometry() {
   const uv: number[] = [], indices: number[] = [], vertexNormals: number[] = [];
   for (let row = 0; row < shaderChannels.length; row++) for (let col = 0; col < columns; col++) {
@@ -77,6 +111,7 @@ export async function auditMaterials(onProgress?: (completed: number) => void) {
   world.add(new Mesh(box, live));
   const pixels = new Uint8Array(width * height * 4), materials = [];
   try {
+    verifyMirroredUv(renderer);
     for (const preset of library) {
       const assignment = assignPreset(preset.id, undefined, 17);
       updateMaterialUniforms(uniforms, assignment, bake, live);

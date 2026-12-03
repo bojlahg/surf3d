@@ -17,7 +17,7 @@ export interface EdgeField {
   readonly ambiguousEdges: number;
 }
 
-export function meshTopology(geometry: PartGeometry) {
+function buildTopology(geometry: PartGeometry) {
   const { positions, indices } = geometry;
   const extent = Math.max(...projectionGeometry(positions).size, 1e-6);
   const epsilon = extent * 1e-6;
@@ -61,6 +61,16 @@ export function meshTopology(geometry: PartGeometry) {
     edge.angle = angle * 180 / Math.PI;
   }
   return { point, incident, normals, vertices, openEdges, ambiguousEdges };
+}
+
+const topologies = new WeakMap<PartGeometry, ReturnType<typeof buildTopology>>();
+
+export function meshTopology(geometry: PartGeometry) {
+  const cached = topologies.get(geometry);
+  if (cached) return cached;
+  const topology = buildTopology(geometry);
+  topologies.set(geometry, topology);
+  return topology;
 }
 
 export function buildEdgeField(geometry: PartGeometry): EdgeField {

@@ -14,9 +14,9 @@ For brushed metals, orient the material's local Y axis along the intended stroke
 
 ## Polygon groups and saved projects
 
-Choose **Polygons** in the viewport toolbar. Click a triangle to select it, use `Shift` to add, `Ctrl` to toggle, or `Alt` to subtract. **Similar normals** grows from the selection along connected triangles within 20 degrees of each seed. **Connected** follows all shared edges, including across imported UV seams. **Whole object** selects all triangles in one source mesh. Name the selection and choose **Create polygon group**. A triangle can belong to one group. Conflicting group edits are rejected.
+Choose **Polygons** in the viewport toolbar. Click a triangle to select it, use `Shift` to add, `Ctrl` to toggle, or `Alt` to subtract. **Similar normals** grows from the selection along connected triangles within 20 degrees of each seed. **Connected** follows all shared edges, including across imported UV seams. **Whole object** selects all triangles in one source mesh. Name the selection and choose **Create polygon group**. Each triangle can belong to one group. Select a subset of a group to split it. Add whole groups from the same source object with `Shift` in the object list to merge them using the named group's material.
 
-Groups inherit the source assignment and can then use their own preset, seed, scale and projection. Use the gizmo or the object-space angle inputs to orient each group separately. The inspector can rename, hide, isolate, or delete the selected group. Deleting returns its faces to the source object's assignment. Hide and isolate are viewport controls. **Undo** and **Redo** cover material settings and group edits.
+Groups inherit the source assignment and can then use their own preset, seed, scale and projection. Use the gizmo or the object-space angle inputs to orient each group separately. **Align local Y** offers the area-weighted principal axis, a world axis, a picked face normal, or a picked edge direction. **Randomize origin and seed** gives duplicate parts independent patterns. The inspector can rename, hide, isolate, or delete the selected group. Deleting returns its faces to the source object's assignment. Hide and isolate are viewport controls. **Undo** and **Redo** cover material settings and group edits.
 
 **Save project** downloads a portable `.pms.json` with the original source bytes, polygon groups, material parameters, mosaic reference images, and the current atlas and bake settings. Open it with **Open model**. Baked textures remain derived outputs and use their own downloads. Grouping preserves source face order, UVs, and normals.
 
@@ -69,6 +69,12 @@ Open **Steel layers and edge masks** to change edge width in meters, minimum ang
 
 Edge masks use incident triangles and directly adjacent coplanar triangles. This preserves the rim across a triangulated quad and limits the effect to connected geometry. The inspector reports open and ambiguous edges. Open boundaries can be enabled explicitly; ambiguous edges are excluded. The edge-mask worker accepts up to 300,000 triangles per source object.
 
+## Decals
+
+Open **Decals** in the assignment inspector. Import a PNG, JPEG, or WebP, drop one on the viewport, or choose **Stamp scratch**, then click the target surface. The projector is tied to the clicked triangle and barycentric location. Up to four decals per assignment can contribute color, height-derived normal relief, roughness, or metallic. Select **Layer masks → Decals** to inspect placement.
+
+Adjust width, roll, opacity, depth, and the maximum face angle in the inspector. **Projector gizmo** reuses Move and Rotate for local offsets and spin about the surface normal. **Move anchor** places the decal on another triangle in its current region. The shader limits projection to connected, front-facing triangles within the projector's depth. Decals retain their anchors when UVs change. The project embeds local images and keeps decal edits in Undo/Redo.
+
 ## Generate UVs and bake
 
 Choose **Selected object** to bake one object or polygon group, or **Scene atlas** to bake all parts into the shared unit square. Set resolution and pixel padding, then choose **Bake current UVs**. The studio validates UV0, degenerate UVs, coordinates outside the atlas, and overlapping triangles. For instances or GLB meshes that reuse the same UV space, bake the affected parts separately or generate a shared atlas. Preview works with or without UVs.
@@ -89,6 +95,26 @@ The baker adds **Opacity**, **Transmission**, and **Emission** when a selected r
 
 **Baked GLB** exports the geometry and UVs in the current bake target with embedded Base Color, tangent-space Normal, and metallic-roughness textures. It includes ambient occlusion, opacity, emission, and transmission when available. **ORM PNG** writes the packed linear map with AO in red, Roughness in green, and Metallic in blue. Red is white when AO is skipped. Curvature, Height, and Element ID are available as separate utility maps. The studio retains one bake result at a time.
 
+**Unity URP PNG** uses red for Metallic, green for AO, and alpha for `1 − Roughness`. Import it with sRGB disabled, then assign it to the Metallic and Occlusion slots of URP Lit or Complex Lit. Choose **OpenGL (+Y)** or **DirectX (−Y)** when downloading a standalone Normal PNG. GLB export uses the glTF convention. [Unity URP channel packing](https://docs.unity3d.com/ja/current/Manual/urp/shaders-in-universalrp-channel-packed-texture.html)
+
+## Embed the material engine
+
+Run `npm run build:material-engine` to build the browser ES module, worker assets, and TypeScript declarations in `dist-material-engine`. A bundler can import `surfer3d/material-engine` with a local package dependency. Supply Three.js and keep the generated `assets` directory beside the module. The engine uses the caller's WebGL renderer and publishes mesh, material, analysis, and bake events on `engine.events`.
+
+```ts
+import { createMaterialEngine, exportBakedGlb, loadGlbModel } from 'surfer3d/material-engine';
+
+const bytes = new Uint8Array(await modelFile.arrayBuffer());
+const model = await loadGlbModel(bytes.buffer, 'Crate');
+const engine = createMaterialEngine(renderer);
+engine.loadMesh(model, { format: 'glb', name: model.name, bytes });
+engine.assignMaterial(model.parts[0].id, 'layered-steel');
+await engine.unwrap({ resolution: 1024, padding: 4 });
+const baked = await engine.bake({ size: 1024, padding: 4, samples: 4 });
+const glb = await exportBakedGlb(model.name, engine.model!.parts, baked);
+const project = engine.saveProject();
+```
+
 The initial verification covered object assignments, move and rotate gizmos, UV-free preview, PNG downloads, cancelling a bake, and selected-object and scene bakes on the demo crate and its GLB export. Automated tests cover UV retention on import, linked atlas conflicts, and pixel padding.
 
-Run `npm run dev` and open `/tests/browser/material-continuity.html` for the WebGL catalog check. It renders each preset on a beveled box and compares baked channels at identical positions with slightly different normals on either side of each former projection switch.
+Run `npm run dev` and open `/tests/browser/material-continuity.html` for the WebGL catalog and mirrored tangent-space checks. It renders each preset on a beveled box and compares baked channels at identical positions with slightly different normals on either side of each former projection switch. A known height gradient verifies the tangent-space X direction on adjacent standard and mirrored UV charts.

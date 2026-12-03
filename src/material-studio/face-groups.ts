@@ -1,7 +1,6 @@
 import type { PartGeometry, StudioModel, StudioPart } from './model.ts';
-import type { Vec3 } from '../core/model.ts';
-import { cross, dot, normalize, sub } from '../core/vector.ts';
-import { projectionGeometry } from './layout-plane.ts';
+import { dot } from '../core/vector.ts';
+import { meshTopology } from './edge-fields.ts';
 
 export interface FaceGroup {
   readonly id: string;
@@ -17,6 +16,19 @@ export interface FaceSelection {
 
 export type SelectionAction = 'replace' | 'add' | 'toggle' | 'subtract';
 
+export function faceGroupEdit(groups: readonly FaceGroup[], selection?: FaceSelection) {
+  if (!selection) return;
+  const touched = groups.filter(group => group.partId === selection.partId && group.faces.some(face => selection.faces.has(face)));
+  if (!touched.length) return { kind: 'create' as const };
+  const covered = touched.reduce((sum, group) => sum + group.faces.filter(face => selection.faces.has(face)).length, 0);
+  if (covered !== selection.faces.size) return { kind: 'conflict' as const };
+  if (touched.length === 1 && covered < touched[0].faces.length) return { kind: 'split' as const, group: touched[0] };
+  if (touched.length > 1 && touched.every(group => group.faces.every(face => selection.faces.has(face)))) {
+    return { kind: 'merge' as const, groups: touched };
+  }
+  return { kind: 'conflict' as const };
+}
+
 export function selectFaces(selection: FaceSelection | undefined, partId: string, faces: Iterable<number>,
   action: SelectionAction): FaceSelection | undefined {
   if (selection && selection.partId !== partId && action !== 'replace') return selection;
@@ -30,38 +42,14 @@ export function selectFaces(selection: FaceSelection | undefined, partId: string
 }
 
 export function faceNeighborhood(geometry: PartGeometry, seeds: ReadonlySet<number>, angle = 180) {
-  const { positions, indices } = geometry;
-  const count = indices.length / 3;
-  const epsilon = Math.max(...projectionGeometry(positions).size, 1e-6) * 1e-6;
-  const point = (vertex: number): Vec3 => [positions[vertex * 3], positions[vertex * 3 + 1], positions[vertex * 3 + 2]];
-  const welded = new Map<string, number>(), vertices = new Uint32Array(positions.length / 3);
-  for (let vertex = 0; vertex < vertices.length; vertex++) {
-    const key = point(vertex).map(value => Math.round(value / epsilon)).join(',');
-    if (!welded.has(key)) welded.set(key, welded.size);
-    vertices[vertex] = welded.get(key)!;
-  }
-  const byEdge = new Map<string, number[]>(), edges: string[][] = [], normals: Vec3[] = [];
-  for (let face = 0; face < count; face++) {
-    const [a, b, c] = indices.subarray(face * 3, face * 3 + 3);
-    if (angle < 180) normals.push(normalize(cross(sub(point(b), point(a)), sub(point(c), point(a)))));
-    const keys: string[] = [];
-    for (const [start, end] of [[vertices[a], vertices[b]], [vertices[b], vertices[c]], [vertices[c], vertices[a]]]) {
-      if (start === end) continue;
-      const key = start < end ? `${start}:${end}` : `${end}:${start}`;
-      keys.push(key);
-      const neighbors = byEdge.get(key);
-      if (neighbors) neighbors.push(face);
-      else byEdge.set(key, [face]);
-    }
-    edges.push(keys);
-  }
+  const { incident, normals } = meshTopology(geometry);
   const threshold = Math.cos(angle * Math.PI / 180);
   const selected = new Set<number>();
   for (const seed of seeds) {
-    if (selected.has(seed)) continue;
+    if (seed < 0 || seed >= normals.length || selected.has(seed)) continue;
     const queue = [seed];
     selected.add(seed);
-    for (let i = 0; i < queue.length; i++) for (const key of edges[queue[i]]) for (const face of byEdge.get(key)!) {
+    for (let i = 0; i < queue.length; i++) for (const edge of incident[queue[i]]) for (const { face } of edge.sides) {
       if (selected.has(face) || angle < 180 && dot(normals[seed], normals[face]) < threshold) continue;
       selected.add(face);
       queue.push(face);

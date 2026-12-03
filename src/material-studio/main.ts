@@ -1,11 +1,13 @@
-import { CanvasTexture, Euler, Quaternion, SRGBColorSpace } from 'three';
+import { CanvasTexture, Euler, Matrix4, Quaternion, SRGBColorSpace, Vector3 } from 'three';
+import type { Vec3 } from '../core/model.ts';
+import { cross, sub } from '../core/vector.ts';
 import { bakeChannels, materialBakeChannels, paintBakeCanvas } from './baker.ts';
 import type { BakeChannel, BakeResult } from './baker.ts';
 import { layoutShape, layoutSurface, presetCategory, resolveLayoutDepth } from './catalog.ts';
 import type { LayoutPlane } from './catalog.ts';
-import { faceNeighborhood, selectFaces, studioRegions } from './face-groups.ts';
+import { faceGeometry, faceGroupEdit, faceNeighborhood, selectFaces, studioRegions } from './face-groups.ts';
 import type { FaceGroup, FaceSelection } from './face-groups.ts';
-import { automaticLayoutPlane } from './layout-plane.ts';
+import { automaticLayoutPlane, projectionGeometry } from './layout-plane.ts';
 import { studioJob } from './jobs.ts';
 import { assignPreset, defaultMaterial, getPreset, library, neutralProjection } from './model.ts';
 import type { MaterialAssignment, StudioModel } from './model.ts';
@@ -13,12 +15,16 @@ import { modelFileLimit, parseStudioProject, projectFileLimit, serializeStudioPr
 import type { ProjectBakeProfile, ProjectSource, StoredAssignment, StudioProject } from './project-file.ts';
 import { defaultSteelLayers, layeredSteelFamily } from './steel-layers.ts';
 import type { AutoUvSettings } from './unwrap.ts';
+import { pickedEdge, principalAxis, trianglePoints } from './orientation.ts';
+import { decalFrame, maxDecals } from './decals.ts';
+import type { Decal } from './decals.ts';
 import { createStudioViewport } from './viewport.ts';
 import type { PreviewMode } from './viewport.ts';
 
 const demoUrl = new URL('../../examples/game-props/field-cargo-crate.s3d', import.meta.url);
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 type EditState = { groups: readonly FaceGroup[]; assignments: ReadonlyMap<string, MaterialAssignment>; selected: string | undefined };
+type DecalPlacement = { name: string; image?: string; canvas?: HTMLCanvasElement; aspect: number } | { move: string };
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob), link = document.createElement('a');
@@ -59,10 +65,14 @@ function start() {
   const previewScale = get<HTMLSelectElement>('preview-scale');
   const resultPane = get('bake-results'), channel = get<HTMLSelectElement>('baked-channel'), atlas = get<HTMLCanvasElement>('baked-atlas');
   const downloadGlb = get<HTMLButtonElement>('download-glb');
+  const normalY = get<HTMLSelectElement>('normal-y');
   const atlasZoom = get<HTMLSelectElement>('atlas-zoom'), atlasWindow = get('atlas-window');
   const progress = get<HTMLProgressElement>('bake-progress');
   const move = get<HTMLButtonElement>('move-gizmo'), rotate = get<HTMLButtonElement>('rotate-gizmo');
   const rotationFields = ['rotation-x', 'rotation-y', 'rotation-z'].map(id => get<HTMLInputElement>(id));
+  const alignProjection = get<HTMLSelectElement>('align-projection');
+  const decalPicker = get<HTMLSelectElement>('active-decal'), decalFile = get<HTMLInputElement>('decal-file');
+  const decalOffset = ['u', 'v', 'n'].map(axis => get<HTMLInputElement>(`decal-offset-${axis}`));
   const objectPick = get<HTMLButtonElement>('pick-objects'), facePick = get<HTMLButtonElement>('pick-faces');
   const groupName = get<HTMLInputElement>('group-name'), newGroupName = get<HTMLInputElement>('new-group-name');
   const saveProject = get<HTMLButtonElement>('save-project'), undoButton = get<HTMLButtonElement>('undo-edit'), redoButton = get<HTMLButtonElement>('redo-edit');
@@ -71,6 +81,10 @@ function start() {
   let source: ProjectSource | undefined, sourceModel: StudioModel | undefined;
   let uvModel: StudioModel | undefined, autoUv: AutoUvSettings | undefined, unwrapping = false;
   let groups: readonly FaceGroup[] = [], faceSelection: FaceSelection | undefined, faceMode = false, isolated: string | undefined;
+  let alignmentPick: 'face' | 'edge' | undefined;
+  let placingDecal: DecalPlacement | undefined, selectedDecal: string | undefined;
+  let projectorGizmo: string | undefined;
+  const decalImages = new Map<string, HTMLCanvasElement>();
   const excluded = new Set<string>();
   const undo: EditState[] = [], redo: EditState[] = [], textures = new Set<CanvasTexture>();
   const edgeRequests = new Map<string, Promise<void>>(), edgeStatuses = new Map<string, string>();
@@ -89,8 +103,29 @@ function start() {
     status.classList.toggle('error', error);
   }
 
-  const view = createStudioViewport(get('viewport'), select, (id, projection, begin) => update(id, projection, begin),
-    (partId, face, action) => {
+  const view = createStudioViewport(get('viewport'), decalImages, select, (id, projection, begin) => {
+    const decal = currentDecal();
+    if (id === selected && decal && projectorGizmo === decal.id) moveProjector(decal, projection, begin);
+    else update(id, projection, begin);
+  },
+    (partId, face, action, pick) => {
+      if (placingDecal && face !== undefined && pick?.barycentric) {
+        applyDecalPlacement(pick.regionId, face, pick.barycentric);
+        return;
+      }
+      if (alignmentPick && partId !== undefined && face !== undefined) {
+        const region = model?.parts.find(part => part.id === selected);
+        const original = sourceModel?.parts.find(part => part.id === partId);
+        if (!original || (region?.sourceId ?? region?.id) !== partId) return message('Pick a polygon from the selected source object.', true);
+        const points = trianglePoints(original.geometry, face), [a, b, c] = points;
+        const direction = alignmentPick === 'face' ? cross(sub(b, a), sub(c, a))
+          : pick?.barycentric ? pickedEdge(points, pick.barycentric) : sub(b, a);
+        if (orientProjection(direction)) {
+          setFaceMode(false);
+          message('Aligned the local material Y axis.');
+        }
+        return;
+      }
       if (partId !== undefined && face !== undefined) faceSelection = selectFaces(faceSelection, partId, [face], action);
       else if (action === 'replace') faceSelection = undefined;
       showFaceSelection();
@@ -124,9 +159,11 @@ function start() {
   function snapshot(): EditState { return { groups, assignments: new Map(assignments), selected }; }
 
   function releaseTextures() {
-    const used = new Set([...assignments.values(), ...[...undo, ...redo].flatMap(state => [...state.assignments.values()])]
-      .map(assignment => assignment.referenceImage));
+    const retained = [...assignments.values(), ...[...undo, ...redo].flatMap(state => [...state.assignments.values()])];
+    const used = new Set(retained.map(assignment => assignment.referenceImage));
+    const usedDecals = new Set(retained.flatMap(assignment => assignment.decals?.map(decal => decal.image) ?? []));
     for (const texture of textures) if (!used.has(texture)) { texture.dispose(); textures.delete(texture); }
+    for (const image of decalImages.keys()) if (!usedDecals.has(image)) decalImages.delete(image);
   }
 
   function remember() {
@@ -138,12 +175,19 @@ function start() {
   function showFaceSelection() {
     const part = sourceModel?.parts.find(item => item.id === faceSelection?.partId);
     const count = faceSelection?.faces.size ?? 0;
-    get('face-count').textContent = part && count ? `${part.name} · ${count} selected` : 'Click polygons in the viewport.';
+    const edit = faceGroupEdit(groups, faceSelection);
+    get('face-count').textContent = part && count ? `${part.name} · ${count} selected${edit?.kind === 'conflict' ? ' · Overlapping group selection' : ''}`
+      : 'Click polygons in the viewport.';
+    const materialSource = edit?.kind === 'merge' ? edit.groups.find(group => group.id === selected) : undefined;
+    createGroup.textContent = edit?.kind === 'split' ? 'Split selected polygons'
+      : materialSource ? `Merge using ${materialSource.name} material` : edit?.kind === 'merge' ? 'Select a group material to merge' : 'Create polygon group';
     view.showFaces(faceMode ? part : undefined, faceSelection?.faces);
     refreshControls();
   }
 
   function setFaceMode(enabled: boolean) {
+    alignmentPick = undefined;
+    placingDecal = undefined;
     faceMode = enabled;
     faceSelection = undefined;
     objectPick.setAttribute('aria-pressed', String(!enabled));
@@ -151,6 +195,96 @@ function start() {
     get('face-selection').hidden = !enabled;
     view.setFaceMode(enabled);
     showFaceSelection();
+  }
+
+  function currentDecal() { return current()?.decals?.find(decal => decal.id === selectedDecal); }
+
+  function projectorFrame(decal: Decal) {
+    const region = model?.parts.find(part => part.id === selected);
+    const source = sourceModel?.parts.find(part => part.id === (region?.sourceId ?? region?.id));
+    return source && decalFrame(source.geometry, decal.face, decal);
+  }
+
+  function showProjector(decal?: Decal) {
+    const frame = decal && projectorGizmo === decal.id ? projectorFrame(decal) : undefined;
+    get('decal-gizmo').setAttribute('aria-pressed', String(!!frame));
+    if (!frame) { view.setProjector(); return; }
+    const basis = new Matrix4().makeBasis(new Vector3(...frame.u).normalize(), new Vector3(...frame.v).normalize(), new Vector3(...frame.n));
+    view.setProjector(selected, { offset: frame.origin, rotation: new Quaternion().setFromRotationMatrix(basis).toArray() });
+  }
+
+  function moveProjector(decal: Decal, projection: Pick<MaterialAssignment, 'offset' | 'rotation'>, begin: boolean) {
+    const frame = projectorFrame({ ...decal, roll: 0, offset: [0, 0, 0] });
+    if (!frame) return;
+    const u = new Vector3(...frame.u).normalize(), v = new Vector3(...frame.v).normalize(), n = new Vector3(...frame.n);
+    const moved = new Vector3(...projection.offset).sub(new Vector3(...frame.origin));
+    const rotated = new Vector3(1, 0, 0).applyQuaternion(new Quaternion(...projection.rotation));
+    const roll = Math.atan2(rotated.dot(v), rotated.dot(u)) * 180 / Math.PI;
+    editDecal({ offset: [moved.dot(u), moved.dot(v), moved.dot(n)], roll }, begin);
+  }
+
+  function showDecals() {
+    const items = current()?.decals ?? [];
+    const active = items.find(decal => decal.id === selectedDecal) ?? items[0];
+    selectedDecal = active?.id;
+    decalPicker.replaceChildren(...items.map(decal => new Option(decal.name, decal.id)));
+    get('decal-controls').hidden = !active;
+    showProjector(active);
+    if (!active) return;
+    decalPicker.value = active.id;
+    for (const key of ['channel', 'opacity', 'size', 'depth', 'angle', 'roll', 'tint'] as const) {
+      get<HTMLInputElement>(`decal-${key}`).value = String(active[key]);
+    }
+    for (const [i, input] of decalOffset.entries()) input.value = String(active.offset[i]);
+  }
+
+  function applyDecalPlacement(id: string, face: number, barycentric: Vec3) {
+    const placement = placingDecal!, part = model?.parts.find(item => item.id === id);
+    if (!part) return;
+    const decalList = (assignments.get(id) ?? defaultMaterial).decals ?? [];
+    if ('move' in placement) {
+      if (id !== selected) return message('Pick a face on the decal’s current object or polygon group.', true);
+      update(id, { decals: decalList.map(decal => decal.id === placement.move ? { ...decal, face, barycentric, offset: [0, 0, 0] } : decal) });
+    } else {
+      if (decalList.length >= maxDecals) return message(`This region already has ${maxDecals} decals. Pick another region or delete one.`, true);
+      const bounds = projectionGeometry(part.geometry.positions).size;
+      const size = Math.min(1000, Math.max(0.001, Math.max(...bounds) * 0.24));
+      const decal: Decal = { id: crypto.randomUUID(), name: placement.name, image: placement.image, face, barycentric,
+        channel: placement.image ? 'color' : 'height', size, aspect: placement.aspect, depth: Math.min(10, Math.max(0.0001, size * 0.08)),
+        angle: 45, roll: 0, opacity: 1, tint: '#ffffff', offset: [0, 0, 0] };
+      if (placement.image && placement.canvas) decalImages.set(placement.image, placement.canvas);
+      update(id, { decals: [...decalList, decal] });
+      selectedDecal = decal.id;
+    }
+    setFaceMode(false);
+    select(id);
+    get<HTMLDetailsElement>('decal-settings').open = true;
+    message('Decal anchored to the selected surface.');
+  }
+
+  function beginDecal(placement: DecalPlacement) {
+    if (loading || baking || !model) return;
+    setFaceMode(true);
+    placingDecal = placement;
+    message('Click a surface to anchor the decal. Press Escape to cancel.');
+  }
+
+  function editDecal(fields: Partial<Decal>, checkpoint = true) {
+    const id = selected, decal = currentDecal();
+    if (!id || !decal) return;
+    update(id, { decals: current()!.decals!.map(item => item.id === decal.id ? { ...item, ...fields } : item) }, checkpoint);
+    showDecals();
+  }
+
+  function orientProjection(direction: Vec3) {
+    const assignment = current();
+    const target = new Vector3(...direction);
+    if (!selected || !assignment || target.lengthSq() < 1e-20) { message('Could not determine a direction from this geometry.', true); return false; }
+    const rotation = new Quaternion(...assignment.rotation);
+    const localY = new Vector3(0, 1, 0).applyQuaternion(rotation);
+    const aligned = new Quaternion().setFromUnitVectors(localY, target.normalize()).multiply(rotation).normalize();
+    update(selected, { rotation: aligned.toArray() });
+    return true;
   }
 
   function refreshOutline() {
@@ -176,7 +310,8 @@ function start() {
     undoButton.disabled = busy || !undo.length;
     redoButton.disabled = busy || !redo.length;
     objectPick.disabled = facePick.disabled = !model || busy;
-    createGroup.disabled = !faceSelection || busy;
+    const edit = faceGroupEdit(groups, faceSelection);
+    createGroup.disabled = !edit || busy || edit.kind === 'conflict' || edit.kind === 'merge' && !edit.groups.some(group => group.id === selected);
     get<HTMLButtonElement>('select-object-faces').disabled = busy || !(faceSelection || selected);
     get<HTMLButtonElement>('select-connected-faces').disabled = get<HTMLButtonElement>('select-flat-faces').disabled = busy || !faceSelection;
     view.setBusy(busy);
@@ -198,6 +333,7 @@ function start() {
     empty.hidden = !!assignment;
     for (const [id, button] of presetButtons) button.setAttribute('aria-pressed', String(!!selected && assignments.get(selected)?.preset === id));
     if (!assignment) return;
+    showDecals();
     const group = activeGroup();
     get('group-settings').hidden = !group;
     groupName.value = group?.name ?? '';
@@ -300,6 +436,7 @@ function start() {
   }
 
   function showAtlas() {
+    get('normal-options').hidden = channel.value !== 'Normal';
     if (result) paintBakeCanvas(atlas, result.maps.get(channel.value as BakeChannel)!, result.size);
   }
 
@@ -364,11 +501,12 @@ function start() {
       button.textContent = button.title = part.name;
       button.dataset.part = part.id;
       if (part.sourceId && part.sourceId !== part.id) row.classList.add('face-group');
-      button.addEventListener('click', () => {
+      button.addEventListener('click', event => {
         select(part.id);
         if (faceMode) {
           const id = part.sourceId ?? part.id;
-          faceSelection = part.sourceFaces ? selectFaces(undefined, id, part.sourceFaces, 'replace') : undefined;
+          const action = event.altKey ? 'subtract' : event.ctrlKey || event.metaKey ? 'toggle' : event.shiftKey ? 'add' : 'replace';
+          faceSelection = part.sourceFaces ? selectFaces(faceSelection, id, part.sourceFaces, action) : undefined;
           showFaceSelection();
         }
       });
@@ -407,11 +545,19 @@ function start() {
       const allowed = new Set([...incoming.parts.map(part => part.id), ...nextGroups.map(group => group.id)]);
       const nextAssignments = new Map<string, MaterialAssignment>();
       const loadedImages: CanvasTexture[] = [];
+      const loadedDecals = new Map<string, HTMLCanvasElement>();
       try {
         for (const [id, { referenceImage, ...assignment }] of saved?.assignments ?? []) {
           if (!allowed.has(id)) throw new Error('A material assignment references a missing object or group.');
-          const texture = referenceImage && await restoreReference(referenceImage) || undefined;
+          const texture = referenceImage ? referenceTexture(await decodeEmbeddedImage(referenceImage, 2048)) : undefined;
           if (texture) loadedImages.push(texture);
+          const region = regions.parts.find(part => part.id === id);
+          for (const decal of assignment.decals ?? []) {
+            if (!region || (region.sourceFaces ? !region.sourceFaces.includes(decal.face) : decal.face >= region.geometry.indices.length / 3)) {
+              throw new Error('A decal anchor references a missing source triangle.');
+            }
+            if (decal.image && !loadedDecals.has(decal.image)) loadedDecals.set(decal.image, await decodeEmbeddedImage(decal.image, 512));
+          }
           nextAssignments.set(id, { ...assignment, referenceImage: texture });
         }
         controller.signal.throwIfAborted();
@@ -441,6 +587,9 @@ function start() {
       assignments.clear();
       for (const [id, assignment] of nextAssignments) assignments.set(id, assignment);
       for (const texture of loadedImages) textures.add(texture);
+      decalImages.clear();
+      for (const [image, canvas] of loadedDecals) decalImages.set(image, canvas);
+      projectorGizmo = undefined;
       excluded.clear();
       isolated = undefined;
       filter.value = '';
@@ -625,6 +774,11 @@ function start() {
   undoButton.addEventListener('click', () => moveHistory(undo, redo));
   redoButton.addEventListener('click', () => moveHistory(redo, undo));
   window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && (placingDecal || alignmentPick)) {
+      setFaceMode(false);
+      message('Surface picking cancelled.');
+      return;
+    }
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'z') return;
     if (event.target instanceof HTMLInputElement && ['text', 'search', 'number'].includes(event.target.type)) return;
     event.preventDefault();
@@ -653,11 +807,34 @@ function start() {
     const group: FaceGroup = { id, partId: part.id, name: newGroupName.value.trim() || `${part.name.slice(0, 100)} selection`,
       faces: [...faceSelection.faces].sort((a, b) => a - b) };
     try {
-      const next = [...groups, group];
+      const edit = faceGroupEdit(groups, faceSelection);
+      if (!edit || edit.kind === 'conflict') return;
+      const moved = new Set(group.faces);
+      const next = [...groups];
+      let inheritance = part.id, removed: readonly FaceGroup[] = [];
+      if (edit.kind === 'split') {
+        const source = edit.group;
+        inheritance = source.id;
+        next[next.indexOf(source)] = { ...source, faces: source.faces.filter(face => !moved.has(face)) };
+      } else if (edit.kind === 'merge') {
+        const materialSource = edit.groups.find(group => group.id === selected);
+        if (!materialSource) return;
+        inheritance = materialSource.id;
+        removed = edit.groups;
+        for (const source of removed) next.splice(next.indexOf(source), 1);
+      }
+      next.push(group);
+      const inherited = assignments.get(inheritance);
+      const decals = removed.length ? removed.flatMap(source => assignments.get(source.id)?.decals ?? []) : inherited?.decals?.filter(decal => moved.has(decal.face));
+      if (decals && decals.length > maxDecals) throw new Error(`The merged group would exceed ${maxDecals} decals. Remove decals from the source groups first.`);
       const regions = studioRegions(workingModel(), next);
       remember();
       groups = next;
-      if (assignments.has(part.id)) assignments.set(id, assignments.get(part.id)!);
+      if (inherited || decals?.length) assignments.set(id, { ...inherited ?? defaultMaterial, decals });
+      if (!removed.length && inherited?.decals?.length) {
+        assignments.set(inheritance, { ...inherited, decals: inherited.decals.filter(decal => !moved.has(decal.face)) });
+      }
+      for (const source of removed) { assignments.delete(source.id); excluded.delete(source.id); }
       isolated = undefined;
       newGroupName.value = '';
       setFaceMode(false);
@@ -737,6 +914,99 @@ function start() {
       update(selected, { rotation: new Quaternion().setFromEuler(new Euler(angle[0], angle[1], angle[2])).toArray() });
     } else if (current()) showProjection(current()!);
   });
+  alignProjection.addEventListener('change', () => {
+    const command = alignProjection.value;
+    alignProjection.value = '';
+    const part = model?.parts.find(item => item.id === selected);
+    if (!part || !command) return;
+    if (command === 'face' || command === 'edge') {
+      setFaceMode(true);
+      alignmentPick = command;
+      message(command === 'face' ? 'Pick a polygon on the selected source object.' : 'Click near the edge of a polygon on the selected source object.');
+      return;
+    }
+    if (command === 'principal') {
+      const original = sourceModel?.parts.find(item => item.id === faceSelection?.partId);
+      const sameSource = (part.sourceId ?? part.id) === original?.id;
+      const geometry = original && sameSource && faceSelection
+        ? faceGeometry(original.geometry, Uint32Array.from([...faceSelection.faces].sort((a, b) => a - b))) : part.geometry;
+      const direction = principalAxis(geometry);
+      if (direction) orientProjection(direction);
+      else message('Could not determine the principal material axis.', true);
+      return;
+    }
+    const axis = new Vector3(Number(command === 'world-x'), Number(command === 'world-y'), Number(command === 'world-z'));
+    if (part.rotation) axis.applyQuaternion(new Quaternion(...part.rotation).invert());
+    orientProjection(axis.toArray());
+  });
+  get('randomize-projection').addEventListener('click', () => {
+    const assignment = current();
+    if (!selected || !assignment) return;
+    const offset = (): number => (Math.random() - 0.5) * assignment.size * 2;
+    update(selected, { offset: [offset(), offset(), offset()], seed: Math.floor(Math.random() * 10_000) });
+    showMaterial();
+  });
+  get('add-image-decal').addEventListener('click', () => decalFile.click());
+  get('add-scratch-decal').addEventListener('click', () => beginDecal({ name: 'Scratch', aspect: 3.2 }));
+  async function loadDecalImage(input: File) {
+    const original = sourceModel;
+    try {
+      if (input.size > 16 * 1024 * 1024) throw new Error('Choose an image smaller than 16 MiB.');
+      const bitmap = await createImageBitmap(input);
+      try {
+        if (sourceModel !== original || loading || baking) return;
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const name = input.name.replace(/\.[^.]+$/, '').trim().slice(0, 120) || 'Image decal';
+        beginDecal({ name, canvas, image: canvas.toDataURL('image/png'), aspect: Math.max(0.01, Math.min(100, bitmap.width / bitmap.height)) });
+      } finally { bitmap.close(); }
+    } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+  }
+  decalFile.addEventListener('change', () => {
+    const input = decalFile.files?.[0];
+    decalFile.value = '';
+    if (input) void loadDecalImage(input);
+  });
+  const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
+  get('viewport').addEventListener('dragover', event => {
+    if ([...event.dataTransfer?.items ?? []].some(item => imageTypes.includes(item.type))) event.preventDefault();
+  });
+  get('viewport').addEventListener('drop', event => {
+    const image = [...event.dataTransfer?.files ?? []].find(file => imageTypes.includes(file.type));
+    if (!image) return;
+    event.preventDefault();
+    void loadDecalImage(image);
+  });
+  decalPicker.addEventListener('change', () => { selectedDecal = decalPicker.value; showDecals(); });
+  for (const key of ['channel', 'opacity', 'size', 'depth', 'angle', 'roll', 'tint'] as const) {
+    const input = get<HTMLInputElement>(`decal-${key}`);
+    input.addEventListener('change', () => {
+      if (input.checkValidity()) editDecal({ [key]: key === 'channel' || key === 'tint' ? input.value : input.valueAsNumber });
+      else showDecals();
+    });
+  }
+  for (const input of decalOffset) input.addEventListener('change', () => {
+    if (decalOffset.every(field => field.checkValidity())) editDecal({ offset: [decalOffset[0].valueAsNumber, decalOffset[1].valueAsNumber, decalOffset[2].valueAsNumber] });
+    else showDecals();
+  });
+  get('move-decal-anchor').addEventListener('click', () => {
+    const decal = currentDecal();
+    if (decal) beginDecal({ move: decal.id });
+  });
+  get('decal-gizmo').addEventListener('click', () => {
+    const decal = currentDecal();
+    if (!decal) return;
+    projectorGizmo = projectorGizmo === decal.id ? undefined : decal.id;
+    showProjector(decal);
+  });
+  get('delete-decal').addEventListener('click', () => {
+    if (!selected || !currentDecal()) return;
+    update(selected, { decals: current()!.decals!.filter(decal => decal.id !== selectedDecal) });
+    showDecals();
+  });
   for (const [input, field] of [[tint, 'tint'], [roughness, 'roughness'], [wear, 'wear'], [detailStrength, 'detailStrength']] as const) {
     let pointer: number | undefined, first = true;
     input.addEventListener('pointerdown', event => { pointer = event.pointerId; first = true; });
@@ -759,19 +1029,19 @@ function start() {
     texture.anisotropy = 4;
     return texture;
   }
-  async function restoreReference(url: string) {
+  async function decodeEmbeddedImage(url: string, limit: number) {
     const header = atob(url.slice('data:image/png;base64,'.length, 'data:image/png;base64,'.length + 32));
     const bytes = Uint8Array.from(header, value => value.charCodeAt(0));
     const data = new DataView(bytes.buffer);
     if (bytes.length < 24 || data.getUint32(0) !== 0x89504e47 || data.getUint32(12) !== 0x49484452
-        || data.getUint32(16) > 2048 || data.getUint32(20) > 2048) throw new Error('Invalid embedded material reference image.');
+        || data.getUint32(16) > limit || data.getUint32(20) > limit) throw new Error('Invalid embedded material image.');
     const bitmap = await createImageBitmap(await (await fetch(url)).blob());
     try {
       const canvas = document.createElement('canvas');
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
       canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
-      return referenceTexture(canvas);
+      return canvas;
     } finally { bitmap.close(); }
   }
   function clearReference() {
@@ -837,14 +1107,31 @@ function start() {
   });
   channel.addEventListener('change', showAtlas);
   atlasZoom.addEventListener('change', () => { atlasWindow.dataset.zoom = atlasZoom.value; });
-  get('download-map').addEventListener('click', () => {
+  get('download-map').addEventListener('click', async () => {
     if (!result) return;
     const name = fileName(bakeName);
     const suffix = channel.value.toLowerCase().replaceAll(' ', '-');
+    if (channel.value === 'Normal' && normalY.value === 'down') {
+      const pixels = result.maps.get('Normal')!.slice(), size = result.size;
+      for (let i = 1; i < pixels.length; i += 4) pixels[i] = 255 - pixels[i];
+      try {
+        const { encodeDataPng } = await import('./rgba-png.ts');
+        download(await encodeDataPng(pixels, size), `${name}-${suffix}-directx.png`);
+      } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+      return;
+    }
     atlas.toBlob(blob => {
       if (!blob) return message('The browser could not encode the PNG.', true);
       download(blob, `${name}-${suffix}.png`);
     }, 'image/png');
+  });
+  get('download-unity').addEventListener('click', async () => {
+    const output = result, name = fileName(bakeName);
+    if (!output) return;
+    try {
+      const [{ packUnityUrp }, { encodeDataPng }] = await Promise.all([import('./baked-export.ts'), import('./rgba-png.ts')]);
+      download(await encodeDataPng(packUnityUrp(output), output.size), `${name}-unity-urp.png`);
+    } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
   });
   get('download-orm').addEventListener('click', async () => {
     const output = result, name = fileName(bakeName);

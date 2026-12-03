@@ -9,6 +9,7 @@ pnpm-debug.log*
 # Vite build output and local caches
 dist/
 dist-debug/
+dist-material-engine/
 dist-ssr/
 .vite/
 *.tsbuildinfo

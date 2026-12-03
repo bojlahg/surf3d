@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BoxGeometry } from 'three';
+import { inflateSync } from 'node:zlib';
 import { validateBakeUv } from '../src/material-studio/bake-data.ts';
-import { packOrm } from '../src/material-studio/baked-export.ts';
+import { packOrm, packUnityUrp } from '../src/material-studio/baked-export.ts';
+import { encodeDataPng } from '../src/material-studio/rgba-png.ts';
 import { studioRegions } from '../src/material-studio/face-groups.ts';
 import { unwrapStudioModel } from '../src/material-studio/unwrap.ts';
 
@@ -41,4 +43,18 @@ test('glTF ORM preserves linear channels and supplies white when AO was skipped'
   assert.deepEqual([...packOrm({ maps })], [255, 63, 128, 255]);
   maps.set('Ambient occlusion', Uint8Array.of(42, 41, 40, 255));
   assert.deepEqual([...packOrm({ maps })], [42, 63, 128, 255]);
+});
+
+test('Unity URP PNG keeps metallic and occlusion data at zero smoothness', async () => {
+  const maps = new Map([
+    ['Metallic', Uint8Array.of(128, 128, 128, 255)], ['Roughness', Uint8Array.of(255, 255, 255, 255)],
+    ['Ambient occlusion', Uint8Array.of(42, 42, 42, 255)],
+  ]);
+  const packed = packUnityUrp({ maps });
+  assert.deepEqual([...packed], [128, 42, 0, 0]);
+  const blob = await encodeDataPng(packed, 1);
+  const png = Buffer.from(await blob.arrayBuffer());
+  assert.equal(png.readUInt32BE(16), 1);
+  assert.equal(png.toString('ascii', 37, 41), 'IDAT');
+  assert.deepEqual([...inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)))], [0, 128, 42, 0, 0]);
 });

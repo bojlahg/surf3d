@@ -2,6 +2,8 @@ import type { MaterialAssignment } from './model.ts';
 import type { FaceGroup } from './face-groups.ts';
 import { getPreset } from './model.ts';
 import { layeredSteelFamily } from './steel-layers.ts';
+import { decalChannels, maxDecals } from './decals.ts';
+import type { Decal } from './decals.ts';
 import type { AutoUvSettings } from './unwrap.ts';
 
 export const modelFileLimit = 64 * 1024 * 1024;
@@ -39,6 +41,24 @@ const vector = (value: unknown, length: number): value is number[] =>
   Array.isArray(value) && value.length === length && value.every(x => typeof x === 'number' && Number.isFinite(x));
 const imagePrefix = 'data:image/png;base64,';
 
+function validDecals(value: unknown): value is readonly Decal[] {
+  if (!Array.isArray(value) || value.length > maxDecals) return false;
+  const ids = new Set<string>();
+  for (const decal of value) {
+    if (!object(decal) || !string(decal.id, 128) || ids.has(decal.id) || !string(decal.name, 120)
+        || typeof decal.face !== 'number' || !Number.isSafeInteger(decal.face) || decal.face < 0
+        || !vector(decal.barycentric, 3) || !decal.barycentric.every(weight => bounded(weight, -1e-6, 1 + 1e-6))
+        || Math.abs(decal.barycentric.reduce((a, b) => a + b, 0) - 1) > 1e-5 || !vector(decal.offset, 3)
+        || !bounded(decal.size, 0.001, 1000) || !bounded(decal.depth, 0.0001, 10) || !bounded(decal.aspect, 0.01, 100)
+        || !bounded(decal.opacity, 0, 1) || !bounded(decal.angle, 1, 85) || !bounded(decal.roll, -360, 360)
+        || !string(decal.tint, 7) || !/^#[0-9a-f]{6}$/i.test(decal.tint)
+        || !decalChannels.some(channel => channel === decal.channel)
+        || decal.image !== undefined && (!string(decal.image, 4 * 1024 * 1024) || !decal.image.startsWith(imagePrefix))) return false;
+    ids.add(decal.id);
+  }
+  return true;
+}
+
 function encode(bytes: Uint8Array) {
   const chunks: string[] = [];
   // A multiple of three keeps all intermediate Base64 chunks unpadded.
@@ -62,12 +82,13 @@ function decode(data: string) {
   return bytes;
 }
 
-function readAssignment(value: unknown): StoredAssignment {
+export function readAssignment(value: unknown): StoredAssignment {
   if (!object(value) || !string(value.preset, 100) || !string(value.tint, 7) || !/^#[0-9a-f]{6}$/i.test(value.tint)
       || !bounded(value.roughness, 0.04, 1) || !bounded(value.wear, 0, 1) || !bounded(value.size, 0.001, 10_000)
       || !bounded(value.seed, 0, 9999) || !Number.isInteger(value.seed) || !vector(value.offset, 3) || !vector(value.rotation, 4)
       || Math.abs(Math.hypot(...value.rotation) - 1) > 1e-4) throw new Error('Invalid material assignment.');
   const preset = getPreset(value.preset);
+  if (value.decals !== undefined && !validDecals(value.decals)) throw new Error('Invalid decal settings.');
   const layers = value.steelLayers;
   if (layers !== undefined && (preset.family !== layeredSteelFamily || !object(layers)
       || !['paint', 'rust', 'polish', 'dirt', 'breakup'].every(key => bounded(layers[key], 0, 1))
