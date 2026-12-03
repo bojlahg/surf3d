@@ -6,6 +6,8 @@ import { buildEdgeField } from './edge-fields.ts';
 import type { EdgeField } from './edge-fields.ts';
 import type { PartGeometry, StudioModel, StudioPart } from './model.ts';
 import { loadSurferModel } from './surfer-model.ts';
+import { unwrapStudioModel } from './unwrap.ts';
+import type { AutoUvSettings } from './unwrap.ts';
 
 export interface StudioJobs {
   load: { request: { text: string }; result: StudioModel };
@@ -13,18 +15,24 @@ export interface StudioJobs {
   pad: { request: { pixels: Uint8Array<ArrayBuffer>; size: number; padding: number }; result: Uint8Array<ArrayBuffer> };
   geometry: { request: { parts: readonly StudioPart[]; targets: readonly string[]; options: GeometryBakeOptions }; result: GeometryMaps };
   edges: { request: { geometry: PartGeometry }; result: EdgeField };
+  unwrap: { request: { model: StudioModel; settings: AutoUvSettings }; result: StudioModel };
 }
 type Request = { [K in keyof StudioJobs]: { kind: K } & StudioJobs[K]['request'] }[keyof StudioJobs];
+
+function sendModel(model: StudioModel) {
+  const buffers = new Set<ArrayBuffer>();
+  for (const { geometry, projectionPositions } of model.parts) {
+    for (const array of [geometry.positions, geometry.indices, geometry.uv, geometry.normals, projectionPositions]) {
+      if (array?.buffer instanceof ArrayBuffer) buffers.add(array.buffer);
+    }
+  }
+  self.postMessage({ result: model }, { transfer: [...buffers] });
+}
 
 self.addEventListener('message', ({ data }: MessageEvent<Request>) => {
   try {
     if (data.kind === 'load') {
-      const model = loadSurferModel(data.text);
-      const buffers = new Set<ArrayBuffer>();
-      for (const { geometry } of model.parts) {
-        for (const array of [geometry.positions, geometry.indices, geometry.uv]) if (array) buffers.add(array.buffer as ArrayBuffer);
-      }
-      self.postMessage({ result: model }, { transfer: [...buffers] });
+      sendModel(loadSurferModel(data.text));
     } else if (data.kind === 'validate') {
       validateBakeUv(data.parts);
       self.postMessage({ result: measureBakeUv(data.parts) });
@@ -34,6 +42,8 @@ self.addEventListener('message', ({ data }: MessageEvent<Request>) => {
     } else if (data.kind === 'edges') {
       const result = buildEdgeField(data.geometry);
       self.postMessage({ result }, { transfer: [result.values.buffer] });
+    } else if (data.kind === 'unwrap') {
+      sendModel(unwrapStudioModel(data.model, data.settings, progress => self.postMessage({ progress })));
     } else {
       const { pixels, size, padding } = data;
       dilateBakePixels(pixels, size, padding);

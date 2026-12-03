@@ -18,7 +18,7 @@ Choose **Polygons** in the viewport toolbar. Click a triangle to select it, use 
 
 Groups inherit the source assignment and can then use their own preset, seed, scale and projection. Use the gizmo or the object-space angle inputs to orient each group separately. The inspector can rename, hide, isolate, or delete the selected group. Deleting returns its faces to the source object's assignment. Hide and isolate are viewport controls. **Undo** and **Redo** cover material settings and group edits.
 
-**Save project** downloads a portable `.pms.json` with the original source bytes, polygon groups, material parameters, and any mosaic reference images. Open it with **Open model**. Baked textures remain derived outputs and use their own downloads. The studio preserves source face order and uses the original UVs and normals throughout grouping and baking.
+**Save project** downloads a portable `.pms.json` with the original source bytes, polygon groups, material parameters, mosaic reference images, and the current atlas and bake settings. Open it with **Open model**. Baked textures remain derived outputs and use their own downloads. Grouping preserves source face order, UVs, and normals.
 
 ## Material library
 
@@ -69,9 +69,11 @@ Open **Steel layers and edge masks** to change edge width in meters, minimum ang
 
 Edge masks use incident triangles and directly adjacent coplanar triangles. This preserves the rim across a triangulated quad and limits the effect to connected geometry. The inspector reports open and ambiguous edges. Open boundaries can be enabled explicitly; ambiguous edges are excluded. The edge-mask worker accepts up to 300,000 triangles per source object.
 
-## Bake current UVs
+## Generate UVs and bake
 
-Choose **Selected object** to bake one part or **Scene atlas** to bake all parts into the shared unit square. Set resolution and pixel padding, then choose **Bake current UVs**. The studio validates UV0, rejects missing and degenerate UVs, rejects coordinates outside the atlas, and rejects overlapping triangles. For instances or GLB meshes that reuse the same UV space, bake the affected parts separately or separate their charts in the source editor first. Preview works with or without UVs.
+Choose **Selected object** to bake one object or polygon group, or **Scene atlas** to bake all parts into the shared unit square. Set resolution and pixel padding, then choose **Bake current UVs**. The studio validates UV0, degenerate UVs, coordinates outside the atlas, and overlapping triangles. For instances or GLB meshes that reuse the same UV space, bake the affected parts separately or generate a shared atlas. Preview works with or without UVs.
+
+**Auto UV** generates a shared scene atlas with the current resolution and padding. A cancellable worker separates charts at sharp or ambiguous edges, conformally relaxes them, and packs them with a common scale and allowance for dilation on both sides. A chart that cannot be flattened safely is split into triangles. **Restore source UVs** switches back to the original layout. Both keep polygon groups and material coordinates. An editable project regenerates its saved atlas from the embedded source when reopened.
 
 **Resolution** controls the entire output atlas, from 256 to 4096 pixels per axis. A small island still gets only its share of the atlas. The result shows occupied atlas area, estimated texels per meter, and the share of the surface with strong directional UV stretch. Larger or better-proportioned islands in Surfer3D reserve more detail for the affected surface. Use **Zoom → 100%** to inspect the baked pixels at their native size.
 
@@ -85,7 +87,7 @@ The baker adds **Opacity**, **Transmission**, and **Emission** when a selected r
 
 **Studio · live** and **Base color** evaluate the procedure directly on the model. The viewport percentage sets the screen render resolution independently of the bake. **Baked maps** samples the exported texels, using mipmaps and anisotropic filtering on oblique surfaces. Changing the material scale changes the size of its pattern in either mode.
 
-The studio retains one bake result at a time and writes editable assignments to a separate project file. AO and curvature are available as geometry maps. Editable mesh-mask graphs, automatic unwrapping, and baked GLB export are outside this workflow.
+**Baked GLB** exports the geometry and UVs in the current bake target with embedded Base Color, tangent-space Normal, and metallic-roughness textures. It includes ambient occlusion, opacity, emission, and transmission when available. **ORM PNG** writes the packed linear map with AO in red, Roughness in green, and Metallic in blue. Red is white when AO is skipped. Curvature, Height, and Element ID are available as separate utility maps. The studio retains one bake result at a time.
 
 The initial verification covered object assignments, move and rotate gizmos, UV-free preview, PNG downloads, cancelling a bake, and selected-object and scene bakes on the demo crate and its GLB export. Automated tests cover UV retention on import, linked atlas conflicts, and pixel padding.
 

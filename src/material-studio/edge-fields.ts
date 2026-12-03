@@ -17,7 +17,7 @@ export interface EdgeField {
   readonly ambiguousEdges: number;
 }
 
-function topology(geometry: PartGeometry) {
+export function meshTopology(geometry: PartGeometry) {
   const { positions, indices } = geometry;
   const extent = Math.max(...projectionGeometry(positions).size, 1e-6);
   const epsilon = extent * 1e-6;
@@ -32,7 +32,7 @@ function topology(geometry: PartGeometry) {
   for (let face = 0; face < indices.length / 3; face++) {
     const corners = indices.subarray(face * 3, face * 3 + 3), [a, b, c] = corners;
     const area = cross(sub(point(b), point(a)), sub(point(c), point(a)));
-    normals.push(normalize(area));
+    normals.push(magnitude(area) > 0 ? normalize(area) : [0, 0, 0]);
     const list: Edge[] = [];
     incident.push(list);
     if (magnitude(area) <= epsilon * epsilon) continue;
@@ -60,13 +60,13 @@ function topology(geometry: PartGeometry) {
     edge.kind = angle > 0 ? 'convex' : 'concave';
     edge.angle = angle * 180 / Math.PI;
   }
-  return { point, incident, openEdges, ambiguousEdges };
+  return { point, incident, normals, vertices, openEdges, ambiguousEdges };
 }
 
 export function buildEdgeField(geometry: PartGeometry): EdgeField {
   const faceCount = geometry.indices.length / 3;
   if (faceCount > edgeTableFaceLimit) throw new Error('Edge masks support up to 300,000 triangles per source object.');
-  const { point, incident, openEdges, ambiguousEdges } = topology(geometry);
+  const { point, incident, openEdges, ambiguousEdges } = meshTopology(geometry);
   const texels = Math.max(1, faceCount * edgesPerFace * 2);
   const width = Math.ceil(Math.sqrt(texels)), height = Math.ceil(texels / width);
   const values = new Float32Array(width * height * 4);

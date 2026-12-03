@@ -158,6 +158,11 @@
             <label>Resolution <select id="bake-resolution"><option>256</option><option>512</option><option selected>1024</option><option>2048</option><option>4096</option></select></label>
             <label>Material sampling <select id="bake-samples"><option value="1">1 sample</option><option value="4" selected>4 samples</option></select></label>
             <label>Padding (px) <input id="bake-padding" type="number" min="0" max="32" value="4" required /></label>
+            <div class="button-row" aria-label="UV layout">
+              <button id="auto-uv" type="button" title="Generate a shared atlas using the current resolution and padding">Auto UV</button>
+              <button id="source-uv" type="button" hidden>Restore source UVs</button>
+              <button id="cancel-uv" type="button" hidden>Cancel unwrap</button>
+            </div>
             <label class="geometry-toggle"><input id="bake-geometry" type="checkbox" checked /> Ambient occlusion and curvature</label>
             <label class="geometry-toggle"><input id="bake-utility" type="checkbox" /> Height and element IDs</label>
             <div id="ao-settings">
@@ -175,7 +180,11 @@
             <label>Map <select id="baked-channel"></select></label>
             <label>Zoom <select id="atlas-zoom"><option value="fit">Fit</option><option value="actual">100%</option></select></label>
             <div id="atlas-window" data-zoom="fit"><canvas id="baked-atlas" width="256" height="256" aria-label="Baked texture preview"></canvas></div>
-            <button id="download-map" type="button">Download PNG</button>
+            <div class="button-row">
+              <button id="download-map" type="button">Download PNG</button>
+              <button id="download-orm" type="button">ORM PNG</button>
+              <button id="download-glb" type="button">Baked GLB</button>
+            </div>
           </div>
         </section>
       </aside>

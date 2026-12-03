@@ -10,8 +10,9 @@ import { studioJob } from './jobs.ts';
 import { assignPreset, defaultMaterial, getPreset, library, neutralProjection } from './model.ts';
 import type { MaterialAssignment, StudioModel } from './model.ts';
 import { modelFileLimit, parseStudioProject, projectFileLimit, serializeStudioProject } from './project-file.ts';
-import type { ProjectSource, StoredAssignment, StudioProject } from './project-file.ts';
+import type { ProjectBakeProfile, ProjectSource, StoredAssignment, StudioProject } from './project-file.ts';
 import { defaultSteelLayers, layeredSteelFamily } from './steel-layers.ts';
+import type { AutoUvSettings } from './unwrap.ts';
 import { createStudioViewport } from './viewport.ts';
 import type { PreviewMode } from './viewport.ts';
 
@@ -50,12 +51,14 @@ function start() {
   const scope = get<HTMLSelectElement>('bake-scope'), resolution = get<HTMLSelectElement>('bake-resolution');
   const samples = get<HTMLSelectElement>('bake-samples'), aoSampling = get<HTMLSelectElement>('ao-sampling');
   const padding = get<HTMLInputElement>('bake-padding'), bake = get<HTMLButtonElement>('bake');
+  const autoUvButton = get<HTMLButtonElement>('auto-uv'), restoreUvButton = get<HTMLButtonElement>('source-uv'), cancelUv = get<HTMLButtonElement>('cancel-uv');
   const geometryBake = get<HTMLInputElement>('bake-geometry'), aoRadius = get<HTMLInputElement>('ao-radius'), aoRays = get<HTMLSelectElement>('ao-rays');
   const utilityBake = get<HTMLInputElement>('bake-utility');
   const preview = get<HTMLSelectElement>('preview-mode'), cancelBake = get<HTMLButtonElement>('cancel-bake');
   const maskChannel = get<HTMLSelectElement>('mask-channel');
   const previewScale = get<HTMLSelectElement>('preview-scale');
   const resultPane = get('bake-results'), channel = get<HTMLSelectElement>('baked-channel'), atlas = get<HTMLCanvasElement>('baked-atlas');
+  const downloadGlb = get<HTMLButtonElement>('download-glb');
   const atlasZoom = get<HTMLSelectElement>('atlas-zoom'), atlasWindow = get('atlas-window');
   const progress = get<HTMLProgressElement>('bake-progress');
   const move = get<HTMLButtonElement>('move-gizmo'), rotate = get<HTMLButtonElement>('rotate-gizmo');
@@ -66,6 +69,7 @@ function start() {
   const createGroup = get<HTMLButtonElement>('create-group'), hideGroup = get<HTMLButtonElement>('hide-group'), isolateGroup = get<HTMLButtonElement>('isolate-group');
   let model: StudioModel | undefined, selected: string | undefined;
   let source: ProjectSource | undefined, sourceModel: StudioModel | undefined;
+  let uvModel: StudioModel | undefined, autoUv: AutoUvSettings | undefined, unwrapping = false;
   let groups: readonly FaceGroup[] = [], faceSelection: FaceSelection | undefined, faceMode = false, isolated: string | undefined;
   const excluded = new Set<string>();
   const undo: EditState[] = [], redo: EditState[] = [], textures = new Set<CanvasTexture>();
@@ -73,6 +77,7 @@ function start() {
   let edgeController = new AbortController();
   let loading: AbortController | undefined, baking: AbortController | undefined;
   let result: BakeResult | undefined, bakeName = '';
+  let exporting = false;
   const assignments = new Map<string, MaterialAssignment>();
   const objectButtons = new Map<string, HTMLButtonElement>();
   const presetButtons = new Map<string, HTMLButtonElement>();
@@ -94,6 +99,27 @@ function start() {
   function current() { return selected ? assignments.get(selected) ?? defaultMaterial : undefined; }
 
   function activeGroup() { return groups.find(group => group.id === selected); }
+  function workingModel() { return (uvModel ?? sourceModel)!; }
+
+  function bakeProfile(): ProjectBakeProfile {
+    return { resolution: Number(resolution.value), padding: padding.valueAsNumber, scope: scope.value === 'scene' ? 'scene' : 'object',
+      samples: samples.value === '4' ? 4 : 1, utility: utilityBake.checked, geometry: geometryBake.checked
+        ? { radius: aoRadius.valueAsNumber || 0, rays: Number(aoRays.value), sampling: aoSampling.value === 'full' ? 'full' : 'interpolated' } : undefined };
+  }
+
+  function applyBakeProfile(profile: ProjectBakeProfile) {
+    resolution.value = String(profile.resolution);
+    padding.value = String(profile.padding);
+    scope.value = profile.scope;
+    samples.value = String(profile.samples);
+    utilityBake.checked = profile.utility;
+    geometryBake.checked = !!profile.geometry;
+    if (profile.geometry) {
+      aoRadius.value = profile.geometry.radius ? String(profile.geometry.radius) : '';
+      aoRays.value = String(profile.geometry.rays);
+      aoSampling.value = profile.geometry.sampling;
+    }
+  }
 
   function snapshot(): EditState { return { groups, assignments: new Map(assignments), selected }; }
 
@@ -144,6 +170,9 @@ function start() {
     for (const button of presetButtons.values()) button.disabled = busy || !selected;
     move.disabled = rotate.disabled = !selected || busy || faceMode || excluded.has(selected) || !!(isolated && isolated !== selected);
     saveProject.disabled = !source || busy;
+    autoUvButton.disabled = restoreUvButton.disabled = busy || !sourceModel;
+    restoreUvButton.hidden = !uvModel;
+    cancelUv.hidden = !unwrapping;
     undoButton.disabled = busy || !undo.length;
     redoButton.disabled = busy || !redo.length;
     objectPick.disabled = facePick.disabled = !model || busy;
@@ -155,8 +184,11 @@ function start() {
     geometryBake.disabled = utilityBake.disabled = busy;
     aoRadius.disabled = aoRays.disabled = aoSampling.disabled = busy || !geometryBake.checked;
     get('ao-settings').hidden = !geometryBake.checked;
-    const eligible = model && !model.uvIssue && (scope.value === 'scene' || !!selected);
+    const targets = model?.parts.filter(part => scope.value === 'scene' || part.id === selected) ?? [];
+    const eligible = !model?.uvIssue && targets.length > 0 && targets.every(part => !!part.geometry.uv);
     bake.disabled = !eligible || busy;
+    bake.title = targets.length && !eligible ? 'Generate UVs with Auto UV to bake this target.' : '';
+    downloadGlb.disabled = exporting || !result;
     cancelBake.hidden = progress.hidden = !baking;
   }
 
@@ -347,7 +379,8 @@ function start() {
     get('model-name').textContent = model.name;
     get('object-count').textContent = String(sourceModel?.parts.length ?? model.parts.length);
     const uvCount = model.parts.filter(part => !!part.geometry.uv).length;
-    uvStatus.textContent = model.uvIssue ?? `${uvCount} / ${model.parts.length} ${groups.length ? 'regions' : 'objects'} have UV0`;
+    uvStatus.textContent = autoUv ? `Auto UV · ${autoUv.resolution}px scene atlas`
+      : model.uvIssue ?? `${uvCount} / ${model.parts.length} ${groups.length ? 'regions' : 'objects'} have UV0`;
     select(model.parts.find(part => part.id === wanted)?.id ?? model.parts[0].id);
   }
 
@@ -369,7 +402,8 @@ function start() {
       const input = 'source' in requested ? requested.source : requested;
       const incoming = await readModel(input, controller.signal);
       const nextGroups = saved?.groups ?? [];
-      const regions = studioRegions(incoming, nextGroups);
+      const generated = saved?.autoUv && await studioJob('unwrap', { model: incoming, settings: saved.autoUv }, controller.signal);
+      const regions = studioRegions(generated ?? incoming, nextGroups);
       const allowed = new Set([...incoming.parts.map(part => part.id), ...nextGroups.map(group => group.id)]);
       const nextAssignments = new Map<string, MaterialAssignment>();
       const loadedImages: CanvasTexture[] = [];
@@ -394,6 +428,10 @@ function start() {
       }
       source = input;
       sourceModel = incoming;
+      uvModel = generated;
+      autoUv = saved?.autoUv;
+      if (autoUv) { resolution.value = String(autoUv.resolution); padding.value = String(autoUv.padding); }
+      if (saved?.bakeProfile) applyBakeProfile(saved.bakeProfile);
       edgeController.abort();
       edgeController = new AbortController();
       edgeRequests.clear();
@@ -407,7 +445,7 @@ function start() {
       isolated = undefined;
       filter.value = '';
       setFaceMode(false);
-      display(regions, undefined, true);
+      display(regions, saved?.selectedRegion, true);
       releaseTextures();
       message(`Opened ${incoming.name}.`);
     } catch (error) {
@@ -423,32 +461,56 @@ function start() {
     return { format: 's3d', name: 'Field Cargo Crate', bytes: new Uint8Array(await response.arrayBuffer()) };
   }, true);
 
+  async function generateUv() {
+    if (!sourceModel || loading || baking || !padding.reportValidity()) return;
+    const controller = new AbortController();
+    loading = controller;
+    unwrapping = true;
+    refreshControls();
+    const settings = { resolution: Number(resolution.value), padding: padding.valueAsNumber };
+    message('Generating a shared UV atlas…');
+    try {
+      const generated = await studioJob('unwrap', { model: sourceModel, settings }, controller.signal, [], ratio => {
+        message(`Generating a shared UV atlas… ${Math.round(ratio * 100)}%`);
+      });
+      const regions = studioRegions(generated, groups);
+      uvModel = generated;
+      autoUv = settings;
+      display(regions, selected);
+      message(`Generated a ${settings.resolution} × ${settings.resolution} UV atlas.`);
+    } catch (error) {
+      message(controller.signal.aborted ? 'UV generation cancelled.' : error instanceof Error ? error.message : String(error), !controller.signal.aborted);
+    } finally {
+      loading = undefined;
+      unwrapping = false;
+      refreshControls();
+    }
+  }
+
   async function runBake() {
     if (!model || loading || baking || model.uvIssue || !padding.reportValidity() || !aoRadius.reportValidity()) return;
-    const parts = scope.value === 'scene' ? model.parts : model.parts.filter(part => part.id === selected);
+    const profile = bakeProfile();
+    const parts = profile.scope === 'scene' ? model.parts : model.parts.filter(part => part.id === selected);
     if (!parts.length) return;
     const controller = new AbortController();
     baking = controller;
     progress.value = 0;
     const count = materialBakeChannels(parts.map(part => assignments.get(part.id) ?? defaultMaterial), utilityBake.checked).length
-      + (geometryBake.checked ? 2 : 0);
+      + (profile.geometry ? 2 : 0);
     progress.max = count;
-    const geometry = geometryBake.checked ? { radius: aoRadius.valueAsNumber || 0, rays: Number(aoRays.value),
-      sampling: aoSampling.value === 'full' ? 'full' as const : 'interpolated' as const } : undefined;
     refreshControls();
     message('Checking the current UV layout…');
     try {
       await Promise.all(parts.map(({ id }) => analyzeEdges(id)));
       controller.signal.throwIfAborted();
       const baked = await view.bake(parts.map(part => part.id), model.parts,
-        { size: Number(resolution.value), padding: padding.valueAsNumber, samples: samples.value === '4' ? 4 : 1,
-          geometry, utility: utilityBake.checked },
+        { size: profile.resolution, padding: profile.padding, samples: profile.samples, geometry: profile.geometry, utility: profile.utility },
         controller.signal, (done, stage) => {
         progress.value = done;
         message(stage ?? `Baked ${done} of ${count} maps…`);
       });
       controller.signal.throwIfAborted();
-      bakeName = scope.value === 'scene' ? model.name : parts[0].name;
+      bakeName = profile.scope === 'scene' ? model.name : parts[0].name;
       setResult(baked);
       message(`Baked ${baked.maps.size} maps at ${baked.size} × ${baked.size}.`);
     } catch (error) {
@@ -522,13 +584,14 @@ function start() {
     });
   });
   saveProject.addEventListener('click', () => {
-    if (!source || !model) return;
+    if (!source || !model || !padding.reportValidity() || !aoRadius.reportValidity()) return;
     try {
       const stored = new Map<string, StoredAssignment>();
       for (const [id, { referenceImage, ...assignment }] of assignments) {
         stored.set(id, { ...assignment, referenceImage: (referenceImage?.image as HTMLCanvasElement | undefined)?.toDataURL('image/png') });
       }
-      const blob = new Blob([serializeStudioProject({ source, groups, assignments: stored })], { type: 'application/json' });
+      const blob = new Blob([serializeStudioProject({ source, groups, assignments: stored, autoUv, bakeProfile: bakeProfile(), selectedRegion: selected })],
+        { type: 'application/json' });
       if (blob.size > projectFileLimit) throw new Error('The embedded project exceeds 128 MiB.');
       download(blob, `${fileName(model.name)}.pms.json`);
       message('Saved the editable Material Studio project.');
@@ -547,7 +610,7 @@ function start() {
     if (changedGroups) {
       setFaceMode(false);
       isolated = undefined;
-      display(studioRegions(sourceModel, groups), state.selected);
+      display(studioRegions(workingModel(), groups), state.selected);
     } else {
       setResult();
       for (const { id } of model.parts) if (previous.get(id) !== assignments.get(id)) {
@@ -591,7 +654,7 @@ function start() {
       faces: [...faceSelection.faces].sort((a, b) => a - b) };
     try {
       const next = [...groups, group];
-      const regions = studioRegions(sourceModel, next);
+      const regions = studioRegions(workingModel(), next);
       remember();
       groups = next;
       if (assignments.has(part.id)) assignments.set(id, assignments.get(part.id)!);
@@ -608,7 +671,7 @@ function start() {
     if (group && sourceModel && name && name !== group.name) {
       remember();
       groups = groups.map(item => item === group ? { ...item, name } : item);
-      display(studioRegions(sourceModel, groups), group.id);
+      display(studioRegions(workingModel(), groups), group.id);
       releaseTextures();
     } else if (group) groupName.value = group.name;
   });
@@ -621,7 +684,7 @@ function start() {
     excluded.delete(group.id);
     if (isolated === group.id) isolated = undefined;
     setFaceMode(false);
-    display(studioRegions(sourceModel, groups), group.partId);
+    display(studioRegions(workingModel(), groups), group.partId);
     releaseTextures();
     message(`Returned ${group.faces.length} polygons to their source object.`);
   });
@@ -763,6 +826,15 @@ function start() {
   geometryBake.addEventListener('change', refreshControls);
   bake.addEventListener('click', runBake);
   cancelBake.addEventListener('click', () => baking?.abort());
+  autoUvButton.addEventListener('click', generateUv);
+  cancelUv.addEventListener('click', () => { if (unwrapping) loading?.abort(); });
+  restoreUvButton.addEventListener('click', () => {
+    if (!sourceModel || loading || baking) return;
+    uvModel = undefined;
+    autoUv = undefined;
+    display(studioRegions(sourceModel, groups), selected);
+    message('Restored the original UV layout.');
+  });
   channel.addEventListener('change', showAtlas);
   atlasZoom.addEventListener('change', () => { atlasWindow.dataset.zoom = atlasZoom.value; });
   get('download-map').addEventListener('click', () => {
@@ -773,6 +845,32 @@ function start() {
       if (!blob) return message('The browser could not encode the PNG.', true);
       download(blob, `${name}-${suffix}.png`);
     }, 'image/png');
+  });
+  get('download-orm').addEventListener('click', async () => {
+    const output = result, name = fileName(bakeName);
+    if (!output) return;
+    try {
+      const { packOrm } = await import('./baked-export.ts');
+      const canvas = document.createElement('canvas');
+      paintBakeCanvas(canvas, packOrm(output), output.size);
+      canvas.toBlob(blob => {
+        if (blob) download(blob, `${name}-orm.png`);
+        else message('The browser could not encode the ORM PNG.', true);
+      }, 'image/png');
+    } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+  });
+  downloadGlb.addEventListener('click', async () => {
+    if (!result || !model || exporting) return;
+    const source = model, output = result, name = fileName(bakeName);
+    exporting = true;
+    refreshControls();
+    message('Exporting the baked GLB…');
+    try {
+      const { exportBakedGlb } = await import('./baked-export.ts');
+      download(await exportBakedGlb(bakeName, source.parts, output), `${name}-baked.glb`);
+      if (result === output) message('Exported the baked GLB.');
+    } catch (error) { if (result === output) message(error instanceof Error ? error.message : String(error), true); }
+    finally { exporting = false; refreshControls(); }
   });
   void loadDemo();
 }

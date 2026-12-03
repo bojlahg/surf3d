@@ -136,7 +136,8 @@ export function studioRegions(model: StudioModel, groups: readonly FaceGroup[]):
     byPart.delete(part.id);
     const used = new Uint8Array(part.geometry.indices.length / 3);
     const region = (id: string, name: string, faces: Uint32Array): StudioPart => ({ ...part, id, name,
-      sourceId: part.id, sourceFaces: faces, projectionPositions: part.geometry.positions, geometry: faceGeometry(part.geometry, faces) });
+      sourceId: part.id, sourceFaces: faces, projectionPositions: part.projectionPositions ?? part.geometry.positions,
+      geometry: faceGeometry(part.geometry, faces) });
     const children: StudioPart[] = [];
     for (const group of siblings) {
       const sorted = [...group.faces].sort((a, b) => a - b);

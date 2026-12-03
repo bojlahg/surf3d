@@ -2,6 +2,7 @@ import type { MaterialAssignment } from './model.ts';
 import type { FaceGroup } from './face-groups.ts';
 import { getPreset } from './model.ts';
 import { layeredSteelFamily } from './steel-layers.ts';
+import type { AutoUvSettings } from './unwrap.ts';
 
 export const modelFileLimit = 64 * 1024 * 1024;
 export const projectFileLimit = 128 * 1024 * 1024;
@@ -14,10 +15,20 @@ export interface ProjectSource {
 
 export type StoredAssignment = Omit<MaterialAssignment, 'referenceImage'> & { readonly referenceImage?: string };
 
+export interface ProjectBakeProfile extends AutoUvSettings {
+  readonly scope: 'object' | 'scene';
+  readonly samples: 1 | 4;
+  readonly utility: boolean;
+  readonly geometry?: { readonly radius: number; readonly rays: number; readonly sampling: 'interpolated' | 'full' };
+}
+
 export interface StudioProject {
   readonly source: ProjectSource;
   readonly groups: readonly FaceGroup[];
   readonly assignments: ReadonlyMap<string, StoredAssignment>;
+  readonly autoUv?: AutoUvSettings;
+  readonly bakeProfile?: ProjectBakeProfile;
+  readonly selectedRegion?: string;
 }
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -77,6 +88,26 @@ function readAssignment(value: unknown): StoredAssignment {
   return value as unknown as StoredAssignment;
 }
 
+function readAtlas(value: unknown): AutoUvSettings {
+  if (!object(value) || !bounded(value.resolution, 256, 4096) || ![256, 512, 1024, 2048, 4096].includes(value.resolution)
+      || !bounded(value.padding, 0, 32) || !Number.isInteger(value.padding)) throw new Error('Invalid atlas settings.');
+  return { resolution: value.resolution, padding: value.padding };
+}
+
+function readBakeProfile(value: unknown): ProjectBakeProfile {
+  const atlas = readAtlas(value);
+  if (!object(value) || value.scope !== 'object' && value.scope !== 'scene' || value.samples !== 1 && value.samples !== 4
+      || typeof value.utility !== 'boolean') throw new Error('Invalid bake profile.');
+  const { geometry } = value;
+  if (geometry === undefined) return { ...atlas, scope: value.scope, samples: value.samples, utility: value.utility };
+  if (!object(geometry) || !bounded(geometry.radius, 0, Number.MAX_VALUE) || !bounded(geometry.rays, 8, 32)
+      || ![8, 16, 32].includes(geometry.rays) || geometry.sampling !== 'interpolated' && geometry.sampling !== 'full') {
+    throw new Error('Invalid geometry bake settings.');
+  }
+  return { ...atlas, scope: value.scope, samples: value.samples, utility: value.utility,
+    geometry: { radius: geometry.radius, rays: geometry.rays, sampling: geometry.sampling } };
+}
+
 export function parseStudioProject(text: string): StudioProject {
   const file: unknown = JSON.parse(text);
   if (!object(file) || file.format !== 'Surfer3D Material Studio' || file.version !== 1) throw new Error('Unsupported Material Studio project version.');
@@ -97,10 +128,15 @@ export function parseStudioProject(text: string): StudioProject {
     if (!Array.isArray(item) || item.length !== 2 || !string(item[0], 256) || assignments.has(item[0])) throw new Error('Invalid assignment identifier.');
     assignments.set(item[0], readAssignment(item[1]));
   }
-  return { source: { format: source.format, name: source.name, bytes: decode(source.data) }, groups, assignments };
+  const autoUv = file.autoUv === undefined ? undefined : readAtlas(file.autoUv);
+  const bakeProfile = file.bakeProfile === undefined ? undefined : readBakeProfile(file.bakeProfile);
+  const { selectedRegion } = file;
+  if (selectedRegion !== undefined && !string(selectedRegion, 256)) throw new Error('Invalid selected region.');
+  return { source: { format: source.format, name: source.name, bytes: decode(source.data) }, groups, assignments,
+    ...(autoUv && { autoUv }), ...(bakeProfile && { bakeProfile }), ...(selectedRegion && { selectedRegion }) };
 }
 
-export function serializeStudioProject({ source, groups, assignments }: StudioProject) {
+export function serializeStudioProject({ source, groups, assignments, autoUv, bakeProfile, selectedRegion }: StudioProject) {
   return JSON.stringify({ format: 'Surfer3D Material Studio', version: 1,
-    source: { name: source.name, format: source.format, data: encode(source.bytes) }, groups, assignments: [...assignments] });
+    source: { name: source.name, format: source.format, data: encode(source.bytes) }, groups, assignments: [...assignments], autoUv, bakeProfile, selectedRegion });
 }
