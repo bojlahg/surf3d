@@ -100,14 +100,15 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
   let mask = 1;
   let previewScale = 1;
   let baked: { result: BakeResult; material: MeshPhysicalMaterial } | undefined;
-  let pending = 0, busy = false, pickFaces = false;
+  let pending = 0, busy = false, pickFaces = false, visible = true;
   const animated = new Set<string>();
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
 
   function draw() {
-    if (pending) return;
+    if (pending || !visible) return;
     pending = requestAnimationFrame(time => {
       pending = 0;
+      if (!visible) return;
       let continueAnimation = false;
       if (!busy && !motion.matches) for (const id of animated) {
         if (mode === 'baked' && baked?.result.parts.has(id)) continue;
@@ -310,6 +311,7 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
       draw();
     },
     setPreviewScale(value: number) { previewScale = value; resize(); },
+    setVisible(value: boolean) { visible = value; if (visible) resize(); },
     setGizmoMode(value: 'translate' | 'rotate') { gizmoMode = value; gizmo.setMode(value); configureGizmo(); draw(); },
     setGizmoSpace(value: 'local' | 'world') { gizmoSpace = value; configureGizmo(); draw(); },
     setBusy(value: boolean) { busy = value; gizmo.enabled = !busy && !pickFaces; draw(); },
@@ -320,12 +322,12 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
       if (selection && (selection === previous || selection === id) && !gizmo.dragging) select(selection);
     },
     bake(partIds: readonly string[], parts: readonly StudioPart[], options: BakeOptions, signal: AbortSignal,
-      progress: (done: number, stage?: string) => void) {
+      progress: (done: number, stage?: string) => void, uv?: BakeResult['uv']) {
       const targets = partIds.map(id => {
         const { part, mesh, assignment, edges, decals } = views.get(id)!;
         return { part, geometry: mesh.geometry, assignment, edges, decals };
       });
-      return bakeTextures(renderer, targets, parts, options, signal, progress);
+      return bakeTextures(renderer, targets, parts, options, signal, progress, uv);
     },
     setAssignment(id: string, value: MaterialAssignment) {
       const entry = views.get(id)!;

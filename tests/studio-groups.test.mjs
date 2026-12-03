@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { bakeTargetParts } from '../src/material-studio/bake-data.ts';
 import { faceGroupEdit, faceNeighborhood, selectFaces, studioRegions } from '../src/material-studio/face-groups.ts';
 import { assignPreset } from '../src/material-studio/model.ts';
 import { parseStudioProject, serializeStudioProject } from '../src/material-studio/project-file.ts';
@@ -44,11 +45,23 @@ test('group edits distinguish assigning, splitting, merging and ambiguous overla
   assert.equal(faceGroupEdit([group], selection(0, 2)).kind, 'conflict');
 });
 
+test('whole-model bakes include every part and selected-object bakes include every source region', () => {
+  const linked = { ...part, id: 'linked' };
+  const { parts } = studioRegions({ ...model, parts: [part, linked] }, [group]);
+  const ids = (target, selection) => bakeTargetParts(parts, target, selection).map(part => part.id);
+  assert.deepEqual(ids('scene'), [part.id, group.id, linked.id]);
+  assert.deepEqual(ids('object', group.id), [part.id, group.id]);
+  assert.deepEqual(ids('object', part.id), [part.id, group.id]);
+  assert.deepEqual(ids('object', linked.id), [linked.id]);
+  assert.deepEqual(ids('region', group.id), [group.id]);
+  assert.deepEqual(ids('object'), []);
+});
+
 test('portable projects round-trip source and independent instances of one material preset', () => {
   const source = { name: 'Fixture', format: 'glb', bytes: Uint8Array.from({ length: 27_503 }, (_, i) => i & 255) };
   const groupAssignment = { ...assignPreset('oak'), rotation: [0, 0, 1, 0], offset: [0.1, 0.2, 0.3], size: 0.82 };
   const assignments = new Map([[part.id, JSON.parse(JSON.stringify(assignPreset('oak')))], [group.id, JSON.parse(JSON.stringify(groupAssignment))]]);
-  const project = { source, groups: [group], assignments };
+  const project = { source, groups: [group], assignments, bakeProfile: { scope: 'region', resolution: 512, padding: 4, samples: 1, utility: false } };
   const data = serializeStudioProject(project);
   assert.deepEqual(parseStudioProject(data), project);
   assert.throws(() => parseStudioProject(data.replace('"version":1', '"version":9')), /version/);

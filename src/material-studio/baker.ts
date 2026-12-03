@@ -1,6 +1,7 @@
 import { Camera, Color, Mesh, Scene, WebGLRenderTarget } from 'three';
 import type { BufferGeometry, WebGLRenderer } from 'three';
 import { createBakeResolve } from './bake-resolve.ts';
+import { BakeUvError } from './bake-data.ts';
 import type { measureBakeUv } from './bake-data.ts';
 import { studioJob } from './jobs.ts';
 import { channels, createBakeMaterial, shaderChannels } from './material-shader.ts';
@@ -57,11 +58,17 @@ function occupiedTiles(targets: readonly BakeTarget[], zoom: number, count: numb
   return [...occupied.keys()].filter(i => occupied[i]).map(i => [i % count, Math.floor(i / count)] as const);
 }
 
-export async function bakeTextures(renderer: WebGLRenderer, targets: readonly BakeTarget[], parts: readonly StudioPart[], options: BakeOptions,
-  signal: AbortSignal, progress: (done: number, stage?: string) => void): Promise<BakeResult> {
-  const { size, padding, samples, geometry } = options;
-  const uv = await studioJob('validate', { parts: targets.map(({ part: { name, scale, geometry: { uv, indices, positions } } }) =>
+export async function prepareBakeUv(parts: readonly StudioPart[], signal: AbortSignal) {
+  const report = await studioJob('validate', { parts: parts.map(({ name, scale, geometry: { uv, indices, positions } }) =>
     ({ name, scale, geometry: { uv, indices, positions } })) }, signal);
+  if ('error' in report) throw new BakeUvError(report.error);
+  return report.uv;
+}
+
+export async function bakeTextures(renderer: WebGLRenderer, targets: readonly BakeTarget[], parts: readonly StudioPart[], options: BakeOptions,
+  signal: AbortSignal, progress: (done: number, stage?: string) => void, preparedUv?: BakeResult['uv']): Promise<BakeResult> {
+  const { size, padding, samples, geometry } = options;
+  const uv = preparedUv ?? await prepareBakeUv(targets.map(({ part }) => part), signal);
   const camera = new Camera(), scene = new Scene();
   const materials = targets.map(({ part, geometry, assignment, edges, decals }) => {
     const projection = projectionGeometry(part.projectionPositions ?? part.geometry.positions);

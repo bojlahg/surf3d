@@ -1,3 +1,4 @@
+import type { BakeScope } from './bake-data.ts';
 import type { MaterialAssignment } from './model.ts';
 import type { FaceGroup } from './face-groups.ts';
 import { getPreset } from './model.ts';
@@ -18,7 +19,7 @@ export interface ProjectSource {
 export type StoredAssignment = Omit<MaterialAssignment, 'referenceImage'> & { readonly referenceImage?: string };
 
 export interface ProjectBakeProfile extends AutoUvSettings {
-  readonly scope: 'object' | 'scene';
+  readonly scope: BakeScope;
   readonly samples: 1 | 4;
   readonly utility: boolean;
   readonly geometry?: { readonly radius: number; readonly rays: number; readonly sampling: 'interpolated' | 'full' };
@@ -117,7 +118,7 @@ function readAtlas(value: unknown): AutoUvSettings {
 
 function readBakeProfile(value: unknown): ProjectBakeProfile {
   const atlas = readAtlas(value);
-  if (!object(value) || value.scope !== 'object' && value.scope !== 'scene' || value.samples !== 1 && value.samples !== 4
+  if (!object(value) || value.scope !== 'object' && value.scope !== 'scene' && value.scope !== 'region' || value.samples !== 1 && value.samples !== 4
       || typeof value.utility !== 'boolean') throw new Error('Invalid bake profile.');
   const { geometry } = value;
   if (geometry === undefined) return { ...atlas, scope: value.scope, samples: value.samples, utility: value.utility };

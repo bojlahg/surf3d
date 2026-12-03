@@ -55,5 +55,5 @@ export function loadSurferModel(text: string): StudioModel {
       position: objectTransformFunctions([0, 0, 0], transform).point(part.position), rotation: transform.quaternion, scale: transform.scale });
   }
   if (!parts.length) throw new Error('The project has no generated surfaces.');
-  return { name, parts, uvIssue: atlas?.packingError ?? (atlas ? undefined : 'Generate and apply a UV layout in Surfer3D before baking this model.') };
+  return { name, parts, uvIssue: atlas?.packingError ?? (atlas ? undefined : 'This project has no saved UV layout.') };
 }

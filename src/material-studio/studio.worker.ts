@@ -1,5 +1,5 @@
-import { dilateBakePixels, measureBakeUv, validateBakeUv } from './bake-data.ts';
-import type { BakeUvGeometry } from './bake-data.ts';
+import { BakeUvError, dilateBakePixels, measureBakeUv, validateBakeUv } from './bake-data.ts';
+import type { BakeUvGeometry, BakeUvValidation } from './bake-data.ts';
 import { bakeGeometryMaps } from './geometry-bake.ts';
 import type { GeometryBakeOptions, GeometryMaps } from './geometry-bake.ts';
 import { buildEdgeField } from './edge-fields.ts';
@@ -11,7 +11,7 @@ import type { AutoUvSettings } from './unwrap.ts';
 
 export interface StudioJobs {
   load: { request: { text: string }; result: StudioModel };
-  validate: { request: { parts: readonly BakeUvGeometry[] }; result: ReturnType<typeof measureBakeUv> };
+  validate: { request: { parts: readonly BakeUvGeometry[] }; result: BakeUvValidation };
   pad: { request: { pixels: Uint8Array<ArrayBuffer>; size: number; padding: number }; result: Uint8Array<ArrayBuffer> };
   geometry: { request: { parts: readonly StudioPart[]; targets: readonly string[]; options: GeometryBakeOptions }; result: GeometryMaps };
   edges: { request: { geometry: PartGeometry }; result: EdgeField };
@@ -34,8 +34,13 @@ self.addEventListener('message', ({ data }: MessageEvent<Request>) => {
     if (data.kind === 'load') {
       sendModel(loadSurferModel(data.text));
     } else if (data.kind === 'validate') {
-      validateBakeUv(data.parts);
-      self.postMessage({ result: measureBakeUv(data.parts) });
+      try {
+        validateBakeUv(data.parts);
+        self.postMessage({ result: { uv: measureBakeUv(data.parts) } });
+      } catch (error) {
+        if (!(error instanceof BakeUvError)) throw error;
+        self.postMessage({ result: { error: error.message } });
+      }
     } else if (data.kind === 'geometry') {
       const result = bakeGeometryMaps(data.parts, data.targets, data.options, progress => self.postMessage({ progress }));
       self.postMessage({ result }, { transfer: [result.ao.buffer, result.curvature.buffer] });

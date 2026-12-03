@@ -13,6 +13,19 @@ export interface BakeUvGeometry extends BakePartUv {
   readonly geometry: BakePartUv['geometry'] & Pick<StudioPart['geometry'], 'positions'>;
 }
 
+export type BakeScope = 'scene' | 'object' | 'region';
+
+export function bakeTargetParts(parts: readonly StudioPart[], scope: BakeScope, selected?: string) {
+  if (scope === 'scene') return parts;
+  const region = parts.find(part => part.id === selected);
+  if (!region) return [];
+  if (scope === 'region') return [region];
+  const source = region.sourceId ?? region.id;
+  return parts.filter(part => (part.sourceId ?? part.id) === source);
+}
+
+export class BakeUvError extends Error {}
+
 export function measureBakeUv(parts: readonly BakeUvGeometry[]) {
   let uvArea = 0, surfaceArea = 0, stretchedArea = 0;
   for (const { geometry: { indices, positions, uv }, scale = 1 } of parts) {
@@ -39,25 +52,27 @@ export function measureBakeUv(parts: readonly BakeUvGeometry[]) {
   return { uvArea, surfaceArea, stretchedFraction: surfaceArea ? stretchedArea / surfaceArea : 0 };
 }
 
+export type BakeUvValidation = { readonly uv: ReturnType<typeof measureBakeUv> } | { readonly error: string };
+
 export function validateBakeUv(parts: readonly BakePartUv[]) {
   const triangles: { name: string; points: Vec2[]; low: Vec2; high: Vec2 }[] = [];
   for (const { name, geometry: { uv, indices } } of parts) {
-    if (!uv) throw new Error(`${name} has no UV0 layout.`);
-    if (uv.some(value => !Number.isFinite(value) || value < 0 || value > 1)) throw new Error(`${name} has UVs outside the 0–1 atlas.`);
+    if (!uv) throw new BakeUvError(`${name} has no UV0 layout.`);
+    if (uv.some(value => !Number.isFinite(value) || value < 0 || value > 1)) throw new BakeUvError(`${name} has UVs outside the 0–1 atlas.`);
     for (let i = 0; i < indices.length; i += 3) {
       const points = Array.from({ length: 3 }, (_, corner): Vec2 => {
         const offset = indices[i + corner] * 2;
         return [uv[offset], uv[offset + 1]];
       });
       if (!points.every(point => point.every(Number.isFinite)) || Math.abs(orientUv(points[0], points[1], points[2])) <= 1e-14) {
-        throw new Error(`${name} has a degenerate UV triangle.`);
+        throw new BakeUvError(`${name} has a degenerate UV triangle.`);
       }
       triangles.push({ name, points, ...uvBounds(points) });
     }
   }
   visitUvOverlaps(triangles, (a, b) => {
     const where = a.name === b.name ? a.name : `${a.name} and ${b.name}`;
-    throw new Error(`Overlapping UV triangles in ${where}. Bake linked copies individually, or separate overlapping charts in the source UV layout.`);
+    throw new BakeUvError(`Overlapping UV triangles in ${where}.`);
   });
 }
 

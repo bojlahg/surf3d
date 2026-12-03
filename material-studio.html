@@ -18,9 +18,13 @@
         <button id="redo-edit" type="button" title="Redo (Ctrl+Shift+Z)">Redo</button>
         <button id="load-demo" type="button">Demo crate</button>
       </div>
+      <div class="segments workspace-tabs" role="tablist" aria-label="Material Studio workspace">
+        <button id="model-tab" type="button" role="tab" aria-controls="model-panel" aria-selected="true">Model</button>
+        <button id="bake-tab" type="button" role="tab" aria-controls="bake-panel" aria-selected="false" tabindex="-1">Baked maps</button>
+      </div>
       <output id="model-name" class="model-name"></output>
     </header>
-    <main>
+    <main id="model-panel" role="tabpanel" aria-labelledby="model-tab">
       <aside class="catalog">
         <section aria-labelledby="objects-title">
           <h2 id="objects-title">Objects <output id="object-count"></output></h2>
@@ -60,7 +64,7 @@
           <select id="preview-mode" aria-label="Preview mode">
             <option value="studio">Studio · live</option>
             <option value="base">Base color</option>
-            <option value="baked" disabled>Baked maps</option>
+            <option value="baked" disabled>Baked materials</option>
             <option value="mask">Layer masks</option>
           </select>
           <select id="mask-channel" aria-label="Layer mask" hidden>
@@ -194,7 +198,10 @@
         <section aria-labelledby="bake-title">
           <h2 id="bake-title">Bake textures</h2>
           <div class="bake-fields">
-            <label>Target <select id="bake-scope"><option value="object">Selected object</option><option value="scene">Scene atlas</option></select></label>
+            <label>Target <select id="bake-scope">
+              <option value="scene" selected>Whole model</option><option value="object">Selected object</option><option value="region">Selected region</option>
+            </select></label>
+            <p id="bake-target-info"></p>
             <label>Resolution <select id="bake-resolution"><option>256</option><option>512</option><option selected>1024</option><option>2048</option><option>4096</option></select></label>
             <label>Material sampling <select id="bake-samples"><option value="1">1 sample</option><option value="4" selected>4 samples</option></select></label>
             <label>Padding (px) <input id="bake-padding" type="number" min="0" max="32" value="4" required /></label>
@@ -210,29 +217,49 @@
               <label>AO rays <select id="ao-rays"><option>8</option><option selected>16</option><option>32</option></select></label>
               <label>AO sampling <select id="ao-sampling"><option value="interpolated">Interpolated</option><option value="full">Full resolution</option></select></label>
             </div>
-            <button class="primary" id="bake" type="button">Bake current UVs</button>
+            <button class="primary" id="bake" type="button">Bake textures</button>
             <button id="cancel-bake" type="button" hidden>Cancel bake</button>
+            <button id="open-bake-results" type="button" hidden>Open baked maps</button>
           </div>
           <progress id="bake-progress" max="6" value="0" hidden></progress>
-          <div id="bake-results" hidden>
-            <p id="baked-density"></p>
-            <p id="baked-stretch" hidden></p>
-            <label>Map <select id="baked-channel"></select></label>
-            <label id="normal-options" hidden>Normal PNG Y <select id="normal-y">
-              <option value="up">OpenGL (+Y)</option><option value="down">DirectX (−Y)</option>
-            </select></label>
-            <label>Zoom <select id="atlas-zoom"><option value="fit">Fit</option><option value="actual">100%</option></select></label>
-            <div id="atlas-window" data-zoom="fit"><canvas id="baked-atlas" width="256" height="256" aria-label="Baked texture preview"></canvas></div>
-            <div class="button-row">
-              <button id="download-map" type="button">Download PNG</button>
-              <button id="download-orm" type="button">ORM PNG</button>
-              <button id="download-unity" type="button">Unity URP PNG</button>
-              <button id="download-glb" type="button">Baked GLB</button>
-            </div>
-          </div>
         </section>
       </aside>
     </main>
+    <section id="bake-panel" role="tabpanel" aria-labelledby="bake-tab" hidden>
+      <div id="bake-empty" class="bake-empty">
+        <div><h2>No baked maps yet</h2><p>Bake textures in the Model tab to preview and download them here.</p></div>
+      </div>
+      <div id="bake-results" hidden>
+        <aside class="bake-map-panel" aria-label="Baked maps and export">
+          <h2 id="baked-name"></h2>
+          <p id="baked-summary"></p>
+          <p id="baked-density"></p>
+          <p id="baked-stretch" hidden></p>
+          <select id="baked-channel" size="6" aria-label="Baked map channel"></select>
+          <label id="normal-options" hidden>Normal PNG Y <select id="normal-y">
+            <option value="up">OpenGL (+Y)</option><option value="down">DirectX (−Y)</option>
+          </select></label>
+          <button class="primary" id="download-map" type="button">Download map PNG</button>
+          <div class="button-row">
+            <button id="download-orm" type="button">ORM PNG</button>
+            <button id="download-unity" type="button">Unity URP PNG</button>
+            <button id="download-glb" type="button">Baked GLB</button>
+          </div>
+        </aside>
+        <section class="atlas-preview" aria-labelledby="atlas-label">
+          <div class="atlas-toolbar">
+            <strong id="atlas-label"></strong>
+            <label>Zoom <select id="atlas-zoom">
+              <option value="fit">Fit</option><option value="half">50%</option><option value="actual">100%</option><option value="double">200%</option>
+            </select></label>
+            <button id="view-baked-model" type="button">View baked model</button>
+          </div>
+          <div id="atlas-window" data-zoom="fit" tabindex="0" aria-label="Scrollable texture preview">
+            <div class="atlas-stage"><canvas id="baked-atlas" width="1" height="1" aria-labelledby="atlas-label"></canvas></div>
+          </div>
+        </section>
+      </div>
+    </section>
     <footer><output id="status" role="status">Opening demo crate…</output><span id="uv-status"></span></footer>
     <script type="module" src="/src/material-studio/main.ts"></script>
   </body>
