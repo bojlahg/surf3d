@@ -1,5 +1,7 @@
 import type { Vec3 } from '../core/model.ts';
 import { cross, dot, magnitude, normalize, sub } from '../core/vector.ts';
+import { buildBoundsTree } from './bounds-tree.ts';
+import type { BoundsTree } from './bounds-tree.ts';
 
 const axes = [0, 1, 2] as const;
 
@@ -13,23 +15,8 @@ export function geometryTriangle(a: Vec3, b: Vec3, c: Vec3) {
 }
 
 export type AoTriangle = ReturnType<typeof geometryTriangle>;
-type Tree = { min: Vec3; max: Vec3 } & ({ faces: AoTriangle[] } | { left: Tree; right: Tree });
+type Tree = BoundsTree<AoTriangle>;
 type Ray = { origin: Vec3; direction: Vec3; inverse: Vec3 };
-
-function tree(faces: AoTriangle[]): Tree {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (const face of faces) for (const axis of axes) {
-    min[axis] = Math.min(min[axis], face.min[axis]);
-    max[axis] = Math.max(max[axis], face.max[axis]);
-  }
-  if (faces.length <= 8) return { min, max, faces };
-  const size = sub(max, min);
-  const axis = axes.reduce((best, i) => size[i] > size[best] ? i : best);
-  faces.sort((a, b) => a.min[axis] - b.min[axis] + (a.max[axis] - b.max[axis]));
-  const center = faces.length >> 1;
-  return { min, max, left: tree(faces.slice(0, center)), right: tree(faces.slice(center)) };
-}
 
 function reaches(ray: Ray, box: Tree, closest: number) {
   let near = 0, far = closest;
@@ -66,13 +53,13 @@ function distance({ origin, direction }: Ray, face: AoTriangle, closest: number,
 function nearest(ray: Ray, node: Tree, closest: number, source: AoTriangle, bias: number): number {
   if (!reaches(ray, node, closest)) return closest;
   if ('left' in node) return nearest(ray, node.right, nearest(ray, node.left, closest, source, bias), source, bias);
-  for (const face of node.faces) if (face !== source) closest = distance(ray, face, closest, bias);
+  for (const face of node.items) if (face !== source) closest = distance(ray, face, closest, bias);
   return closest;
 }
 
 export function ambientOcclusion(faces: readonly AoTriangle[], radius: number, samples: number, bias: number) {
   if (!faces.length) return () => 1;
-  const index = tree([...faces]);
+  const index = buildBoundsTree([...faces]);
   const directions = Array.from({ length: samples }, (_, i): Vec3 => {
     const area = (i + 0.5) / samples;
     const phi = i * Math.PI * (3 - Math.sqrt(5));

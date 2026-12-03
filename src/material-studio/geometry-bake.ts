@@ -5,6 +5,7 @@ import { add, cross, dot, magnitude, normalize, sub } from '../core/vector.ts';
 import { ambientOcclusion, geometryTriangle } from './ao-rays.ts';
 import type { AoTriangle } from './ao-rays.ts';
 import { dilateBakePixels } from './bake-data.ts';
+import { createCurvatureField } from './curvature.ts';
 import type { StudioPart } from './model.ts';
 
 export interface GeometryBakeOptions {
@@ -24,7 +25,6 @@ type Corners = readonly [number, number, number];
 interface Face {
   readonly triangle: AoTriangle;
   readonly corners: Corners;
-  readonly bends: [number, number, number];
 }
 
 const cap = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -41,7 +41,7 @@ function prepare(part: StudioPart, origin: Vec3, target: boolean) {
     const [a, b, c] = corners;
     const triangle = geometryTriangle(points[a], points[b], points[c]);
     if (triangle.doubleArea === 0) continue;
-    faces.push({ triangle, corners, bends: [0, 0, 0] });
+    faces.push({ triangle, corners });
     if (target && !normals) {
       const area = cross(triangle.ab, triangle.ac);
       for (const vertex of corners) sampleNormals[vertex] = add(sampleNormals[vertex], area);
@@ -53,85 +53,15 @@ function prepare(part: StudioPart, origin: Vec3, target: boolean) {
   return { part, points, faces, normals: sampleNormals, target };
 }
 
-function curvatureField(points: readonly Vec3[], faces: readonly Face[]) {
-  const { min, max } = bounds(points);
-  const width = Math.max(magnitude(sub(max, min)) * 0.038, 1e-10);
-  const epsilon = Math.max(width * 2e-5, 1e-12);
-  const welded = new Map<string, number>();
-  const ids = points.map(point => {
-    const key = sub(point, min).map(value => Math.round(value / epsilon)).join(',');
-    const previous = welded.get(key);
-    if (previous !== undefined) return previous;
-    const id = welded.size;
-    welded.set(key, id);
-    return id;
-  });
-  const area = new Float64Array(welded.size), curve = new Float64Array(welded.size);
-  type EdgeSide = { face: Face; side: number; start: number; end: number };
-  const edges = new Map<string, EdgeSide[]>();
-  for (const face of faces) for (let side = 0; side < 3; side++) {
-    const start = ids[face.corners[side]], end = ids[face.corners[(side + 1) % 3]];
-    area[start] += face.triangle.doubleArea / 6;
-    if (start === end) continue;
-    const key = start < end ? `${start}:${end}` : `${end}:${start}`;
-    const entry = { face, side, start, end };
-    const sides = edges.get(key);
-    if (sides) sides.push(entry);
-    else edges.set(key, [entry]);
-  }
-  for (const sides of edges.values()) {
-    if (sides.length !== 2 || sides[0].start !== sides[1].end) continue;
-    const [first, second] = sides;
-    const na = first.face.triangle.normal, nb = second.face.triangle.normal;
-    const direction = sub(points[first.face.corners[(first.side + 1) % 3]], points[first.face.corners[first.side]]);
-    const length = magnitude(direction);
-    const angle = Math.atan2(dot(cross(na, nb), normalize(direction)), dot(na, nb));
-    if (Math.abs(angle) < 1e-5) continue;
-    if (Math.abs(angle) > 0.53) {
-      // Hard creases get a distance falloff inside their incident faces.
-      first.face.bends[first.side] = second.face.bends[second.side] = angle;
-    } else {
-      // Integrated signed curvature at welded vertices keeps smooth bends continuous across UV seams.
-      curve[first.start] += angle * length;
-      curve[first.end] += angle * length;
-    }
-  }
-  return { width, values: ids.map(id => area[id] ? cap(curve[id] * width / (4 * area[id]), -1, 1) : 0) };
-}
-
 function sceneCurvature(scene: readonly ReturnType<typeof prepare>[]) {
-  const bySource = new Map<string, ReturnType<typeof prepare>[]>();
-  for (const item of scene) {
-    const id = item.part.sourceId ?? item.part.id;
-    const regions = bySource.get(id) ?? [];
-    regions.push(item);
-    bySource.set(id, regions);
+  const bySource = new Map<string, AoTriangle[]>();
+  for (const { part, target } of scene) if (target) bySource.set(part.sourceId ?? part.id, []);
+  // Include every region of a source object so material boundaries cannot interrupt its field.
+  for (const { part, faces } of scene) {
+    const triangles = bySource.get(part.sourceId ?? part.id);
+    if (triangles) for (const { triangle } of faces) triangles.push(triangle);
   }
-  const fields = new Map<string, ReturnType<typeof curvatureField>>();
-  for (const regions of bySource.values()) {
-    if (!regions.some(region => region.target)) continue;
-    if (regions.length === 1) {
-      const [region] = regions;
-      fields.set(region.part.id, curvatureField(region.points, region.faces));
-      continue;
-    }
-    // Polygon assignments partition materials. Geometry fields still see the entire source object.
-    const points: Vec3[] = [], faces: Face[] = [], offsets: number[] = [];
-    for (const region of regions) {
-      const offset = points.length;
-      offsets.push(offset);
-      for (const point of region.points) points.push(point);
-      for (const face of region.faces) {
-        const [a, b, c] = face.corners;
-        faces.push({ ...face, corners: [a + offset, b + offset, c + offset] });
-      }
-    }
-    const { width, values } = curvatureField(points, faces);
-    for (const [index, region] of regions.entries()) if (region.target) {
-      fields.set(region.part.id, { width, values: values.slice(offsets[index], offsets[index] + region.points.length) });
-    }
-  }
-  return fields;
+  return new Map(Array.from(bySource, ([id, faces]) => [id, createCurvatureField(faces)]));
 }
 
 function mixPoint(a: Vec3, b: Vec3, c: Vec3, x: number, y: number, z: number): Vec3 {
@@ -192,18 +122,17 @@ export function bakeGeometryMaps(parts: readonly StudioPart[], targets: readonly
   for (const { part, normals, faces, target } of scene) {
     if (!target) continue;
     const uv = part.geometry.uv!;
-    const field = curvatureFields.get(part.id)!;
+    const field = curvatureFields.get(part.sourceId ?? part.id)!;
     for (const face of faces) {
-      const { corners: [ia, ib, ic], triangle, bends } = face;
+      const { corners: [ia, ib, ic], triangle } = face;
       const ax = uv[ia * 2] * size - 0.5, ay = uv[ia * 2 + 1] * size - 0.5;
       const bx = uv[ib * 2] * size - 0.5, by = uv[ib * 2 + 1] * size - 0.5;
       const cx = uv[ic * 2] * size - 0.5, cy = uv[ic * 2 + 1] * size - 0.5;
       const determinant = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
       const x0 = cap(Math.ceil(Math.min(ax, bx, cx)), 0, size - 1), x1 = cap(Math.floor(Math.max(ax, bx, cx)), 0, size - 1);
       const y0 = cap(Math.ceil(Math.min(ay, by, cy)), 0, size - 1), y1 = cap(Math.floor(Math.max(ay, by, cy)), 0, size - 1);
-      const { a, b, c, normal, doubleArea } = triangle;
-      const heights = [doubleArea / magnitude(triangle.ab), doubleArea / magnitude(sub(c, b)), doubleArea / magnitude(triangle.ac)];
-      const values = [field.values[ia], field.values[ib], field.values[ic]];
+      const { a, b, c, normal } = triangle;
+      const sampleCurvature = field(triangle);
       const vAt = (x: number, y: number) => ((x - ax) * (cy - ay) - (y - ay) * (cx - ax)) / determinant;
       const wAt = (x: number, y: number) => ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / determinant;
       const visibilityAt = (u: number, v: number, w: number) => {
@@ -221,15 +150,8 @@ export function bakeGeometryMaps(parts: readonly StudioPart[], targets: readonly
           const v = vAt(x, y), w = wAt(x, y);
           const u = 1 - v - w;
           if (Math.min(u, v, w) < -1e-9) continue;
-          const weights = [w, u, v];
-          let convex = 0, concave = 0;
-          for (let side = 0; side < 3; side++) if (bends[side]) {
-            const t = cap(1 - weights[side] * heights[side] / field.width, 0, 1);
-            const bend = bends[side] * (2 / Math.PI) * t * t * (3 - 2 * t);
-            convex = Math.max(convex, bend);
-            concave = Math.min(concave, bend);
-          }
-          const k = cap(u * values[0] + v * values[1] + w * values[2] + convex + concave, -1, 1);
+          const k = cap(sampleCurvature?.(u * a[0] + v * b[0] + w * c[0], u * a[1] + v * b[1] + w * c[1],
+            u * a[2] + v * b[2] + w * c[2]) ?? 0, -1, 1);
           const offset = 4 * (y * size + x);
           const visibility = Math.round((grid ? grid.at(x, y) : visibilityAt(u, v, w)) * 255);
           const curvatureByte = Math.round((0.5 + 0.5 * k) * 255);
