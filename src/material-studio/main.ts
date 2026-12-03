@@ -20,7 +20,7 @@ import type { AutoUvSettings } from './unwrap.ts';
 import { pickedEdge, principalAxis, trianglePoints } from './orientation.ts';
 import { decalFrame, maxDecals } from './decals.ts';
 import type { Decal } from './decals.ts';
-import { createStudioViewport } from './viewport.ts';
+import { createStudioViewport, geometryPreviewChannels, isGeometryPreviewMode } from './viewport.ts';
 import type { PreviewMode } from './viewport.ts';
 
 const demoUrl = new URL('../../examples/game-props/field-cargo-crate.s3d', import.meta.url);
@@ -66,6 +66,7 @@ function start() {
   const maskChannel = get<HTMLSelectElement>('mask-channel');
   const previewScale = get<HTMLSelectElement>('preview-scale');
   const resultPane = get('bake-results'), channel = get<HTMLSelectElement>('baked-channel'), atlas = get<HTMLCanvasElement>('baked-atlas');
+  const viewBakedModel = get<HTMLButtonElement>('view-baked-model');
   const modelTab = get<HTMLButtonElement>('model-tab'), bakeTab = get<HTMLButtonElement>('bake-tab');
   const downloadGlb = get<HTMLButtonElement>('download-glb');
   const normalY = get<HTMLSelectElement>('normal-y');
@@ -162,6 +163,13 @@ function start() {
     preview.value = mode;
     maskChannel.hidden = mode !== 'mask';
     view.setMode(mode);
+    refreshControls();
+  }
+
+  function bakedPreviewMode(): PreviewMode {
+    if (channel.value === geometryPreviewChannels.ao) return 'ao';
+    if (channel.value === geometryPreviewChannels.curvature) return 'curvature';
+    return 'baked';
   }
 
   function applyBakeProfile(profile: ProjectBakeProfile) {
@@ -324,7 +332,8 @@ function start() {
     inspector.disabled = busy;
     for (const button of objectButtons.values()) button.disabled = busy;
     for (const button of presetButtons.values()) button.disabled = busy || !selected;
-    move.disabled = rotate.disabled = !selected || busy || faceMode || excluded.has(selected) || !!(isolated && isolated !== selected);
+    move.disabled = rotate.disabled = !selected || busy || faceMode || isGeometryPreviewMode(preview.value)
+      || excluded.has(selected) || !!(isolated && isolated !== selected);
     saveProject.disabled = !source || busy;
     autoUvButton.disabled = restoreUvButton.disabled = busy || !sourceModel;
     restoreUvButton.hidden = !uvModel;
@@ -457,8 +466,11 @@ function start() {
       stretch.hidden = stretchedFraction < 0.005;
       stretch.textContent = `${Math.round(stretchedFraction * 100)}% of the surface has over 4× directional UV stretch.`;
     }
-    preview.options[2].disabled = !next;
-    if (!next && preview.value === 'baked') setPreviewMode('studio');
+    for (const option of preview.options) {
+      if (option.value === 'baked') option.disabled = !next;
+      if (isGeometryPreviewMode(option.value)) option.disabled = !next?.maps.has(geometryPreviewChannels[option.value]);
+    }
+    if (preview.selectedOptions[0]?.disabled) setPreviewMode('studio');
     if (!next) atlas.width = atlas.height = 1;
     view.setBake(next);
     showAtlas();
@@ -470,6 +482,8 @@ function start() {
     if (!result || !pixels) return;
     lastChannel = name;
     get('atlas-label').textContent = name;
+    const mode = bakedPreviewMode();
+    viewBakedModel.textContent = mode === 'ao' ? 'View AO on model' : mode === 'curvature' ? 'View curvature on model' : 'View baked model';
     paintBakeCanvas(atlas, pixels, result.size);
   }
 
@@ -1168,8 +1182,8 @@ function start() {
     });
   }
   get('open-bake-results').addEventListener('click', () => showWorkspace('bake', true));
-  get('view-baked-model').addEventListener('click', () => {
-    setPreviewMode('baked');
+  viewBakedModel.addEventListener('click', () => {
+    setPreviewMode(bakedPreviewMode());
     showWorkspace('model', true);
   });
   atlasZoom.addEventListener('change', () => { atlasWindow.dataset.zoom = atlasZoom.value; });

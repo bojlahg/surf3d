@@ -1,6 +1,6 @@
 import { ACESFilmicToneMapping, Box3, BoxHelper, BufferAttribute, BufferGeometry, Color, DataTexture,
   DirectionalLight, DoubleSide, GridHelper, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, MOUSE,
-  MeshBasicMaterial, Object3D, PerspectiveCamera, PMREMGenerator, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
+  MeshBasicMaterial, Object3D, PerspectiveCamera, PMREMGenerator, Raycaster, Scene, ShaderMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -19,12 +19,42 @@ import type { DecalBindings } from './decal-render.ts';
 import { createPartGeometry, indexSurfaceFaces, uploadEdgeField } from './render-geometry.ts';
 import { layeredSteelFamily } from './steel-layers.ts';
 
-export type PreviewMode = 'studio' | 'base' | 'baked' | 'mask';
+export const geometryPreviewChannels = { ao: 'Ambient occlusion', curvature: 'Curvature' } as const;
+export type GeometryPreviewMode = keyof typeof geometryPreviewChannels;
+export type PreviewMode = 'studio' | 'base' | 'baked' | 'mask' | GeometryPreviewMode;
+
+export function isGeometryPreviewMode(mode: string): mode is GeometryPreviewMode {
+  return Object.hasOwn(geometryPreviewChannels, mode);
+}
+
 type Projection = Pick<MaterialAssignment, 'offset' | 'rotation'>;
 interface FacePick { readonly barycentric?: Vec3; readonly regionId: string }
 
-function bakedMaterial(result: BakeResult, anisotropy: number) {
+function geometryMapMaterial(texture: DataTexture) {
+  return new ShaderMaterial({ side: DoubleSide, toneMapped: false, uniforms: { geometryMap: { value: texture } },
+    vertexShader: /* glsl */`
+      varying vec2 mapUv;
+      void main() {
+        mapUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform sampler2D geometryMap;
+      varying vec2 mapUv;
+      void main() {
+        // Match the atlas preview's grayscale bytes, including mid-gray for zero curvature.
+        gl_FragColor = vec4(vec3(texture2D(geometryMap, mapUv).r), 1.0);
+      }
+    `,
+  });
+}
+
+function createBakedPreview(result: BakeResult, anisotropy: number) {
+  const textures = new Map<BakeChannel, DataTexture>();
   const map = (channel: BakeChannel) => {
+    const cached = textures.get(channel);
+    if (cached) return cached;
     const texture = new DataTexture(result.maps.get(channel)!, result.size, result.size);
     texture.magFilter = LinearFilter;
     texture.minFilter = LinearMipmapLinearFilter;
@@ -32,16 +62,30 @@ function bakedMaterial(result: BakeResult, anisotropy: number) {
     texture.anisotropy = anisotropy;
     if (channel === 'Base color' || channel === 'Emission') texture.colorSpace = SRGBColorSpace;
     texture.needsUpdate = true;
+    textures.set(channel, texture);
     return texture;
   };
   const opacity = result.maps.has('Opacity'), transmission = result.maps.has('Transmission'), emission = result.maps.has('Emission');
-  return new MeshPhysicalMaterial({ side: DoubleSide, map: map('Base color'), normalMap: map('Normal'),
+  const material = new MeshPhysicalMaterial({ side: DoubleSide, map: map('Base color'), normalMap: map('Normal'),
     metalness: 1, metalnessMap: map('Metallic'), roughness: 1, roughnessMap: map('Roughness'),
     aoMap: result.maps.has('Ambient occlusion') ? map('Ambient occlusion') : null,
     transparent: opacity, depthWrite: !opacity, alphaTest: opacity ? 0.005 : 0, alphaMap: opacity ? map('Opacity') : null,
     transmission: Number(transmission), transmissionMap: transmission ? map('Transmission') : null, thickness: 0.035,
     emissive: emission ? 0xffffff : 0x000000, emissiveMap: emission ? map('Emission') : null,
   });
+  const fields = new Map<GeometryPreviewMode, ShaderMaterial>();
+  for (const mode of ['ao', 'curvature'] as const) {
+    const channel = geometryPreviewChannels[mode];
+    if (result.maps.has(channel)) fields.set(mode, geometryMapMaterial(map(channel)));
+  }
+  return {
+    result, material, fields,
+    dispose() {
+      material.dispose();
+      for (const field of fields.values()) field.dispose();
+      for (const texture of textures.values()) texture.dispose();
+    },
+  };
 }
 
 export function createStudioViewport(container: HTMLElement, decalImages: ReadonlyMap<string, HTMLCanvasElement>, onSelect: (id: string | undefined) => void,
@@ -90,6 +134,7 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
   highlighted.renderOrder = 1;
   scene.add(highlighted);
   const geometryPool = new Map<PartGeometry, BufferGeometry>();
+  const unbaked = new MeshBasicMaterial({ color: 0x35434e, side: DoubleSide, toneMapped: false });
   const views = new Map<string, ReturnType<typeof createEntry>>();
   const edgeTextures = new Map<string, DataTexture>();
   const ids = new Map<Object3D, string>();
@@ -99,7 +144,7 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
   let mode: PreviewMode = 'studio';
   let mask = 1;
   let previewScale = 1;
-  let baked: { result: BakeResult; material: MeshPhysicalMaterial } | undefined;
+  let baked: ReturnType<typeof createBakedPreview> | undefined;
   let pending = 0, busy = false, pickFaces = false, visible = true;
   const animated = new Set<string>();
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -110,7 +155,7 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
       pending = 0;
       if (!visible) return;
       let continueAnimation = false;
-      if (!busy && !motion.matches) for (const id of animated) {
+      if (!busy && !motion.matches && !isGeometryPreviewMode(mode)) for (const id of animated) {
         if (mode === 'baked' && baked?.result.parts.has(id)) continue;
         views.get(id)!.uniforms.studioTime.value = time * 0.001;
         continueAnimation = true;
@@ -177,7 +222,7 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
     const uniforms = createMaterialUniforms(assignment, projection.plane, projection.size);
     if (uniforms.studioAnimated.value) animated.add(part.id);
     const studio = createPreviewMaterial(uniforms, true), base = createPreviewMaterial(uniforms, false);
-    const mesh = new Mesh<BufferGeometry, MeshStandardMaterial | MeshBasicMaterial>(geometry, studio);
+    const mesh = new Mesh<BufferGeometry, MeshStandardMaterial | MeshBasicMaterial | ShaderMaterial>(geometry, studio);
     mesh.position.fromArray(part.position);
     if (part.rotation) mesh.quaternion.fromArray(part.rotation);
     mesh.scale.setScalar(part.scale ?? 1);
@@ -207,21 +252,21 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
   }
 
   function updateDisplay() {
+    const field = isGeometryPreviewMode(mode) ? baked?.fields.get(mode) : undefined;
     for (const [id, entry] of views) {
       entry.uniforms.studioMaskView.value = mode === 'mask' && mask < 8 ? mask : 0;
       entry.uniforms.studioDecalMaskView.value = mode === 'mask' && mask === 8;
-      entry.mesh.material = mode === 'base' || mode === 'mask' ? entry.base : mode === 'baked' && baked?.result.parts.has(id) ? baked.material : entry.studio;
+      const surface = baked?.result.parts.has(id) ? baked.material : undefined;
+      if (field) entry.mesh.material = surface ? field : unbaked;
+      else if (mode === 'base' || mode === 'mask') entry.mesh.material = entry.base;
+      else entry.mesh.material = mode === 'baked' && surface ? surface : entry.studio;
     }
     draw();
   }
 
   function setBake(result?: BakeResult) {
-    if (baked) {
-      const { map, normalMap, metalnessMap, roughnessMap, aoMap, alphaMap, transmissionMap, emissiveMap } = baked.material;
-      for (const texture of [map, normalMap, metalnessMap, roughnessMap, aoMap, alphaMap, transmissionMap, emissiveMap]) texture?.dispose();
-      baked.material.dispose();
-    }
-    baked = result && { result, material: bakedMaterial(result, Math.min(8, renderer.capabilities.getMaxAnisotropy())) };
+    baked?.dispose();
+    baked = result && createBakedPreview(result, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
     updateDisplay();
   }
 
@@ -260,9 +305,11 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
     gizmo.detach();
     anchor.removeFromParent();
     selection = entry ? id : undefined;
-    outline.visible = !!entry && !pickFaces;
+    const editProjection = !pickFaces && !isGeometryPreviewMode(mode);
+    gizmo.enabled = !busy && editProjection;
+    outline.visible = !!entry && editProjection;
     configureGizmo();
-    if (entry && !pickFaces) {
+    if (entry && editProjection) {
       entry.mesh.add(anchor);
       attach(projector?.id === id ? projector!.projection : entry.assignment);
       outline.setFromObject(entry.mesh);
@@ -275,7 +322,6 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
     frame, select,
     setFaceMode(value: boolean) {
       pickFaces = value;
-      gizmo.enabled = !busy && !value;
       select(selection);
     },
     showFaces(part?: StudioPart, faces?: ReadonlySet<number>) {
@@ -301,7 +347,12 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
       for (const [id, { mesh }] of views) mesh.visible = !excluded.has(id) && (!isolated || id === isolated);
       draw();
     },
-    setMode(value: PreviewMode) { mode = value; updateDisplay(); },
+    setMode(value: PreviewMode) {
+      const changedGeometryMode = isGeometryPreviewMode(mode) !== isGeometryPreviewMode(value);
+      mode = value;
+      if (changedGeometryMode) select(selection);
+      updateDisplay();
+    },
     setMask(value: number) { mask = value; updateDisplay(); },
     setEdgeField(partId: string, field: EdgeField) {
       const texture = uploadEdgeField(field);
@@ -314,7 +365,7 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
     setVisible(value: boolean) { visible = value; if (visible) resize(); },
     setGizmoMode(value: 'translate' | 'rotate') { gizmoMode = value; gizmo.setMode(value); configureGizmo(); draw(); },
     setGizmoSpace(value: 'local' | 'world') { gizmoSpace = value; configureGizmo(); draw(); },
-    setBusy(value: boolean) { busy = value; gizmo.enabled = !busy && !pickFaces; draw(); },
+    setBusy(value: boolean) { busy = value; gizmo.enabled = !busy && !pickFaces && !isGeometryPreviewMode(mode); draw(); },
     setBake,
     setProjector(id?: string, projection?: Projection) {
       const previous = projector?.id;
@@ -336,7 +387,7 @@ export function createStudioViewport(container: HTMLElement, decalImages: Readon
       bindSurface(entry);
       if (entry.uniforms.studioAnimated.value) animated.add(id);
       else animated.delete(id);
-      if (id === selection && !gizmo.dragging) attach(projector?.id === id ? projector.projection : value);
+      if (id === selection && !gizmo.dragging && !pickFaces && !isGeometryPreviewMode(mode)) attach(projector?.id === id ? projector.projection : value);
       draw();
     },
     install(model: StudioModel, assignments: ReadonlyMap<string, MaterialAssignment>, reframe = true) {
